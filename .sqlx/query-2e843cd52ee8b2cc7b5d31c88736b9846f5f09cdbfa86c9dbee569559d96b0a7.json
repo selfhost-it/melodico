@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE albums SET file_values = json_set(file_values, '$.cover_stamp', ?)\n                 WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "2e843cd52ee8b2cc7b5d31c88736b9846f5f09cdbfa86c9dbee569559d96b0a7"
+}

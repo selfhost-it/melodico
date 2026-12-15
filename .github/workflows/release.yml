@@ -1,0 +1,287 @@
+# The release of melodico (docs/release.md). A tag vX.Y.Z or vX.Y.Z-rc.N builds and publishes,
+# with GITHUB_TOKEN and, for Docker Hub, the secrets DOCKER_HUB_USR and DOCKER_HUB_PWD:
+# - the tests, natively on x86_64 and on aarch64 (a real ARM runner);
+# - the binaries for x86_64 and aarch64 Linux, in tar.gz archives with SHA256SUMS;
+# - the image ghcr.io/<owner>/melodico for linux/amd64 and linux/arm64: each architecture builds natively and
+#   pushes by digest, then one manifest gets the tags <version>, and for a stable version <major.minor> and
+#   latest. Nothing is tagged before the tests pass;
+# - the same manifest, copied as it is, to Docker Hub as DOCKER_HUB_IMAGE with the same tags, with the
+#   secrets DOCKER_HUB_USR and DOCKER_HUB_PWD of the repository: without them the job fails;
+# - the GitHub Release, with the section of the version in CHANGELOG.md and the archives.
+# The owner and the repository come from the context: the workflow works on any GitHub repository; the image
+# on Docker Hub is the one below.
+# Actions are pinned to commit SHAs; the comment names their version.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+"
+
+permissions: {}
+
+defaults:
+  run:
+    # bash -eo pipefail
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  # The query cache .sqlx/ stands in for a database at build time.
+  SQLX_OFFLINE: "true"
+  # The public image, pulled without login (docs/deployment/docker.md).
+  DOCKER_HUB_IMAGE: docker.io/slfhst/melodico
+
+jobs:
+  web:
+    name: Version and web app
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: version
+        name: Version of the tag, the same as Cargo.toml, with a section in CHANGELOG.md
+        run: |
+          # An assignment of its own: inside echo, a failing check would not fail the step.
+          version=$(tools/release-ci version "$GITHUB_REF_NAME")
+          # The release notes too, before anything is published.
+          tools/release-ci notes "$version" >/dev/null
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Build the web app
+        run: |
+          # The pnpm of the dev shell, as the Dockerfile installs it.
+          npm install -g "pnpm@$(sed -nE 's/^ARG PNPM_VERSION=(.+)$/\1/p' Dockerfile)"
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web
+          path: web/build
+          if-no-files-found: error
+
+  test:
+    name: Tests (${{ matrix.runner }})
+    needs: web
+    strategy:
+      # One run reports the failures of both architectures.
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    env:
+      # The test binaries of the workspace with debug info and the incremental cache fill about 26 GB, more than
+      # the free disk of a standard runner, and the linker fails; without them, about 11 GB.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - name: Free disk space
+        run: |
+          df -h /
+          # Preinstalled toolchains that the tests do not use; a path missing on a runner is skipped.
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The tests of melodico-server serve the web app.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web
+          path: web/build
+      # nextest and the tools that the media tests and synthlib call, from the nixpkgs of flake.lock.
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          github_access_token: ${{ github.token }}
+      - name: Tests
+        run: |
+          rustup toolchain install
+          nix shell --inputs-from . nixpkgs#cargo-nextest nixpkgs#ffmpeg nixpkgs#wavpack nixpkgs#monkeysAudio \
+            -c cargo nextest run --workspace --locked --no-fail-fast
+      - name: Disk use after the tests
+        if: always()
+        run: |
+          df -h / /tmp
+          du -sh target
+
+  binary:
+    name: Binary (${{ matrix.arch }})
+    needs: web
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web
+          path: web/build
+      - name: Build and package
+        env:
+          ARCH: ${{ matrix.arch }}
+          VERSION: ${{ needs.web.outputs.version }}
+        run: |
+          # The toolchain of rust-toolchain.toml.
+          rustup toolchain install
+          cargo build --release --locked -p melodico-server
+          target/release/melodico --version | grep -F "melodico $VERSION ("
+          tools/release-ci package "$VERSION" "$ARCH" target/release/melodico dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: binary-${{ matrix.arch }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  image:
+    name: Image (${{ matrix.platform }})
+    needs: web
+    strategy:
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build natively and push by digest
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          VERSION: ${{ needs.web.outputs.version }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          # GHCR names are lowercase.
+          image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/melodico
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$REGISTRY_TOKEN"
+          # The docker driver cannot push by digest: a BuildKit container can.
+          docker buildx create --use
+          docker buildx build --platform "$PLATFORM" \
+            --build-arg VERSION="$VERSION" \
+            --build-arg BUILD_COMMIT="${GITHUB_SHA::12}" \
+            --build-arg SOURCE="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --output "type=image,name=$image,push-by-digest=true,name-canonical=true,push=true" \
+            --metadata-file metadata.json .
+          digest=$(jq -er '."containerimage.digest"' metadata.json)
+          mkdir digests
+          touch "digests/${digest#sha256:}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ strategy.job-index }}
+          path: digests/*
+          if-no-files-found: error
+
+  manifest:
+    name: Image tags
+    needs: [web, test, image]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          merge-multiple: true
+          path: digests
+      # First, so that missing secrets fail the job before any tag is published.
+      - name: Log in to Docker Hub
+        env:
+          DOCKER_HUB_USR: ${{ secrets.DOCKER_HUB_USR }}
+          DOCKER_HUB_PWD: ${{ secrets.DOCKER_HUB_PWD }}
+        run: tools/release-ci docker-hub-login
+      - name: Multi-arch manifest with the tags
+        env:
+          VERSION: ${{ needs.web.outputs.version }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/melodico
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$REGISTRY_TOKEN"
+          mapfile -t tags < <(tools/release-ci image-tags "$image" "$VERSION")
+          mapfile -t sources < <(ls digests)
+          [ "${#sources[@]}" = 2 ] || { echo "expected 2 digests, got: ${sources[*]}" >&2; exit 1; }
+          docker buildx imagetools create "${tags[@]/#/--tag=}" "${sources[@]/#/$image@sha256:}"
+          docker buildx imagetools inspect "$image:$VERSION"
+      - name: The same manifest on Docker Hub, with the same tags and digest
+        env:
+          VERSION: ${{ needs.web.outputs.version }}
+        run: tools/release-ci copy-image "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/melodico" "$DOCKER_HUB_IMAGE" "$VERSION"
+
+  verify:
+    name: Pull and run (${{ matrix.runner }})
+    needs: [web, manifest]
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      packages: read
+    steps:
+      - name: docker pull and melodico --version
+        env:
+          VERSION: ${{ needs.web.outputs.version }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/melodico:$VERSION
+          # Logged in: a new GHCR package is private until the owner makes it public.
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$REGISTRY_TOKEN"
+          docker pull "$image"
+          docker run --rm "$image" --version | grep -F "melodico $VERSION (${GITHUB_SHA::12})"
+          # Docker Hub without login, as the install guides do.
+          docker pull "$DOCKER_HUB_IMAGE:$VERSION"
+          docker run --rm "$DOCKER_HUB_IMAGE:$VERSION" --version | grep -F "melodico $VERSION (${GITHUB_SHA::12})"
+
+  release:
+    name: GitHub Release
+    needs: [web, binary, verify]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: binary-*
+          merge-multiple: true
+          path: dist
+      - name: Checksums, notes and release
+        env:
+          VERSION: ${{ needs.web.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          (cd dist && sha256sum -- *.tar.gz >SHA256SUMS && cat SHA256SUMS)
+          tools/release-ci notes "$VERSION" "$DOCKER_HUB_IMAGE" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/melodico" >notes.md
+          flags=()
+          [[ $VERSION != *-* ]] || flags+=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "melodico $VERSION" --notes-file notes.md \
+            "${flags[@]}" dist/*

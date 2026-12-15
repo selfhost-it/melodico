@@ -1,0 +1,76 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!\", path,\n                  CASE WHEN json_extract(file_tags, '$.title') IS NULL THEN NULL ELSE title END\n                      AS \"title?: String\",\n                  coalesce(disc_no, 1) AS \"disc!: i64\", track_no AS number, duration_ms\n           FROM tracks\n           WHERE album_id = ? AND missing_since IS NULL\n           ORDER BY coalesce(disc_no, 1), track_no IS NULL, track_no, sort_title, id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "path",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "title?: String",
+        "ordinal": 2,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "disc!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "number",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "track_no"
+          }
+        }
+      },
+      {
+        "name": "duration_ms",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "duration_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "c3b5c115b5129c0e015f7dcdaccfea89a7f12e2815479da71154859449a012f6"
+}

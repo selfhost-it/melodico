@@ -1,0 +1,42 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT (SELECT count(*) FROM albums WHERE track_count > 0) AS \"albums!: i64\",\n                  (SELECT count(*) FROM artists WHERE album_count > 0) AS \"artists!: i64\",\n                  count(*) AS \"tracks!: i64\",\n                  coalesce(sum(duration_ms), 0) AS \"duration_ms!: i64\"\n           FROM tracks WHERE missing_since IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "albums!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "artists!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "tracks!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "duration_ms!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "9107c1e179be1338440db7b21c1e02a760e5746501c2c219cdf1a4e94df9b68f"
+}

@@ -1,0 +1,219 @@
+/* Menus, dialogs, popovers and tooltips that Bits UI renders in a portal. */
+
+.menu {
+  z-index: 50;
+  /* The available height below includes the padding and the border: 220px inside, as before. */
+  box-sizing: border-box;
+  min-width: 234px;
+  max-height: var(
+    --bits-dropdown-menu-content-available-height,
+    var(--bits-context-menu-content-available-height, 60vh)
+  );
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--white-12);
+  border-radius: var(--radius-3xl);
+  background: var(--surface-menu);
+  box-shadow: var(--shadow-menu);
+  animation: menu-in 0.16s var(--ease-out);
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--control-height);
+  padding: 6px 10px;
+  border-radius: var(--radius-lg);
+  color: var(--text-2);
+  font-size: var(--font-size-base);
+  cursor: pointer;
+  user-select: none;
+}
+
+.menu-item[data-highlighted] {
+  background: var(--white-07);
+  color: var(--text);
+}
+
+.menu-item[data-disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.menu-item[data-selected] {
+  color: var(--text-strong);
+}
+
+.menu-item > svg:last-child:not(:first-child) {
+  margin-left: auto;
+  color: var(--accent);
+}
+
+/* An entry with a second line, such as "Disattiva il brano". */
+.menu-text {
+  flex: 1;
+}
+
+.menu-hint {
+  display: block;
+  color: var(--text-subtle);
+  font-size: var(--font-size-sm);
+}
+
+/* The head of a menu: what it acts on, as on the Tracks page. */
+.menu-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 264px;
+  padding: 8px 10px 10px;
+}
+
+.menu-head-cover {
+  flex: 0 0 36px;
+}
+
+.menu-head-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.menu-head-title,
+.menu-head-subtitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-head-title {
+  font-size: var(--font-size-base);
+  font-weight: 600;
+}
+
+.menu-head-subtitle {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.menu-separator {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--white-08);
+}
+
+.dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: var(--scrim);
+  backdrop-filter: blur(3px);
+}
+
+.dialog {
+  position: fixed;
+  z-index: 41;
+  top: 96px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  box-sizing: border-box;
+  width: min(560px, calc(100% - 48px));
+  max-height: calc(100% - 128px);
+  /* Only the body scrolls: the head and the foot stay in view. */
+  overflow: hidden;
+  padding: 26px;
+  border: 1px solid var(--white-12);
+  border-radius: var(--radius-dialog);
+  background: var(--surface-dialog);
+  box-shadow: var(--shadow-dialog);
+}
+
+.dialog-wide {
+  width: min(920px, calc(100% - 48px));
+  top: 56px;
+  max-height: calc(100% - 112px);
+}
+
+.dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.dialog-head .btn-icon {
+  flex: none;
+}
+
+.dialog-title {
+  /* A long name without spaces wraps instead of widening the dialog. */
+  min-width: 0;
+  overflow-wrap: anywhere;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-h3);
+  font-weight: 700;
+  letter-spacing: var(--tracking-display);
+}
+
+/* 4px inside the edges keep the focus rings (2px outline, 2px offset) whole. */
+.dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin: -4px -26px;
+  padding: 4px 26px;
+}
+
+.dialog-foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding-top: 12px;
+  border-top: 1px solid var(--white-08);
+}
+
+.dialog-description {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-md);
+}
+
+.popover {
+  z-index: 50;
+  max-width: 320px;
+  padding: var(--space-4);
+  border: 1px solid var(--white-12);
+  border-radius: var(--radius-3xl);
+  background: var(--surface-menu);
+  box-shadow: var(--shadow-menu);
+}
+
+.tooltip {
+  z-index: 60;
+  max-width: 260px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface-high);
+  color: var(--text);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  box-shadow: var(--shadow-button);
+}

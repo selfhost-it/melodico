@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT count(*) AS \"n!: i64\" FROM json_each(?1) AS j\n           WHERE EXISTS (SELECT 1 FROM tracks WHERE id = j.value AND missing_since IS NULL)",
+  "describe": {
+    "columns": [
+      {
+        "name": "n!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f536e170918954473611fcf741ad6d9c933a8533c9496af00920e654e8f780d9"
+}

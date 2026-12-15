@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE playlists SET cover_ref = ?1, cover_hash = ?2\n           WHERE id = ?3 AND cover_kind = 'collage' AND cover_hash IS NOT ?2\n           RETURNING owner_id, shared AS \"shared: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "owner_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "playlists",
+            "name": "owner_id"
+          }
+        }
+      },
+      {
+        "name": "shared: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "playlists",
+            "name": "shared"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "865051a5a44dd8b5187a65e3c3a06d138b93458aa15a8baca3c7d84951bb9bba"
+}

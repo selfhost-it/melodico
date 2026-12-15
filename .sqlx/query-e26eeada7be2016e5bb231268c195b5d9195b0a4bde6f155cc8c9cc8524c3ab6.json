@@ -1,0 +1,35 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT played_at / 900 AS \"quarter!: i64\", played_at < ?3 AS \"before!: bool\",\n                  sum(listened_ms) AS \"listened_ms!: i64\"\n           FROM plays WHERE user_id = ?1 AND played_at >= ?2\n           GROUP BY played_at / 900, played_at < ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "quarter!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "before!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "listened_ms!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "e26eeada7be2016e5bb231268c195b5d9195b0a4bde6f155cc8c9cc8524c3ab6"
+}

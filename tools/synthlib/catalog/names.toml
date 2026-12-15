@@ -1,0 +1,78 @@
+# Name scenarios of the `edge` library: artists, titles, genres, Unicode and long paths.
+# Field meanings: src/catalog.rs. Outcomes follow the scan rules of docs/scan.md: artists, albums, genres.
+
+[[scenario]]
+name = "featured-artists"
+about = "Guests in ARTIST (feat., ft., featuring) and in the title ((feat. X), [feat. X]); ; and spaced / split; multi-value ARTISTS wins over ARTIST. The title shown loses its feat. part."
+dir = "Lena Varo/2022 – Ospiti"
+tags = { album = "Ospiti", album_artist = "Lena Varo", year = 2022, genre = "Pop" }
+tracks = [
+  { file = "01 - Uno.flac", tags = { title = "Uno", artist = "Lena Varo feat. Miro Sol", track = 1 }, expect = { title = "Uno", artists = ["Lena Varo", "Miro Sol"], featured = ["Miro Sol"] } },
+  { file = "02 - Due.flac", tags = { title = "Due", artist = "Lena Varo ft. Ada Neri", track = 2 }, expect = { artists = ["Lena Varo", "Ada Neri"], featured = ["Ada Neri"] } },
+  { file = "03 - Tre.flac", tags = { title = "Tre", artist = "Lena Varo featuring Miro Sol", track = 3 }, expect = { artists = ["Lena Varo", "Miro Sol"], featured = ["Miro Sol"] } },
+  { file = "04 - Notte (feat. Ada Neri).flac", tags = { title = "Notte (feat. Ada Neri)", artist = "Lena Varo", track = 4 }, expect = { title = "Notte", artists = ["Lena Varo", "Ada Neri"], featured = ["Ada Neri"] } },
+  { file = "05 - Alba [feat. Miro Sol].mp3", tags = { title = "Alba [feat. Miro Sol]", artist = "Lena Varo", track = 5 }, expect = { title = "Alba", artists = ["Lena Varo", "Miro Sol"], featured = ["Miro Sol"] } },
+  { file = "06 - Insieme.flac", tags = { title = "Insieme", artist = "Lena Varo; Miro Sol", track = 6 }, expect = { artists = ["Lena Varo", "Miro Sol"] } },
+  { file = "07 - Ponte.flac", tags = { title = "Ponte", artist = "Lena Varo / Miro Sol", track = 7 }, expect = { artists = ["Lena Varo", "Miro Sol"] } },
+  { file = "08 - Coro.m4a", format = "aac", tags = { title = "Coro", artist = "Lena Varo, Miro Sol & Ada Neri", artists = ["Lena Varo", "Miro Sol", "Ada Neri"], track = 8 }, expect = { artists = ["Lena Varo", "Miro Sol", "Ada Neri"] } },
+]
+expect.albums = [{ title = "Ospiti", artist = "Lena Varo", tracks = 8 }]
+
+[[scenario]]
+name = "separators-in-names"
+about = "Names that hold separators: a slash without spaces (like AC/DC), &, a comma, x, e, and. None of them splits."
+dir = "Nord-Sud/2017 – Bussola"
+tags = { album = "Bussola", album_artist = "Nord/Sud", year = 2017, genre = "Rock" }
+tracks = [
+  { file = "01 - Est.flac", tags = { title = "Est", artist = "Nord/Sud", track = 1 }, expect = { artists = ["Nord/Sud"] } },
+  { file = "02 - Ovest.flac", tags = { title = "Ovest", artist = "Sole & Luna", track = 2 }, expect = { artists = ["Sole & Luna"] } },
+  { file = "03 - Zenit.flac", tags = { title = "Zenit", artist = "Terra, Vento & Fuoco", track = 3 }, expect = { artists = ["Terra, Vento & Fuoco"] } },
+  { file = "04 - Nadir.flac", tags = { title = "Nadir", artist = "Lena x Miro", track = 4 }, expect = { artists = ["Lena x Miro"] } },
+  { file = "05 - Meridiano.flac", tags = { title = "Meridiano", artist = "Gatto e Volpe", track = 5 }, expect = { artists = ["Gatto e Volpe"] } },
+  { file = "06 - Parallelo.flac", tags = { title = "Parallelo", artist = "Salt and Pepper", track = 6 }, expect = { artists = ["Salt and Pepper"] } },
+  { file = "07 - Polo.flac", tags = { title = "Polo", artist = "Nord/Sud feat. Terra, Vento & Fuoco", track = 7 }, expect = { artists = ["Nord/Sud", "Terra, Vento & Fuoco"], featured = ["Terra, Vento & Fuoco"] } },
+]
+expect.albums = [{ title = "Bussola", artist = "Nord/Sud", tracks = 7, genre = "Rock" }]
+
+[[scenario]]
+name = "genres"
+about = "Several genres in one tag: split on ; , / with trim; R&B and Drum & Bass stay whole; case differences merge and the most frequent spelling shows; the first genre is the main one; the album genre is the most frequent main genre."
+dir = "Lena Varo/2020 – Generi"
+tags = { album = "Generi", artist = "Lena Varo", album_artist = "Lena Varo", year = 2020 }
+tracks = [
+  { file = "01 - Uno.flac", tags = { title = "Uno", genre = "Rock; Pop", track = 1 }, expect = { genres = ["Rock", "Pop"] } },
+  { file = "02 - Due.flac", tags = { title = "Due", genre = "Jazz, Soul", track = 2 }, expect = { genres = ["Jazz", "Soul"] } },
+  { file = "03 - Tre.flac", tags = { title = "Tre", genre = "Electronic/Dance", track = 3 }, expect = { genres = ["Electronic", "Dance"] } },
+  { file = "04 - Quattro.flac", tags = { title = "Quattro", genre = "Rock / Indie", track = 4 }, expect = { genres = ["Rock", "Indie"] } },
+  { file = "05 - Cinque.flac", tags = { title = "Cinque", genre = "rock", track = 5 }, expect = { genres = ["Rock"] } },
+  { file = "06 - Sei.flac", tags = { title = "Sei", genre = "R&B", track = 6 }, expect = { genres = ["R&B"] } },
+  { file = "07 - Sette.flac", tags = { title = "Sette", genre = "Drum & Bass", track = 7 }, expect = { genres = ["Drum & Bass"] } },
+]
+expect.albums = [{ title = "Generi", artist = "Lena Varo", tracks = 7, genre = "Rock" }]
+
+[[scenario]]
+name = "unicode"
+about = "Accents, CJK and emoji in folder, file and tag names. One ARTIST is in decomposed form (NFD): it is the same artist, shown in the most frequent spelling."
+dir = ""
+tracks = [
+  { file = "Élodie Brûlé/2016 – Café de l’été/01 - Crème brûlée.flac", tags = { title = "Crème brûlée", artist = "Élodie Brûlé", album = "Café de l’été", track = 1 }, expect = { artists = ["Élodie Brûlé"] } },
+  { file = "Élodie Brûlé/2016 – Café de l’été/02 - Où es-tu.flac", tags = { title = "Où es-tu", artist = "Élodie Brûlé", album = "Café de l’été", track = 2 }, expect = { artists = ["Élodie Brûlé"] } },
+  { file = "Élodie Brûlé/2016 – Café de l’été/03 - Déjà vu.flac", tags = { title = "Déjà vu", artist = "E\u0301lodie Bru\u0302le\u0301", album = "Café de l’été", track = 3 }, expect = { artists = ["Élodie Brûlé"] } },
+  { file = "東京の夜/2015 – 夜明け/01 - 桜.flac", tags = { title = "桜", artist = "東京の夜", album = "夜明け", track = 1 } },
+  { file = "東京の夜/2015 – 夜明け/02 - 서울의 봄.mp3", tags = { title = "서울의 봄", artist = "東京の夜", album = "夜明け", track = 2 } },
+  { file = "🌊 Onde/2020 – 🌙 Luna/01 - ✨ Stelle.flac", tags = { title = "✨ Stelle", artist = "🌊 Onde", album = "🌙 Luna", track = 1 } },
+]
+expect.albums = [
+  { dir = "Élodie Brûlé/2016 – Café de l’été", title = "Café de l’été", artist = "Élodie Brûlé", tracks = 3 },
+  { dir = "東京の夜/2015 – 夜明け", title = "夜明け", artist = "東京の夜", tracks = 2 },
+  { dir = "🌊 Onde/2020 – 🌙 Luna", title = "🌙 Luna", artist = "🌊 Onde", tracks = 1 },
+]
+
+[[scenario]]
+name = "long-paths"
+about = "Folder and file names over 100 characters, a path over 350: no length limit. Without an ALBUM tag the title is the folder name without its year."
+dir = "Un gruppo dal nome lunghissimo che non finisce mai perché elenca tutti i suoi musicisti uno dopo l'altro senza fermarsi/2012 – Un album dal titolo altrettanto lungo, con sottotitolo, edizione speciale rimasterizzata e tracce bonus incluse"
+tracks = [
+  { file = "01 - Una canzone dal titolo così lungo che occupa quasi tutto lo spazio che molti file system concedono al nome di un singolo file.flac", tags = { title = "Una canzone dal titolo così lungo che occupa quasi tutto lo spazio che molti file system concedono al nome di un singolo file", artist = "Un gruppo dal nome lunghissimo che non finisce mai perché elenca tutti i suoi musicisti uno dopo l'altro senza fermarsi", track = 1 } },
+]
+expect.albums = [{ title = "Un album dal titolo altrettanto lungo, con sottotitolo, edizione speciale rimasterizzata e tracce bonus incluse", artist = "Un gruppo dal nome lunghissimo che non finisce mai perché elenca tutti i suoi musicisti uno dopo l'altro senza fermarsi", tracks = 1 }]

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ai_functions (function, provider, model) VALUES (?, ?, ?)\n         ON CONFLICT (function) DO UPDATE SET provider = excluded.provider, model = excluded.model",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "c7f57200110d81f6a1500fd0941b9ad748695d1aad9d03a6f6b104e32affb4ed"
+}

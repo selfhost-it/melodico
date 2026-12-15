@@ -1,0 +1,29 @@
+# An example systemd unit for the melodico binary; the NixOS module writes its own.
+# 1. useradd --system --home-dir /var/lib/melodico melodico
+# 2. /etc/melodico/melodico.toml: the settings without secrets (melodico.toml.example), with
+#    data_dir = "/var/lib/melodico".
+# 3. /etc/melodico/melodico.env: the secrets (melodico.env.example), chmod 600, owned by root:
+#    systemd reads it before it starts melodico.
+# 4. Copy this file to /etc/systemd/system/melodico.service, then: systemctl enable --now melodico
+[Unit]
+Description=melodico music server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/melodico --config /etc/melodico/melodico.toml serve
+EnvironmentFile=/etc/melodico/melodico.env
+User=melodico
+Group=melodico
+StateDirectory=melodico
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+PrivateDevices=true
+
+[Install]
+WantedBy=multi-user.target

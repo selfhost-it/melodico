@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO album_genres (album_id, genre_id, is_primary)\n             SELECT ?, value, key = 0 FROM json_each(?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "d57e205df564e6467c24568fa82e00b638d907f33600a8eeb5a7dcb08ed9dfd9"
+}

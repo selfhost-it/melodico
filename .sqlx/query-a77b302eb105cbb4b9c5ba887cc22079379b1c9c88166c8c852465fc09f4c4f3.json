@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO password_resets (token_hash, user_id, created_at, expires_at)\n         VALUES (?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "a77b302eb105cbb4b9c5ba887cc22079379b1c9c88166c8c852465fc09f4c4f3"
+}

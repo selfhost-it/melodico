@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE playlists SET name = coalesce(?, name), description = coalesce(?, description),\n                              shared = coalesce(?, shared), updated_at = unixepoch()\n         WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "db2ef47ba21c4a86975bfdf5e8fcd15d51b6e24e4736668e038c11a047fc5b1b"
+}

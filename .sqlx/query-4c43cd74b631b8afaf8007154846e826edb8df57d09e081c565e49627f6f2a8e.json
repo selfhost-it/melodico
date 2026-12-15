@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE playlist_tracks SET position = position + ?\n         WHERE playlist_id = ? AND position BETWEEN ? AND ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "4c43cd74b631b8afaf8007154846e826edb8df57d09e081c565e49627f6f2a8e"
+}

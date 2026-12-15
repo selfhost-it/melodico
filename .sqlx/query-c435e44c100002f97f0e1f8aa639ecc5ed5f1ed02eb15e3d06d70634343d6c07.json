@@ -1,0 +1,59 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT g.id AS \"id!\", g.name,\n                  (SELECT count(*) FROM album_genres AS ag JOIN albums AS al ON al.id = ag.album_id\n                   WHERE ag.genre_id = g.id AND al.track_count > 0) AS \"album_count!: i64\",\n                  (SELECT count(DISTINCT al.album_artist_id) FROM album_genres AS ag\n                   JOIN albums AS al ON al.id = ag.album_id\n                   WHERE ag.genre_id = g.id AND al.track_count > 0) AS \"artist_count!: i64\",\n                  (SELECT count(*) FROM track_genres AS tg JOIN tracks AS t ON t.id = tg.track_id\n                   WHERE tg.genre_id = g.id AND t.missing_since IS NULL) AS \"track_count!: i64\"\n           FROM genres AS g\n           WHERE EXISTS (SELECT 1 FROM track_genres AS tg JOIN tracks AS t ON t.id = tg.track_id\n                         WHERE tg.genre_id = g.id AND t.missing_since IS NULL)\n           ORDER BY lower(g.name), g.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "genres",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "genres",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "album_count!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "artist_count!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "track_count!: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "c435e44c100002f97f0e1f8aa639ecc5ed5f1ed02eb15e3d06d70634343d6c07"
+}

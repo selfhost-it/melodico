@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users\n           SET display_name = COALESCE(?1, display_name),\n               email = COALESCE(?2, email)\n           WHERE oidc_issuer = ?3 AND oidc_subject = ?4\n           RETURNING id, disabled AS \"disabled: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "disabled: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "disabled"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "30735b8b0b44f1188d515050e2885c961e6750938f3a275e48e6cf7c47382fea"
+}

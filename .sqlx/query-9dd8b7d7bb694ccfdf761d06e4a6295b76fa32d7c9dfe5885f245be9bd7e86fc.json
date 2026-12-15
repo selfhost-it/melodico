@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT json_object(\n              'user_id', q.user_id,\n              'tracks', json((SELECT json_group_array(json_object('track_id', e.id, 'path', e.path))\n                         FROM (SELECT j.value AS id, t.path FROM json_each(q.track_ids) AS j\n                               LEFT JOIN tracks AS t ON t.id = j.value ORDER BY j.key) AS e)),\n              'current_index', q.current_index, 'position_ms', q.position_ms,\n              'updated_at', q.updated_at, 'changed_by', q.changed_by) AS \"row!: String\"\n           FROM play_queue AS q ORDER BY q.user_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "row!: String",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9dd8b7d7bb694ccfdf761d06e4a6295b76fa32d7c9dfe5885f245be9bd7e86fc"
+}

@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT key_ciphertext, key_lookup FROM app_keys WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "key_ciphertext",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "app_keys",
+            "name": "key_ciphertext"
+          }
+        }
+      },
+      {
+        "name": "key_lookup",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "app_keys",
+            "name": "key_lookup"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "69819f97dce6b2df3fa8c21cc9b1bdbf69d9d3b972e2084b333d7edf04ff64b9"
+}

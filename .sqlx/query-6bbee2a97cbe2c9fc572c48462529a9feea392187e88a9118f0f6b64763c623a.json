@@ -1,0 +1,134 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT k.id, k.user_id, k.key_ciphertext, k.last_used_at, u.role, u.perm_overrides,\n                  u.lib_music AS \"lib_music: bool\", u.lib_audiobooks AS \"lib_audiobooks: bool\",\n                  u.lib_radio AS \"lib_radio: bool\", u.max_quality\n           FROM app_keys k JOIN users u ON u.id = k.user_id\n           WHERE k.key_lookup = ? AND k.revoked_at IS NULL AND u.disabled = 0",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "app_keys",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "user_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "app_keys",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "name": "key_ciphertext",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "app_keys",
+            "name": "key_ciphertext"
+          }
+        }
+      },
+      {
+        "name": "last_used_at",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "app_keys",
+            "name": "last_used_at"
+          }
+        }
+      },
+      {
+        "name": "role",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "name": "perm_overrides",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "perm_overrides"
+          }
+        }
+      },
+      {
+        "name": "lib_music: bool",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "lib_music"
+          }
+        }
+      },
+      {
+        "name": "lib_audiobooks: bool",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "lib_audiobooks"
+          }
+        }
+      },
+      {
+        "name": "lib_radio: bool",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "lib_radio"
+          }
+        }
+      },
+      {
+        "name": "max_quality",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "max_quality"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "6bbee2a97cbe2c9fc572c48462529a9feea392187e88a9118f0f6b64763c623a"
+}

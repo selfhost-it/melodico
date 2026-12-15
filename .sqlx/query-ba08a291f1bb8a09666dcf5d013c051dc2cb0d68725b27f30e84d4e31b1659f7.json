@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT last_seen_at FROM users WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "last_seen_at",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "last_seen_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ba08a291f1bb8a09666dcf5d013c051dc2cb0d68725b27f30e84d4e31b1659f7"
+}

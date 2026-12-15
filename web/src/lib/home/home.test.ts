@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest';
+import {
+  albumCover,
+  dayTotals,
+  formatChange,
+  greeting,
+  heatLevel,
+  mixText,
+  peakHour,
+  peakText,
+  weekdays,
+  type Mix
+} from './home';
+
+// The messages of the tests are in Italian, the base language.
+describe('greeting', () => {
+  it('changes at noon and at 18, as in the design', () => {
+    expect([0, 11, 12, 17, 18, 23].map(greeting)).toEqual([
+      'Buongiorno',
+      'Buongiorno',
+      'Buon pomeriggio',
+      'Buon pomeriggio',
+      'Buonasera',
+      'Buonasera'
+    ]);
+  });
+});
+
+describe('mixText', () => {
+  const mix = (kind: Mix['kind'], artist?: string): Mix => ({
+    kind,
+    artist: artist ? { id: 3, name: artist } : null,
+    covers: [],
+    track_count: 10
+  });
+
+  it('names each mix with its line and its badge', () => {
+    expect(mixText(mix('five_stars'))).toEqual({
+      title: 'Solo 5 stelle',
+      hint: 'I brani a cui hai dato il voto più alto',
+      badge: 'Dai tuoi voti'
+    });
+    expect(mixText(mix('unplayed')).badge).toBe('Da scoprire');
+    expect(mixText(mix('artist_radio', 'Halcyon Drive')).title).toBe('Radio di Halcyon Drive');
+  });
+});
+
+describe('albumCover', () => {
+  it('versions the cover with its hash, and gives none without one', () => {
+    expect(albumCover(7, 'ab12', 256)).toBe('/api/images/album/7?size=256&v=ab12');
+    expect(albumCover(7, null, 512)).toBeUndefined();
+  });
+});
+
+describe('heatLevel', () => {
+  it('shades a cell against the busiest hour, an hour with a play at least 1', () => {
+    expect([0, 1, 25, 26, 50, 75, 99, 100].map((n) => heatLevel(n, 100))).toEqual([
+      0, 1, 1, 2, 2, 3, 4, 4
+    ]);
+    expect(heatLevel(0, 0)).toBe(0);
+  });
+});
+
+describe('dayTotals', () => {
+  it('sums each day and finds its busiest hour, the earliest on a tie', () => {
+    const day = (plays: Record<number, number>) =>
+      Array.from({ length: 24 }, (_, h) => plays[h] ?? 0);
+    expect(dayTotals([day({ 8: 2, 21: 5 }), day({}), day({ 9: 3, 22: 3 })])).toEqual([
+      { plays: 7, hour: 21 },
+      { plays: 0, hour: null },
+      { plays: 6, hour: 9 }
+    ]);
+  });
+});
+
+describe('weekdays', () => {
+  it('starts on Monday in the language asked', () => {
+    expect(weekdays('narrow', 'it')).toEqual(['L', 'M', 'M', 'G', 'V', 'S', 'D']);
+    expect(weekdays('long', 'en')[0]).toBe('Monday');
+  });
+});
+
+describe('the peak and the week', () => {
+  it('says the end of the peak at midnight as 24', () => {
+    expect(peakHour(0)).toBe(0);
+    expect(peakHour(0, true)).toBe(24);
+    expect(peakHour(23, true)).toBe(23);
+  });
+
+  it('says one o’clock as "l’una" in Italian', () => {
+    expect(peakText({ period: 'night', start_hour: 22, end_hour: 1 })).toBe(
+      'la notte, tra le 22 e l’una'
+    );
+    expect(peakText({ period: 'night', start_hour: 1, end_hour: 4 })).toBe(
+      'la notte, tra l’una e le 4'
+    );
+    expect(peakText({ period: 'evening', start_hour: 21, end_hour: 0 })).toBe(
+      'la sera, tra le 21 e le 24'
+    );
+  });
+
+  it('signs the change of the week', () => {
+    expect([18, -5, 0].map(formatChange)).toEqual(['+18%', '−5%', '0%']);
+  });
+});

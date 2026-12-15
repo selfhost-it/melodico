@@ -1,0 +1,53 @@
+{
+  "data": [
+    {
+      "id": 4095637291,
+      "readable": true,
+      "title": "Empire State Of Mind",
+      "title_short": "Empire State Of Mind",
+      "title_version": "",
+      "isrc": "USJZ10900031",
+      "link": "https://www.deezer.com/track/4095637291",
+      "duration": 277,
+      "track_position": 1,
+      "disk_number": 1,
+      "rank": 229358,
+      "explicit_lyrics": true,
+      "explicit_content_lyrics": 1,
+      "explicit_content_cover": 0,
+      "md5_image": "2bf38929fd6d0df19346e4d5f07b7287",
+      "artist": {
+        "id": 1309,
+        "name": "JAY Z",
+        "tracklist": "https://api.deezer.com/artist/1309/top?limit=50",
+        "type": "artist"
+      },
+      "type": "track"
+    },
+    {
+      "id": 4095637301,
+      "readable": true,
+      "title": "Empire State Of Mind (Radio Edit)",
+      "title_short": "Empire State Of Mind",
+      "title_version": "(Radio Edit)",
+      "isrc": "USJZ10900018",
+      "link": "https://www.deezer.com/track/4095637301",
+      "duration": 276,
+      "track_position": 2,
+      "disk_number": 1,
+      "rank": 185740,
+      "explicit_lyrics": false,
+      "explicit_content_lyrics": 3,
+      "explicit_content_cover": 0,
+      "md5_image": "2bf38929fd6d0df19346e4d5f07b7287",
+      "artist": {
+        "id": 1309,
+        "name": "JAY Z",
+        "tracklist": "https://api.deezer.com/artist/1309/top?limit=50",
+        "type": "artist"
+      },
+      "type": "track"
+    }
+  ],
+  "total": 2
+}

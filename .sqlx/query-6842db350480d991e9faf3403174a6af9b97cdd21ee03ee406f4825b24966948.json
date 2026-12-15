@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM favorites WHERE user_id = ? AND kind = ? AND ref_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "6842db350480d991e9faf3403174a6af9b97cdd21ee03ee406f4825b24966948"
+}

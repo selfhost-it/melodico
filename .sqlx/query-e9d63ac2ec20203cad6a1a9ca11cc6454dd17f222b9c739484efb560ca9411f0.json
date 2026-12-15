@@ -1,0 +1,66 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT json_extract(a.file_values, '$.title') AS \"title?: String\",\n                  json_extract(a.file_values, '$.year') AS \"year?: i64\",\n                  json_extract(a.file_values, '$.release_date') AS \"release_date?: String\",\n                  json_extract(a.file_values, '$.label') AS \"label?: String\",\n                  ar.id AS \"artist_id?: i64\", ar.name AS \"artist?: String\"\n           FROM albums AS a\n           LEFT JOIN artists AS ar ON ar.id = json_extract(a.file_values, '$.album_artist_id')\n           WHERE a.id = ? AND a.override_values != '{}'",
+  "describe": {
+    "columns": [
+      {
+        "name": "title?: String",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "year?: i64",
+        "ordinal": 1,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "release_date?: String",
+        "ordinal": 2,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "label?: String",
+        "ordinal": 3,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "artist_id?: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "artists",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "artist?: String",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artists",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      false,
+      true
+    ]
+  },
+  "hash": "e9d63ac2ec20203cad6a1a9ca11cc6454dd17f222b9c739484efb560ca9411f0"
+}

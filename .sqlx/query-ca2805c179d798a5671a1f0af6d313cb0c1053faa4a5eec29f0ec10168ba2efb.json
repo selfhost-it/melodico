@@ -1,0 +1,126 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT json_extract(file_tags, '$.album') AS \"album?: String\",\n                  json_extract(file_tags, '$.year') AS \"year?: i64\",\n                  json_extract(file_tags, '$.album_artists[0]') AS \"album_artist?: String\",\n                  json_extract(file_tags, '$.compilation') AS \"compilation?: bool\",\n                  (SELECT artist_id FROM track_artists ta\n                   WHERE ta.track_id = tracks.id AND ta.role = 'primary') AS \"main?: i64\",\n                  (SELECT genre_id FROM track_genres tg\n                   WHERE tg.track_id = tracks.id AND tg.position = 0) AS \"genre?: i64\",\n                  codec, container, bit_depth, sample_rate, bitrate\n           FROM tracks\n           WHERE album_id = ? AND missing_since IS NULL\n           ORDER BY disc_no, track_no, path",
+  "describe": {
+    "columns": [
+      {
+        "name": "album?: String",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "year?: i64",
+        "ordinal": 1,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "album_artist?: String",
+        "ordinal": 2,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "compilation?: bool",
+        "ordinal": 3,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "main?: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "track_artists",
+            "name": "artist_id"
+          }
+        }
+      },
+      {
+        "name": "genre?: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "track_genres",
+            "name": "genre_id"
+          }
+        }
+      },
+      {
+        "name": "codec",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "codec"
+          }
+        }
+      },
+      {
+        "name": "container",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "container"
+          }
+        }
+      },
+      {
+        "name": "bit_depth",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "bit_depth"
+          }
+        }
+      },
+      {
+        "name": "sample_rate",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "sample_rate"
+          }
+        }
+      },
+      {
+        "name": "bitrate",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "bitrate"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "ca2805c179d798a5671a1f0af6d313cb0c1053faa4a5eec29f0ec10168ba2efb"
+}

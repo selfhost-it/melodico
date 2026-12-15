@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT track_ids, current_index, position_ms, updated_at, changed_by\n         FROM play_queue WHERE user_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "track_ids",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "play_queue",
+            "name": "track_ids"
+          }
+        }
+      },
+      {
+        "name": "current_index",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "play_queue",
+            "name": "current_index"
+          }
+        }
+      },
+      {
+        "name": "position_ms",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "play_queue",
+            "name": "position_ms"
+          }
+        }
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "play_queue",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "name": "changed_by",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "play_queue",
+            "name": "changed_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "7ea50ad615a330d021540bfa2a21ab8f897164e1d294e24a58cde4b02b7e78dd"
+}

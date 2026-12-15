@@ -1,0 +1,81 @@
+# File scenarios of the `edge` library: untagged files, covers, junk and links.
+# Field meanings: src/catalog.rs. Outcomes follow the scan rules of docs/scan.md: what the scan skips,
+# the title from the file name, albums and the cover choice.
+
+[[scenario]]
+name = "untagged"
+about = "Files without any tag. The title comes from the name: \"NN - Title\", \"NN. Title\", \"Artist - Title\"; other names keep their whole stem, for Deezer matching later. The album is the folder."
+dir = "Senza tag"
+tracks = [
+  { file = "01 - Pioggia.flac", expect = { title = "Pioggia" } },
+  { file = "02. Vento.mp3", expect = { title = "Vento" } },
+  { file = "Lena Varo - Neve.ogg", expect = { title = "Neve" } },
+  { file = "traccia_03_finale(1).mp3", expect = { title = "traccia_03_finale(1)" } },
+  { file = "REC-20190503-WA0007.m4a", format = "aac", expect = { title = "REC-20190503-WA0007" } },
+  { file = "grandine live hq.opus", expect = { title = "grandine live hq" } },
+]
+expect.albums = [{ title = "Senza tag", tracks = 6 }]
+
+[[scenario]]
+name = "covers"
+about = "Cover choice: a folder image named cover, folder or front (jpg, png, webp) wins over an embedded picture; then the embedded front of the first track; then none."
+dir = "Pittori"
+tags = { artist = "Pittori", album_artist = "Pittori", genre = "Ambient" }
+tracks = [
+  { file = "2020 – Rosso/01 - Rosso.flac", tags = { title = "Rosso", album = "Rosso", cover = "#a02020" } },
+  { file = "2020 – Verde/01 - Verde.flac", tags = { title = "Verde", album = "Verde" } },
+  { file = "2020 – Blu/01 - Blu.mp3", tags = { title = "Blu", album = "Blu" } },
+  { file = "2020 – Giallo/01 - Giallo.m4a", format = "aac", tags = { title = "Giallo", album = "Giallo", cover = "#c0a020" } },
+  { file = "2020 – Grigio/01 - Grigio.flac", tags = { title = "Grigio", album = "Grigio" } },
+]
+extras = [
+  { path = "2020 – Rosso/cover.jpg", image = "#20a020" },
+  { path = "2020 – Verde/folder.png", image = "#2020a0" },
+  { path = "2020 – Blu/front.webp", image = "#a020a0" },
+]
+expect.albums = [
+  { dir = "2020 – Rosso", title = "Rosso", artist = "Pittori", tracks = 1, cover = "cover.jpg" },
+  { dir = "2020 – Verde", title = "Verde", artist = "Pittori", tracks = 1, cover = "folder.png" },
+  { dir = "2020 – Blu", title = "Blu", artist = "Pittori", tracks = 1, cover = "front.webp" },
+  { dir = "2020 – Giallo", title = "Giallo", artist = "Pittori", tracks = 1, cover = "embedded" },
+  { dir = "2020 – Grigio", title = "Grigio", artist = "Pittori", tracks = 1, cover = "none" },
+]
+
+[[scenario]]
+name = "junk"
+about = "One real track among what the scan skips: hidden files and folders, NAS and OS metadata, trash folders, non-audio files, an empty and a corrupt audio file. The skipped audio files are real tracks: a scan that keeps them counts them."
+dir = "Varie/2010 – Con sorprese"
+tags = { album = "Con sorprese", artist = "Lena Varo", album_artist = "Lena Varo", year = 2010 }
+tracks = [
+  { file = "01 - Vero.flac", tags = { title = "Vero", track = 1 } },
+  { file = ".nascosto.flac", tags = { title = "Nascosto" } },
+  { file = ".cartella nascosta/01 - Segreto.flac", tags = { title = "Segreto" } },
+  { file = "@eaDir/01 - Vero.flac", tags = { title = "Copia del NAS" } },
+  { file = ".Trash-1000/files/02 - Cestinato.mp3", tags = { title = "Cestinato" } },
+  { file = "$RECYCLE.BIN/S-1-5-21/03 - Riciclato.mp3", tags = { title = "Riciclato" } },
+  { file = "lost+found/#4242.flac", tags = { title = "Ritrovato" } },
+]
+extras = [
+  { path = ".DS_Store", text = "synthetic Finder metadata" },
+  { path = "._01 - Vero.flac", text = "synthetic AppleDouble resource fork" },
+  { path = "note.txt", text = "Note sull'album: niente audio qui.\n" },
+  { path = "playlist.m3u", text = "01 - Vero.flac\n" },
+  { path = "vuoto.flac", text = "" },
+  { path = "rotto.mp3", text = "this is not an MP3 file" },
+]
+expect.albums = [{ title = "Con sorprese", artist = "Lena Varo", tracks = 1 }]
+expect.skipped = [
+  ".nascosto.flac", ".cartella nascosta", "@eaDir", ".Trash-1000", "$RECYCLE.BIN", "lost+found",
+  ".DS_Store", "._01 - Vero.flac", "note.txt", "playlist.m3u", "vuoto.flac", "rotto.mp3",
+]
+
+[[scenario]]
+name = "symlinks"
+about = "A link to a file is followed and is a track; a link to a folder is skipped. The linked track keeps its tags, so this folder's album takes the target's ALBUM tag."
+dir = "Collegamenti"
+extras = [
+  { path = "Prima luce.flac", link = "../Aurora Fields/2021 – Neon Tide/01 - Prima luce.flac" },
+  { path = "Neon Tide", link = "../Aurora Fields/2021 – Neon Tide" },
+]
+expect.albums = [{ title = "Neon Tide", artist = "Aurora Fields", tracks = 1 }]
+expect.skipped = ["Neon Tide"]

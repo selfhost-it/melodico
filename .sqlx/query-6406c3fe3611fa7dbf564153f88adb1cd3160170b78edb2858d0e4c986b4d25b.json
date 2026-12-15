@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO radio_history (user_id, station, started_at) VALUES (?, ?, unixepoch())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "6406c3fe3611fa7dbf564153f88adb1cd3160170b78edb2858d0e4c986b4d25b"
+}

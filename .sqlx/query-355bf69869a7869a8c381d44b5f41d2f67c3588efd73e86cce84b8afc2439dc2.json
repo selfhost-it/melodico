@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT json_object(\n              'user_id', s.user_id, 'track_id', s.track_id, 'path', t.path,\n              'play_count', s.play_count, 'last_played_at', s.last_played_at) AS \"row!: String\"\n           FROM play_stats AS s JOIN tracks AS t ON t.id = s.track_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "row!: String",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "355bf69869a7869a8c381d44b5f41d2f67c3588efd73e86cce84b8afc2439dc2"
+}

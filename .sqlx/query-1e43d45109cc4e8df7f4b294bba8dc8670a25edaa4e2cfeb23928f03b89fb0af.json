@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE albums SET\n            release_date = CASE WHEN json_extract(override_values, '$.release_date') IS NULL\n                                THEN release_date ELSE json_extract(file_values, '$.release_date') END,\n            label = CASE WHEN json_extract(override_values, '$.label') IS NULL\n                         THEN label ELSE json_extract(file_values, '$.label') END,\n            cover_source = CASE WHEN json_extract(override_values, '$.cover_source') IS NULL\n                                THEN cover_source\n                                ELSE coalesce(json_extract(file_values, '$.cover_source'), 'none') END,\n            cover_ref = CASE WHEN json_extract(override_values, '$.cover_source') IS NULL\n                             THEN cover_ref ELSE json_extract(file_values, '$.cover_ref') END,\n            cover_hash = CASE WHEN json_extract(override_values, '$.cover_source') IS NULL\n                              THEN cover_hash ELSE json_extract(file_values, '$.cover_hash') END,\n            dominant_color = CASE WHEN json_extract(override_values, '$.cover_source') IS NULL\n                                  THEN dominant_color\n                                  ELSE json_extract(file_values, '$.dominant_color') END,\n            override_values = '{}', deezer_album_id = NULL, updated_at = unixepoch()\n         WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "1e43d45109cc4e8df7f4b294bba8dc8670a25edaa4e2cfeb23928f03b89fb0af"
+}

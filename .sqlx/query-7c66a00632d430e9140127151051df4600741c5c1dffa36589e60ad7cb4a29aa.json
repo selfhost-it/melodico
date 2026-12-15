@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT cover_ref, cover_hash FROM playlists WHERE id = ? AND (owner_id = ? OR shared = 1)",
+  "describe": {
+    "columns": [
+      {
+        "name": "cover_ref",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "playlists",
+            "name": "cover_ref"
+          }
+        }
+      },
+      {
+        "name": "cover_hash",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "playlists",
+            "name": "cover_hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "7c66a00632d430e9140127151051df4600741c5c1dffa36589e60ad7cb4a29aa"
+}

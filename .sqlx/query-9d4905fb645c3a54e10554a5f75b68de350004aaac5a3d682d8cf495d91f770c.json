@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE genres SET name = ? WHERE id = ? AND name IS NOT ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "9d4905fb645c3a54e10554a5f75b68de350004aaac5a3d682d8cf495d91f770c"
+}

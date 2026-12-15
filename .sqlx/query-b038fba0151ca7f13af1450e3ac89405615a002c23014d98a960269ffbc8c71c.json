@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM disabled_tracks WHERE user_id = ? AND track_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "b038fba0151ca7f13af1450e3ac89405615a002c23014d98a960269ffbc8c71c"
+}

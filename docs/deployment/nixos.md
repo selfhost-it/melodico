@@ -1,0 +1,174 @@
+# NixOS
+
+The flake of melodico has a NixOS module, `nixosModules.default`: `services.melodico` runs melodico as a systemd
+service, configured in Nix. Every key of `melodico.toml` is described in [../configuration.md](../configuration.md).
+
+## Example
+
+`flake.nix` of the host:
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+    melodico.url = "github:selfhost-it/melodico";
+  };
+
+  outputs =
+    { nixpkgs, melodico, ... }:
+    {
+      nixosConfigurations.server = nixpkgs.lib.nixosSystem {
+        system = "x86_64-linux";
+        modules = [
+          melodico.nixosModules.default
+          ./configuration.nix
+        ];
+      };
+    };
+}
+```
+
+Pin a release with `github:selfhost-it/melodico/v0.1.0`.
+
+In `configuration.nix`:
+
+```nix
+{
+  services.melodico = {
+    enable = true;
+    musicDir = "/srv/music";
+    audiobooksDir = "/srv/audiobooks";
+    # A group that can read the music and the audiobooks.
+    extraGroups = [ "music" ];
+    # The reverse proxy on this host reaches melodico on the loopback: the plain HTTP port stays
+    # closed to the network. Use openFirewall = true only without a reverse proxy on the host.
+    settings = {
+      listen = "127.0.0.1:4747";
+      public_url = "https://musica.example.org";
+      trusted_proxies = [
+        "127.0.0.1/32"
+        "::1/128"
+      ];
+    };
+  };
+  users.groups.music = { };
+}
+```
+
+`nixos-rebuild switch` starts melodico on port 4747; `systemctl status melodico` and `journalctl -u melodico` show it.
+The music folders need to be readable by the group `music` (for example `chgrp -R music /srv/music` and
+`chmod -R g+rX /srv/music`). With no admin preset, the log shows the one-time setup code of the first admin.
+
+## Options
+
+| Option | Default | What |
+| --- | --- | --- |
+| `enable` | `false` | Run melodico |
+| `package` | the `melodico` package of the flake | The package |
+| `settings` | `{ }` | The content of `melodico.toml`: any key of [configuration.md](../configuration.md). `listen` (default `"0.0.0.0:4747"`) and `public_url` have options of their own; the others are free |
+| `dataDir` | `/var/lib/melodico` | `data_dir`: database, caches, backups, secrets |
+| `musicDir` | none | `music_dir` |
+| `audiobooksDir` | none | `audiobooks_dir` |
+| `masterKeyFile` | none | `master_key_file`. Without it, melodico generates `dataDir/secrets/master.key` |
+| `oidc.clientSecretFile` | none | `oidc.client_secret_file`; the rest of `[oidc]` goes in `settings.oidc` |
+| `initialAdmin.passwordFile` | none | `initial_admin.password_file`; the username goes in `settings.initial_admin.username` |
+| `environmentFile` | none | An environment file, `KEY=value` lines read by systemd (`EnvironmentFile=`): the secrets as `MELODICO_*` variables ([deploy/melodico.env.example](../../deploy/melodico.env.example)) |
+| `user`, `group` | `melodico` | User and group of the service; the default ones are created |
+| `extraGroups` | `[ ]` | Supplementary groups of the service, for example to read the music |
+| `openFirewall` | `false` | Open the port of `settings.listen` |
+
+`dataDir`, `musicDir` and `audiobooksDir` go to the TOML as `data_dir`, `music_dir` and
+`audiobooks_dir`: set them here, not in `settings`. The service has ffmpeg and ffprobe in its `PATH`.
+
+The TOML is generated into the Nix store, so it is read-only and readable by every user of the host: it
+holds no secret, only the paths of the secret files. melodico refuses a secret in it.
+
+## Secrets
+
+Two ways, one per secret ([configuration.md](../configuration.md#secrets)):
+
+- `environmentFile`: the path of one file on the host with `MELODICO_MASTER_KEY`,
+  `MELODICO_OIDC__CLIENT_SECRET`, `MELODICO_INITIAL_ADMIN__PASSWORD` and any other `MELODICO_*`
+  setting, the same file as Docker's `env_file:`. systemd reads it as root before it starts melodico,
+  so it can stay readable by root only.
+- `masterKeyFile`, `oidc.clientSecretFile` and `initialAdmin.passwordFile`: one file per secret.
+
+Both take a path outside the Nix store, written as a string, not as a Nix path (`./secret`), which would
+be copied to the store. The same secret in both is an error.
+
+`masterKeyFile`, `oidc.clientSecretFile` and `initialAdmin.passwordFile` take the path of a file on the
+host, for example a [sops-nix](https://github.com/Mic92/sops-nix) secret. systemd reads each file at start
+(`LoadCredential`) and gives melodico a copy in `/run/credentials/melodico.service/` (the
+`$CREDENTIALS_DIRECTORY` of the unit), readable by the service only; the TOML points there. The files can
+stay readable by root only, and nothing of them reaches the Nix store. Write the path as a string, not as a
+Nix path (`./secret`), which would be copied to the store.
+
+With an environment file (`/etc/melodico/melodico.env`, `chmod 600`, from
+[deploy/melodico.env.example](../../deploy/melodico.env.example)):
+
+```nix
+{
+  services.melodico = {
+    environmentFile = "/etc/melodico/melodico.env";
+    settings.public_url = "https://musica.example.org";
+  };
+}
+```
+
+With sops-nix:
+
+```nix
+{ config, ... }:
+{
+  sops.secrets.melodico-master-key = { };
+  sops.secrets.melodico-oidc-secret = { };
+  services.melodico = {
+    masterKeyFile = config.sops.secrets.melodico-master-key.path;
+    oidc.clientSecretFile = config.sops.secrets.melodico-oidc-secret.path;
+    settings.oidc = {
+      issuer_url = "https://auth.example.org/application/o/melodico/";
+      client_id = "melodico";
+    };
+  };
+}
+```
+
+## Hardening
+
+The service runs as `user`, with no capabilities, in a systemd sandbox: `systemd-analyze security melodico`
+stays under 3.0 ("OK").
+
+- `ProtectSystem=strict`: the whole file system is read-only except `dataDir` (`StateDirectory=melodico`
+  for the default one, `ReadWritePaths` for another). `musicDir` and `audiobooksDir` are also in
+  `ReadOnlyPaths`: melodico never writes there, even if the file permissions would let it.
+- `RequiresMountsFor` on the three folders: the service starts after their mounts (a NAS share, an
+  automount), so the read-only binding covers them; if a mount fails, melodico does not start.
+- `ProtectHome=true`, or `read-only` when one of the folders is under `/home`, `/root` or `/run/user`.
+- `PrivateTmp`, `PrivateDevices`, `NoNewPrivileges`, `CapabilityBoundingSet=` (empty),
+  `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`, `SystemCallFilter=@system-service` without
+  `@privileged` and `@resources`, `UMask=0077`, and the `Protect*`/`Restrict*` options of the kernel,
+  clock, host name, processes, namespaces and realtime.
+
+A port under 1024 in `settings.listen` needs a capability that the service does not have: use a reverse
+proxy in front of the default port.
+
+## Test
+
+`checks.<system>.nixos` (`nix/nixos-test.nix`) boots a NixOS VM with the example above, a master key in a
+file and the first admin's password in `environmentFile`,
+adds a minimal synthetic library (one FLAC made by ffmpeg) and checks that:
+
+- `/healthz` answers and the database is in `/var/lib/melodico`;
+- melodico reads the music and audiobook folders, and cannot write there, even as root in its mount namespace,
+  although the files are writable by its group;
+- the first admin is created with the password of the environment file;
+- the TOML is in the Nix store, read-only, points to `/run/credentials/melodico.service/master-key` and holds
+  no secret, and neither does the unit, which has `EnvironmentFile=`;
+- `systemd-analyze security melodico` is under 3.0.
+
+```sh
+nix build .#checks.x86_64-linux.nixos -L
+```
+
+`nix flake check` runs it with the other checks. Where the Nix build users cannot open `/dev/kvm` (a
+virtual machine without nested virtualization), qemu falls back to emulation: the test still passes, in about 5 minutes.

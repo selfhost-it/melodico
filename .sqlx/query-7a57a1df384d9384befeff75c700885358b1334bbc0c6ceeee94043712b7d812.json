@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT album_id FROM tracks WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "album_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "album_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7a57a1df384d9384befeff75c700885358b1334bbc0c6ceeee94043712b7d812"
+}

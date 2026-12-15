@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT strftime('%Y%m%dT%H%M%SZ', 'now') AS \"now!: String\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "now!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "0d53015c527d6c0168a84f0ed857ee1b6d5a52f4ffd2a0e40bc8de000df4b961"
+}

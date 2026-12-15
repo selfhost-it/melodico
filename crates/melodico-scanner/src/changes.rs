@@ -1,0 +1,97 @@
+//! What changed since the last scan: the files found against the tracks the database
+//! knows, in four sets: unchanged, changed, new and missing.
+
+use std::collections::HashMap;
+use std::hash::BuildHasher;
+
+use melodico_core::db::Db;
+
+use crate::walk::Found;
+
+/// A track the database knows, by its path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Known {
+    pub id: i64,
+    pub size: i64,
+    pub mtime: i64,
+    /// Missing since an earlier scan.
+    pub missing: bool,
+}
+
+/// The four sets.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Changes {
+    /// Same path, size and time: nothing to read.
+    pub unchanged: usize,
+    /// Same path with another size or time, or a missing track back at its path: the track id
+    /// and the file.
+    pub changed: Vec<(i64, Found)>,
+    /// Paths the database does not know.
+    pub new: Vec<Found>,
+    /// Tracks present until now whose file is gone.
+    pub missing: Vec<i64>,
+}
+
+/// Every track of the database, by path.
+pub async fn known(db: &Db) -> Result<HashMap<String, Known>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"SELECT id AS "id!", path, file_size, file_mtime,
+                  missing_since IS NOT NULL AS "missing!: bool"
+           FROM tracks"#
+    )
+    .fetch_all(db.read())
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let known = Known {
+                id: r.id,
+                size: r.file_size,
+                mtime: r.file_mtime,
+                missing: r.missing,
+            };
+            (r.path, known)
+        })
+        .collect())
+}
+
+/// Sorts `files` against `known`. A known track under an unreadable path (see
+/// [`crate::walk::Walk::unreadable`]) is not missing.
+pub fn classify<S: BuildHasher>(
+    files: Vec<Found>,
+    mut known: HashMap<String, Known, S>,
+    unreadable: &[String],
+) -> Changes {
+    let mut changes = Changes::default();
+    for file in files {
+        match known.remove(&file.path) {
+            Some(k) if !k.missing && same(k.size, file.size) && k.mtime == file.mtime => {
+                changes.unchanged += 1;
+            }
+            Some(k) => changes.changed.push((k.id, file)),
+            None => changes.new.push(file),
+        }
+    }
+    changes.missing = known
+        .into_iter()
+        .filter(|(path, k)| !k.missing && !unreadable.iter().any(|dir| is_under(path, dir)))
+        .map(|(_, k)| k.id)
+        .collect();
+    changes.missing.sort_unstable();
+    changes
+}
+
+fn same(stored: i64, size: u64) -> bool {
+    u64::try_from(stored).is_ok_and(|stored| stored == size)
+}
+
+/// True if `path` is `dir` or inside it; `""` is the music folder.
+pub(crate) fn is_under(path: &str, dir: &str) -> bool {
+    dir.is_empty()
+        || path
+            .strip_prefix(dir)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+#[cfg(test)]
+mod tests;

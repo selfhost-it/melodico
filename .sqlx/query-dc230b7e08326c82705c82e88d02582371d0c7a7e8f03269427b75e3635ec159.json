@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM track_genres WHERE track_id = ? RETURNING genre_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "genre_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "track_genres",
+            "name": "genre_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "dc230b7e08326c82705c82e88d02582371d0c7a7e8f03269427b75e3635ec159"
+}

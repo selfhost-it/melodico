@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT duration_ms AS \"duration_ms!: i64\" FROM tracks\n           WHERE id = ? AND missing_since IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "duration_ms!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "duration_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c93424f856d490038c90311a143c5f570ff81400511ed380ace5dbb03bf9fb46"
+}

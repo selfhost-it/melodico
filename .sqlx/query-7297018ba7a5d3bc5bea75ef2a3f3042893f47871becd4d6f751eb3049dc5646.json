@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.album_id AS \"id!: i64\", count(*) AS \"plays!: i64\"\n           FROM plays AS p\n           JOIN tracks AS t INDEXED BY tracks_present_album ON t.id = p.track_id\n           WHERE p.user_id = ? AND p.played_at >= ? AND t.missing_since IS NULL\n           GROUP BY t.album_id ORDER BY 2 DESC, max(p.played_at) DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "album_id"
+          }
+        }
+      },
+      {
+        "name": "plays!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "7297018ba7a5d3bc5bea75ef2a3f3042893f47871becd4d6f751eb3049dc5646"
+}

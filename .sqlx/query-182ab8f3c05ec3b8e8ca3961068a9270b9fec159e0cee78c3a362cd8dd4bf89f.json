@@ -1,0 +1,122 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.uuid AS \"id!: String\", s.name, s.homepage, s.countrycode,\n                  s.place AS \"place?: String\", s.tags, s.codec, s.bitrate,\n                  c.continent AS \"continent?: String\"\n           FROM radio_stations AS s LEFT JOIN radio_countries AS c ON c.countrycode = s.countrycode\n           WHERE s.lastcheckok = 1 AND NOT EXISTS (\n               SELECT 1 FROM radio_history AS h WHERE h.user_id = ?1 AND h.station = s.uuid)\n           ORDER BY random() LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_stations",
+            "name": "uuid"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_stations",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "homepage",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_stations",
+            "name": "homepage"
+          }
+        }
+      },
+      {
+        "name": "countrycode",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_stations",
+            "name": "countrycode"
+          }
+        }
+      },
+      {
+        "name": "place?: String",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_stations",
+            "name": "place"
+          }
+        }
+      },
+      {
+        "name": "tags",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_stations",
+            "name": "tags"
+          }
+        }
+      },
+      {
+        "name": "codec",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_stations",
+            "name": "codec"
+          }
+        }
+      },
+      {
+        "name": "bitrate",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "radio_stations",
+            "name": "bitrate"
+          }
+        }
+      },
+      {
+        "name": "continent?: String",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_countries",
+            "name": "continent"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "182ab8f3c05ec3b8e8ca3961068a9270b9fec159e0cee78c3a362cd8dd4bf89f"
+}

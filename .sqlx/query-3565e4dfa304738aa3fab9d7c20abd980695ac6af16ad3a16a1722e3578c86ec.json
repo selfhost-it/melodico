@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT json_object(\n              'user_id', d.user_id, 'track_id', d.track_id, 'path', t.path,\n              'created_at', d.created_at) AS \"row!: String\"\n           FROM disabled_tracks AS d JOIN tracks AS t ON t.id = d.track_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "row!: String",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3565e4dfa304738aa3fab9d7c20abd980695ac6af16ad3a16a1722e3578c86ec"
+}

@@ -1,0 +1,167 @@
+import { AudioEngine, type EngineOptions } from './engine.svelte';
+import { Queue, type QueueTrack, type Repeat } from './queue.svelte';
+
+export type PlayerOptions = Omit<EngineOptions, 'onadvance' | 'onfailed'> & {
+  /** The draw of the shuffle, from 0 to 1; tests give their own. */
+  random?: () => number;
+};
+
+/**
+ * The web player: the queue drives the audio engine. After each change the engine gets the
+ * track to preload (`next`), and `onchange` tells the save to the server. See docs/streaming.md,
+ * "Queue".
+ */
+export class Player {
+  readonly queue: Queue;
+  readonly engine: AudioEngine;
+  /** After each change of the queue, of the current track or of the position; `now` on a pause. */
+  onchange?: (now: boolean) => void;
+  /** Tracks failed one after the other since one played to its end or the user chose one. */
+  #failures = 0;
+
+  constructor({ random, ...options }: PlayerOptions = {}) {
+    this.queue = new Queue(random);
+    this.engine = new AudioEngine({
+      ...options,
+      onadvance: () => this.#advanced(),
+      onfailed: () => this.#failed()
+    });
+  }
+
+  /**
+   * "Riproduci": `tracks` replace the queue and play from `start`. Call it from a gesture of the user.
+   * Without a playable track there or after, the queue and the music stay as they are.
+   */
+  play(tracks: QueueTrack[], start = 0): void {
+    const track = this.queue.playNow(tracks, start);
+    if (track) this.#play(track);
+  }
+
+  playNext(tracks: QueueTrack[], label?: string): void {
+    this.queue.playNext(tracks, label);
+    this.#changed();
+  }
+
+  add(tracks: QueueTrack[], label?: string): void {
+    this.queue.add(tracks, label);
+    this.#changed();
+  }
+
+  /** Removes the entry `i`; for the current one, the next takes its place, playing or paused as it was. */
+  remove(i: number): void {
+    if (!this.queue.remove(i)) return this.#changed();
+    const track = this.queue.current;
+    if (!track) this.engine.stop();
+    else if (this.engine.state === 'paused' || this.engine.state === 'idle') this.engine.cue(track);
+    else this.engine.play(track);
+    this.#changed();
+  }
+
+  move(from: number, to: number): void {
+    this.queue.move(from, to);
+    this.#changed();
+  }
+
+  clear(): void {
+    this.queue.clear();
+    this.engine.stop();
+    this.#changed();
+  }
+
+  /** Pauses; the position is saved at once. */
+  pause(): void {
+    this.engine.pause();
+    this.onchange?.(true);
+  }
+
+  resume(): void {
+    this.engine.resume();
+  }
+
+  /** Playing, or about to: what the Play/Pause button shows as Pause. */
+  get playing(): boolean {
+    return ['playing', 'buffering', 'loading'].includes(this.engine.state);
+  }
+
+  /** Play/Pause: pauses a playing track, else resumes the current one. */
+  toggle(): void {
+    if (this.playing) this.pause();
+    else if (this.engine.track) this.resume();
+  }
+
+  seek(seconds: number): void {
+    this.engine.seek(seconds);
+    this.onchange?.(false);
+  }
+
+  /** The queue saved on the server: shown paused at `seconds` of its current track, nothing to save. */
+  restore(tracks: QueueTrack[], index: number, seconds: number): void {
+    this.queue.restore(tracks, index);
+    const track = this.queue.current;
+    // Another track than the saved one (that one was disabled since): from its start.
+    if (track) this.engine.cue(track, this.queue.index === index ? seconds : 0);
+    this.engine.next = this.queue.peek();
+  }
+
+  /** The next track now; at the end of the queue nothing changes. */
+  next(): void {
+    const track = this.queue.next();
+    if (track) this.#play(track);
+  }
+
+  previous(): void {
+    const track = this.queue.previous();
+    if (track) this.#play(track);
+  }
+
+  /** Plays the entry `i` of the queue. */
+  jump(i: number): void {
+    const track = this.queue.jump(i);
+    if (track) this.#play(track);
+  }
+
+  setShuffle(on: boolean): void {
+    this.queue.setShuffle(on);
+    this.#changed();
+  }
+
+  /** A track disabled or enabled again, maybe on another device: no save, the change is not of the queue. */
+  setDisabled(id: number, disabled: boolean): void {
+    this.queue.setDisabled(id, disabled);
+    this.engine.next = this.queue.peek();
+  }
+
+  setRepeat(repeat: Repeat): void {
+    this.queue.repeat = repeat;
+    this.#changed();
+  }
+
+  #play(track: QueueTrack): void {
+    this.#failures = 0;
+    this.engine.play(track);
+    this.#changed();
+  }
+
+  /** The engine moved on by itself to the track it had as `next`: the queue follows. */
+  #advanced(): void {
+    this.#failures = 0;
+    this.queue.next(true);
+    this.#changed();
+  }
+
+  /**
+   * The current track failed: the next one plays, as with Next, so "ripeti uno" does not play the
+   * failed track again. Once every playable track failed in a row, the queue stops there.
+   */
+  #failed(): void {
+    const playable = this.queue.tracks.filter((t) => !t.disabled).length;
+    const track = ++this.#failures < playable ? this.queue.next() : null;
+    if (track) this.engine.play(track);
+    this.#changed();
+  }
+
+  #changed(): void {
+    this.engine.next = this.queue.peek();
+    this.onchange?.(false);
+  }
+}

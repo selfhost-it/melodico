@@ -1,0 +1,45 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.name, a.album_artist_id,\n                  json_extract(a.override_values, '$.genres') AS \"genres?: String\"\n           FROM albums a JOIN folders f ON f.id = a.folder_id WHERE a.id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "name",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "folders",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "album_artist_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "album_artist_id"
+          }
+        }
+      },
+      {
+        "name": "genres?: String",
+        "ordinal": 2,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "212d612ea7d18d440f7a0abc47434698d1eede416b1368a9a250eff25e55bfa2"
+}

@@ -1,0 +1,58 @@
+use lofty::prelude::*;
+use lofty::tag::{ItemValue, Tag, TagItem, TagType};
+
+use super::{VALUE_MAX, VALUES_MAX, guarded, normalize, numbers, year};
+
+#[test]
+fn a_reader_that_panics_is_an_error() {
+    let failed: Result<(), String> = guarded(|| panic!("a malformed atom"));
+    assert!(failed.is_err());
+    assert_eq!(guarded(|| Ok(3)), Ok(3));
+}
+
+#[test]
+fn numbers_come_alone_with_a_total_or_as_n_of_m() {
+    assert_eq!(numbers(Some("3"), Some("12")), (Some(3), Some(12)));
+    assert_eq!(numbers(Some("1/2"), None), (Some(1), Some(2)));
+    assert_eq!(numbers(Some(" 1 / 2 "), Some("3")), (Some(1), Some(3)));
+    assert_eq!(numbers(Some("4"), None), (Some(4), None));
+    assert_eq!(numbers(Some("0"), Some("0")), (None, None));
+    assert_eq!(numbers(Some("A1"), None), (None, None));
+    assert_eq!(numbers(None, Some("9")), (None, Some(9)));
+}
+
+#[test]
+fn the_year_is_the_start_of_the_date() {
+    assert_eq!(year("2021"), Some(2021));
+    assert_eq!(year("2021-03-05"), Some(2021));
+    assert_eq!(year("2021-03-05T10:00:00"), Some(2021));
+    assert_eq!(year("0000"), None);
+    assert_eq!(year("21"), None);
+    assert_eq!(year("anno 2021"), None);
+}
+
+#[test]
+fn huge_or_many_values_of_a_tag_are_cut() {
+    let mut tag = Tag::new(TagType::VorbisComments);
+    let huge = format!("a{}", "è;".repeat(4096));
+    tag.push(TagItem::new(
+        ItemKey::TrackTitle,
+        ItemValue::Text(huge.clone()),
+    ));
+    for n in 0..1000 {
+        tag.push(TagItem::new(
+            ItemKey::TrackArtist,
+            ItemValue::Text(format!("{n} {huge}")),
+        ));
+    }
+    let tags = normalize(&tag);
+    let title = tags.title.unwrap();
+    assert!(
+        title.len() <= VALUE_MAX && huge.starts_with(&title),
+        "{}",
+        title.len()
+    );
+    assert_eq!(tags.artists.len(), VALUES_MAX);
+    assert!(tags.artists.iter().all(|a| a.len() <= VALUE_MAX));
+    assert!(tags.artists[1].starts_with("1 aè;"));
+}

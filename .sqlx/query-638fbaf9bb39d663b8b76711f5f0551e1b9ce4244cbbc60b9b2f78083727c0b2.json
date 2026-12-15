@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ai_usage (user_id, function, day, count)\n         SELECT ?1, ?2, ?3, 1\n         WHERE COALESCE((SELECT count FROM ai_usage\n                         WHERE user_id = ?1 AND function = ?2 AND day = ?3), 0) < ?4\n           AND COALESCE((SELECT SUM(count) FROM ai_usage\n                         WHERE day = ?3 AND (function = 'cover_image') = ?5), 0) < ?6\n         ON CONFLICT (user_id, function, day) DO UPDATE SET count = count + 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "638fbaf9bb39d663b8b76711f5f0551e1b9ce4244cbbc60b9b2f78083727c0b2"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE artists SET deezer_artist_id = ?, image_ref = coalesce(image_ref, ?)\n             WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "233edd952ceb9679881e799effbdd18536607427c74a3cfb2ce77f9ed3314dfc"
+}

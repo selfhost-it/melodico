@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT triggered_by FROM jobs ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "name": "triggered_by",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "triggered_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "99877dff6fdb1ab3c3a95cacf0770e558a916dc19c0365fb896bfdf17f11237d"
+}

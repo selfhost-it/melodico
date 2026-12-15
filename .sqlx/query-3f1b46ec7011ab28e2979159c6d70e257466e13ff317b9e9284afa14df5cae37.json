@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET email = ?1 WHERE id = ?2 AND oidc_subject IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "3f1b46ec7011ab28e2979159c6d70e257466e13ff317b9e9284afa14df5cae37"
+}

@@ -1,0 +1,213 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT al.id AS \"id!\", al.title, al.album_artist_id, ar.name AS \"artist?\", al.year,\n                  al.release_date, al.label, f.path AS folder, al.format_summary, al.cover_hash,\n                  al.dominant_color, al.duration_ms, al.track_count, al.disc_count,\n                  al.deezer_album_id, r.rating AS \"rating?\",\n                  EXISTS (SELECT 1 FROM favorites WHERE user_id = ?1 AND kind = 'album'\n                          AND ref_id = al.id) AS \"favorite!: bool\"\n           FROM albums AS al\n           JOIN folders AS f ON f.id = al.folder_id\n           LEFT JOIN artists AS ar ON ar.id = al.album_artist_id\n           LEFT JOIN ratings AS r ON r.user_id = ?1 AND r.kind = 'album' AND r.ref_id = al.id\n           WHERE al.id = ?2 AND al.track_count > 0",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "album_artist_id",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "album_artist_id"
+          }
+        }
+      },
+      {
+        "name": "artist?",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artists",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "year",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "year"
+          }
+        }
+      },
+      {
+        "name": "release_date",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "release_date"
+          }
+        }
+      },
+      {
+        "name": "label",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "name": "folder",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "folders",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "format_summary",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "format_summary"
+          }
+        }
+      },
+      {
+        "name": "cover_hash",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "cover_hash"
+          }
+        }
+      },
+      {
+        "name": "dominant_color",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "dominant_color"
+          }
+        }
+      },
+      {
+        "name": "duration_ms",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "duration_ms"
+          }
+        }
+      },
+      {
+        "name": "track_count",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "track_count"
+          }
+        }
+      },
+      {
+        "name": "disc_count",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "disc_count"
+          }
+        }
+      },
+      {
+        "name": "deezer_album_id",
+        "ordinal": 14,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "deezer_album_id"
+          }
+        }
+      },
+      {
+        "name": "rating?",
+        "ordinal": 15,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ratings",
+            "name": "rating"
+          }
+        }
+      },
+      {
+        "name": "favorite!: bool",
+        "ordinal": 16,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "b4c8d312dda31b0bf1a2543fde08d66eed82f4b928501642bbc4b1ba92bd0aee"
+}

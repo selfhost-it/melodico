@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM ratings WHERE user_id = ? AND kind = ? AND ref_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "64962e6f22c3850d58016e22c8622f26e61228b60913a5ca2ffc2bc04b09c3fc"
+}

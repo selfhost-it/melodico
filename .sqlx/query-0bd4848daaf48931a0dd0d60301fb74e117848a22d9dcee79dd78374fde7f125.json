@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE app_keys SET key_ciphertext = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "0bd4848daaf48931a0dd0d60301fb74e117848a22d9dcee79dd78374fde7f125"
+}

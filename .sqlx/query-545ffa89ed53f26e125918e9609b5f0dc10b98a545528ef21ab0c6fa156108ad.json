@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO radio_favorites (user_id, station, position)\n         SELECT ?1, ?2, COALESCE(MAX(position) + 1, 0) FROM radio_favorites WHERE user_id = ?1\n         ON CONFLICT (user_id, station) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "545ffa89ed53f26e125918e9609b5f0dc10b98a545528ef21ab0c6fa156108ad"
+}

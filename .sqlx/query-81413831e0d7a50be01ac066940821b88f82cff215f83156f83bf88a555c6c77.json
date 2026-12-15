@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT name AS \"name!: String\", favicon AS \"logo!: String\"\n           FROM radio_stations WHERE uuid = ?1\n           UNION ALL\n           SELECT name, logo FROM radio_custom_stations\n           WHERE id = ?1 AND (owner_id = ?2 OR published = 1)\n           LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "name!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_stations",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "logo!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_stations",
+            "name": "favicon"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "81413831e0d7a50be01ac066940821b88f82cff215f83156f83bf88a555c6c77"
+}

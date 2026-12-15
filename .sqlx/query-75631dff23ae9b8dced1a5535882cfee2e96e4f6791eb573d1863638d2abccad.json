@@ -1,0 +1,57 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT ta.track_id, ar.id, ar.name, ta.role = 'featured' AS \"guest!: bool\"\n           FROM track_artists AS ta JOIN artists AS ar ON ar.id = ta.artist_id\n           WHERE ta.track_id IN (SELECT value FROM json_each(?))\n           ORDER BY ta.position",
+  "describe": {
+    "columns": [
+      {
+        "name": "track_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "track_artists",
+            "name": "track_id"
+          }
+        }
+      },
+      {
+        "name": "id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "artists",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artists",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "guest!: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "75631dff23ae9b8dced1a5535882cfee2e96e4f6791eb573d1863638d2abccad"
+}

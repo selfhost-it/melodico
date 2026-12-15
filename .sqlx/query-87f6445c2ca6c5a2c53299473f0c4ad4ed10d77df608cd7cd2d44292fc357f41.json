@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT progress, message, counters FROM jobs WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "progress",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "progress"
+          }
+        }
+      },
+      {
+        "name": "message",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "message"
+          }
+        }
+      },
+      {
+        "name": "counters",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "counters"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "87f6445c2ca6c5a2c53299473f0c4ad4ed10d77df608cd7cd2d44292fc357f41"
+}

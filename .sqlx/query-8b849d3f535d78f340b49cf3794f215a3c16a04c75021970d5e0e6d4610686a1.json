@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT json_object(\n              'id', id, 'owner_id', owner_id, 'name', name, 'url', url, 'homepage', homepage,\n              'logo', logo, 'published', published, 'created_at', created_at) AS \"row!: String\"\n           FROM radio_custom_stations ORDER BY owner_id, created_at, id",
+  "describe": {
+    "columns": [
+      {
+        "name": "row!: String",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "8b849d3f535d78f340b49cf3794f215a3c16a04c75021970d5e0e6d4610686a1"
+}

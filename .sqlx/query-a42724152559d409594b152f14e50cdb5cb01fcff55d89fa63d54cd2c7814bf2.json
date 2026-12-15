@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT genre_id FROM track_genres WHERE track_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "genre_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "track_genres",
+            "name": "genre_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a42724152559d409594b152f14e50cdb5cb01fcff55d89fa63d54cd2c7814bf2"
+}

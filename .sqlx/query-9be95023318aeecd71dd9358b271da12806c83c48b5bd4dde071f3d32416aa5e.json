@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE jobs SET state = 'failed', error = ?, finished_at = unixepoch()\n             WHERE state IN ('queued', 'running')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "9be95023318aeecd71dd9358b271da12806c83c48b5bd4dde071f3d32416aa5e"
+}

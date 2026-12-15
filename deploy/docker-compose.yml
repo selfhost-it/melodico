@@ -1,0 +1,33 @@
+# melodico with Docker Compose. Guide: docs/deployment/docker.md; HTTPS with a reverse proxy:
+# docs/deployment/reverse-proxy.md. From this folder, the first time:
+#   cp melodico.env.example melodico.env && chmod 600 melodico.env
+#   echo MUSIC_DIR=/path/to/music > .env
+#   mkdir -p data && sudo chown 1000:1000 data
+#   docker compose up -d
+services:
+  melodico:
+    # The published image of this version, from Docker Hub without login.
+    # To build it from the sources of this clone instead: docs/deployment/docker.md#build-from-the-sources.
+    image: slfhst/melodico:0.1.0-rc.9
+    restart: unless-stopped
+    # Leave this file as it is, so that git pull updates it. Your changes (another user:, the audiobooks,
+    # Docker secrets) go in docker-compose.override.yml, git-ignored, which Compose reads with this file:
+    # docs/deployment/docker.md#your-changes. melodico runs as UID:GID 1000:1000.
+    ports:
+      # Plain HTTP on every address of this machine. With a reverse proxy on the same machine, publish
+      # it on 127.0.0.1 only: HOST_PORT=127.0.0.1:4747 in the file .env of this folder.
+      - "${HOST_PORT:-4747}:4747"
+    volumes:
+      - ./data:/data
+      # MUSIC_DIR comes from the file .env of this folder (or the shell): the folder of your music.
+      # A path that does not exist stops the start, instead of an empty folder that Docker would create.
+      - type: bind
+        source: ${MUSIC_DIR:?set MUSIC_DIR in deploy/.env}
+        target: /music
+        read_only: true
+        bind:
+          create_host_path: false
+    # The secrets, TZ and any other setting, as MELODICO_* variables: a copy of melodico.env.example.
+    # Behind a reverse proxy, add there MELODICO_PUBLIC_URL and MELODICO_TRUSTED_PROXIES
+    # (docs/deployment/reverse-proxy.md).
+    env_file: melodico.env

@@ -1,0 +1,3 @@
+[env]
+# Query macros read the cache in .sqlx/ instead of a database: see docs/database.md.
+SQLX_OFFLINE = "true"

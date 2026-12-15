@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE radio_favorites SET position = ? WHERE user_id = ? AND station = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "2575a86c6d7ba888ee56f27f466e88a1a05ca598305fb8e249d076e369d38cb8"
+}

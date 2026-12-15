@@ -1,0 +1,291 @@
+//! Step 2 of the import: the data of the album of the library against those of the Deezer
+//! album chosen in step 1, each field with what the import would make of it in the mode chosen, and
+//! the two covers. Nothing is saved but the Deezer archive; the import (`super::import`) writes the
+//! fields this table changes. See docs/deezer.md.
+
+use std::path::PathBuf;
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use melodico_core::library::albums::{self, AlbumPage};
+use melodico_media::images;
+use melodico_providers::deezer::Error;
+use melodico_providers::deezer::models::Album;
+use melodico_scanner::covers::{self, Saved};
+use serde::{Deserialize, Serialize};
+
+use super::deezer_error;
+use crate::AppState;
+use crate::auth::CurrentUser;
+use crate::error::ApiError;
+use crate::images::read_cover;
+
+/// What the data of Deezer do to the data of the files.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = DeezerMode)]
+pub(crate) enum Mode {
+    /// "Sostituisci con Deezer": a value of Deezer replaces the one of the files.
+    #[default]
+    Replace,
+    /// "Completa solo i campi vuoti": Deezer fills only the fields that the files leave empty.
+    Fill,
+}
+
+/// The request of a preview.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[schema(as = DeezerPreviewRequest)]
+pub(crate) struct PreviewRequest {
+    /// The Deezer album chosen in step 1.
+    deezer_album_id: u64,
+    /// `replace` when absent.
+    #[serde(default)]
+    mode: Mode,
+}
+
+/// A row of the table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = DeezerFieldName)]
+pub(crate) enum Name {
+    Title,
+    /// The artist of the album.
+    Artist,
+    /// ISO 8601, as precise as known; the year when the files give no date.
+    ReleaseDate,
+    Label,
+    /// The names, in alphabetical order, separated by ", ".
+    Genres,
+    /// The files of the album, and the tracks of Deezer.
+    TrackCount,
+}
+
+/// What the import makes of a field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = DeezerOutcome)]
+pub(crate) enum Outcome {
+    /// "Uguale": the files and Deezer agree.
+    Same,
+    /// "Resta il tuo": the value of the files stays.
+    Kept,
+    /// "Sostituito": the value of Deezer replaces the one of the files.
+    Replaced,
+    /// "Aggiunto": Deezer fills a field that the files leave empty.
+    Added,
+}
+
+/// A row of the table "Campo | Nei tuoi file | Da Deezer | Risultato".
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[schema(as = DeezerField)]
+pub(crate) struct Row {
+    pub(super) field: Name,
+    /// "Nei tuoi file": the value of the files, an earlier import aside; null when empty.
+    file: Option<String>,
+    /// "Da Deezer"; null when Deezer has none.
+    deezer: Option<String>,
+    /// "Risultato": the value after the import.
+    result: Option<String>,
+    pub(super) outcome: Outcome,
+}
+
+/// The size of a cover, in pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[schema(as = DeezerCoverSize)]
+pub(crate) struct Size {
+    width: u32,
+    height: u32,
+}
+
+/// The preview of step 2.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = DeezerPreview)]
+pub(crate) struct Preview {
+    deezer_album_id: u64,
+    mode: Mode,
+    /// Title, artist, release date, label, genres and number of tracks, in this order.
+    fields: Vec<Row>,
+    /// "Copertina nei file": the cover the album has now; null without one.
+    file_cover: Option<Size>,
+    /// The cover of Deezer (`GET /api/deezer/albums/{id}/cover`); null when Deezer has none.
+    deezer_cover: Option<Size>,
+}
+
+/// `POST /api/albums/{id}/deezer/preview`: the data of the album `id` against those of the Deezer
+/// album, in the mode asked for. The album, its artist and its cover are read from the Deezer
+/// archive, or downloaded into it.
+#[utoipa::path(
+    post,
+    path = "/api/albums/{id}/deezer/preview",
+    operation_id = "deezer_preview",
+    tag = "library",
+    params(("id" = i64, Path)),
+    request_body = PreviewRequest,
+    responses((status = 200, description = "OK", body = Preview))
+)]
+pub(crate) async fn preview(
+    user: CurrentUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(request): Json<PreviewRequest>,
+) -> Result<Json<Preview>, ApiError> {
+    let mut album = albums::album(&state.db, user.user_id, id).await?;
+    albums::from_files(&state.db, &mut album).await?;
+    let (deezer, tracks) = state
+        .deezer
+        .album(request.deezer_album_id)
+        .await
+        .map_err(not_found)?;
+    let (artist, cover) = tokio::join!(
+        state.deezer.artist(deezer.artist.id),
+        state.deezer.cover(&deezer)
+    );
+    // The artist and the cover are extras: without them the table still stands.
+    if let Err(e) = artist {
+        tracing::warn!(error = %e, "Deezer preview: the artist cannot be read");
+    }
+    let deezer_cover = match cover {
+        Ok(Some(file)) => size_of(move || std::fs::read(file)).await,
+        Ok(None) => None,
+        Err(e) => {
+            tracing::warn!(error = %e, "Deezer preview: the Deezer cover cannot be read");
+            None
+        }
+    };
+    Ok(Json(Preview {
+        deezer_album_id: request.deezer_album_id,
+        mode: request.mode,
+        fields: fields(&album, &deezer, tracks.len(), request.mode),
+        file_cover: file_cover(&state, id).await?,
+        deezer_cover,
+    }))
+}
+
+/// 404 for an album that Deezer does not have, else as `deezer_error`.
+pub(super) fn not_found(e: Error) -> ApiError {
+    match e {
+        Error::NotFound => ApiError::new(StatusCode::NOT_FOUND, "not_found", e.to_string()),
+        e => deezer_error(e),
+    }
+}
+
+/// The size of the cover the album `id` has now; none without one, or when its image cannot be read.
+async fn file_cover(state: &AppState, id: i64) -> Result<Option<Size>, ApiError> {
+    let saved = covers::album(&state.db, id)
+        .await
+        .map_err(ApiError::internal)?;
+    let Some(Saved {
+        source,
+        reference: Some(reference),
+        hash: Some(hash),
+    }) = saved
+    else {
+        return Ok(None);
+    };
+    let (music_dir, data_dir): (Option<PathBuf>, PathBuf) =
+        (state.music_dir.clone(), state.data_dir.clone());
+    Ok(
+        size_of(move || read_cover(music_dir.as_deref(), &data_dir, &source, &reference, &hash))
+            .await,
+    )
+}
+
+/// The size of the image that `read` gives, from its header; none when it cannot be read.
+async fn size_of(read: impl FnOnce() -> std::io::Result<Vec<u8>> + Send + 'static) -> Option<Size> {
+    let size = tokio::task::spawn_blocking(move || {
+        let bytes = read().map_err(|e| e.to_string())?;
+        images::dimensions(&bytes).map_err(|e| e.to_string())
+    })
+    .await;
+    match size {
+        Ok(Ok((width, height))) => Some(Size { width, height }),
+        Ok(Err(e)) => {
+            tracing::warn!(error = %e, "Deezer preview: a cover that cannot be read");
+            None
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "Deezer preview: reading a cover failed");
+            None
+        }
+    }
+}
+
+/// The rows of the table, from the album of the library and the Deezer `album` with its number of
+/// `tracks`.
+pub(super) fn fields(album: &AlbumPage, deezer: &Album, tracks: usize, mode: Mode) -> Vec<Row> {
+    let date = album
+        .release_date
+        .clone()
+        .or_else(|| album.year.map(|year| year.to_string()));
+    // Deezer writes an unknown date as zeros.
+    let deezer_date = deezer
+        .release_date
+        .clone()
+        .filter(|date| !date.starts_with("0000"));
+    vec![
+        field(
+            Name::Title,
+            Some(album.title.clone()),
+            Some(deezer.title.clone()),
+            mode,
+        ),
+        field(
+            Name::Artist,
+            album.artist.clone(),
+            Some(deezer.artist.name.clone()),
+            mode,
+        ),
+        field(Name::ReleaseDate, date, deezer_date, mode),
+        field(Name::Label, album.label.clone(), deezer.label.clone(), mode),
+        field(
+            Name::Genres,
+            genres(album.genres.iter().map(|g| g.name.as_str())),
+            genres(deezer.genres.iter().map(|g| g.name.as_str())),
+            mode,
+        ),
+        // The import never changes the files, so their number stays whatever the mode.
+        field(
+            Name::TrackCount,
+            Some(album.track_count.to_string()),
+            Some(tracks.to_string()),
+            Mode::Fill,
+        ),
+    ]
+}
+
+/// A row: a value of Deezer replaces the one of the files in `Replace` mode, and fills an empty one
+/// in both modes; without a value of Deezer, the one of the files stays.
+fn field(name: Name, file: Option<String>, deezer: Option<String>, mode: Mode) -> Row {
+    let clean =
+        |value: Option<String>| value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+    let (file, deezer) = (clean(file), clean(deezer));
+    let outcome = match (&file, &deezer) {
+        _ if file == deezer => Outcome::Same,
+        (None, Some(_)) => Outcome::Added,
+        (Some(_), Some(_)) if mode == Mode::Replace => Outcome::Replaced,
+        _ => Outcome::Kept,
+    };
+    let result = match outcome {
+        Outcome::Replaced | Outcome::Added => deezer.clone(),
+        Outcome::Same | Outcome::Kept => file.clone(),
+    };
+    Row {
+        field: name,
+        file,
+        deezer,
+        result,
+        outcome,
+    }
+}
+
+/// The genres in alphabetical order, each once, separated by ", "; none without any.
+fn genres<'a>(names: impl Iterator<Item = &'a str>) -> Option<String> {
+    let mut names: Vec<&str> = names.map(str::trim).filter(|n| !n.is_empty()).collect();
+    names.sort_by_key(|n| n.to_lowercase());
+    names.dedup_by_key(|n| n.to_lowercase());
+    (!names.is_empty()).then(|| names.join(", "))
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT json_object(\n              'user_id', user_id, 'station', station, 'position', position,\n              'created_at', created_at) AS \"row!: String\"\n           FROM radio_favorites ORDER BY user_id, position",
+  "describe": {
+    "columns": [
+      {
+        "name": "row!: String",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "70b409545bba2082e50c307a75679ef26b24a3eafa42f46496d1cac92b70fc85"
+}

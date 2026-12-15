@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO app_keys (user_id, name, key_ciphertext, key_lookup, created_at)\n         SELECT user_id, name, key_ciphertext, key_lookup, created_at FROM app_keys LIMIT 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "e9df8b193352708dceaf2b51cb3e79757af790e73e0bc12ffc46e5c209ccf300"
+}

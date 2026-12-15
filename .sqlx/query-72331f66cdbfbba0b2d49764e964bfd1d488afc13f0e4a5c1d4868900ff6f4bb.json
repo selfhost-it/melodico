@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM artists\n         WHERE (?1 IS NULL OR id IN (SELECT value FROM json_each(?1)))\n           AND NOT EXISTS (SELECT 1 FROM track_artists WHERE artist_id = artists.id)\n           AND NOT EXISTS (SELECT 1 FROM albums WHERE album_artist_id = artists.id)\n           AND NOT EXISTS (SELECT 1 FROM ratings WHERE kind = 'artist' AND ref_id = artists.id)\n           AND NOT EXISTS (SELECT 1 FROM favorites WHERE kind = 'artist' AND ref_id = artists.id)\n           AND NOT EXISTS (SELECT 1 FROM albums\n                           WHERE json_extract(file_values, '$.album_artist_id') = artists.id)\n         RETURNING id AS \"id!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "artists",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "72331f66cdbfbba0b2d49764e964bfd1d488afc13f0e4a5c1d4868900ff6f4bb"
+}

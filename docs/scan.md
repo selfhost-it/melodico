@@ -1,0 +1,342 @@
+# Library scan
+
+The scanner (`crates/melodico-scanner`) keeps the library in the database in step with `music_dir`. It
+only reads the music folder: it never writes, moves or deletes a file there.
+
+## Walk
+
+The scan walks `music_dir` in parallel (`jwalk`, one thread per core) and keeps the audio files by
+extension, whatever their case: `flac`, `m4a`, `mp3`, `aac`, `opus`, `ogg`, `oga`, `wav`, `aif`,
+`aiff`, `wv`, `ape`.
+
+It skips:
+
+- hidden files and folders, whose name starts with `.` (`.DS_Store`, `._01.flac`, `.Trash-1000`);
+- the folders `@eaDir` (Synology thumbnails), `$RECYCLE.BIN` and `lost+found`;
+- links to folders. A link to a file is followed: the track is the target file, at the link's path;
+- names that are not UTF-8, with a warning in the log.
+
+A file or folder that cannot be read is logged and the walk goes on; the tracks under it are not missing.
+
+## Changes
+
+For each file the walk reads its size and modification time and compares them with the track at the same
+path in the database. The files and tracks fall into four sets:
+
+| Set | What | Read again |
+| --- | --- | --- |
+| Unchanged | Same path, size and time | No |
+| Changed | Same path, another size or time; or a missing track back at its path | Tags |
+| New | A path the database does not know | Fingerprint and tags |
+| Missing | A track present until now whose file is gone | No |
+
+## Tags
+
+Each new or changed file is read with lofty (`crates/melodico-scanner/src/tags.rs`). The tags are trimmed,
+empty values are left out, and they are saved as `tracks.file_tags` (JSON):
+
+| Field | From |
+| --- | --- |
+| `title` | `TITLE` |
+| `artists` | The values of the multi-value `ARTISTS`, else those of `ARTIST`; split later |
+| `album_artists`, `album` | `ALBUMARTIST`, `ALBUM` |
+| `track`, `track_total`, `disc`, `disc_total` | Number and total tags, or a `3/12` value |
+| `date`, `year` | The recording date, else the year or release date, as written; the year is its first four digits |
+| `genres` | Every `GENRE` value; split later |
+| `compilation` | `TCMP`, `cpil` or `COMPILATION` set to 1 |
+| `musicbrainz` | Recording, track, release, release group, artist and album artist ids |
+
+`has_embedded_cover` is set when the file holds a picture: the front cover first, else any (MP4 pictures
+have no type; APE and WavPack pictures are read from their APE tag).
+
+The audio properties come from lofty: duration, bitrate, sample rate, bit depth, channels, codec and
+container. When lofty gives no duration, sample rate or channels, symphonia reads the container (FLAC,
+MP3, AAC, MP4, Ogg, WAV, AIFF). A file still without a duration is an error.
+
+Without a title tag the title comes from the file name: `01 - Pioggia` and `02. Vento` give the part
+after the number, `Lena Varo - Neve` the part after the artist. Any other name stays whole, without its
+extension, for Deezer matching later.
+
+A file that cannot be read (an empty or corrupt file, or one the server may not open) is logged and
+counted in `failed`; the scan goes on, and the file is not a track. A folder that cannot be read is
+counted in `failed` too.
+
+## Albums
+
+An album is a folder (`crates/melodico-scanner/src/folders.rs`):
+
+- a subfolder whose name matches `^(cd|disc|disk|disco|disque)[\s._-]*\d+` in any case (`CD1`,
+  `Disc 2`, `Disco 2 - Bonus`) is a disc: its files belong to the album of the parent folder, and
+  a track without a disc tag takes the number of its folder;
+- every other folder with audio files is an album, even one of loose singles (`Download`), and a
+  folder inside an album folder is an album of its own. Albums are never split by tags.
+
+After the writes of each batch, in the same transaction, the scan brings up to date the albums whose
+tracks changed, from their present tracks (`crates/melodico-scanner/src/refresh/album.rs`):
+
+| Value | From |
+| --- | --- |
+| Title | The most frequent `ALBUM` tag, else the folder name without a leading year (`2024 – Neon Tide` gives "Neon Tide") |
+| Year | The most frequent year |
+| Artist | See below |
+| `track_count`, `disc_count`, `duration_ms`, `total_size` | The present tracks: their number, their discs (a track without a disc number is on disc 1), the sum of their durations and file sizes |
+| Genre | The most frequent main genre (`genre_primary_id`, `album_genres.is_primary`); every genre of the tracks goes to `album_genres` |
+| `format_summary` | `FLAC 24/96` when every track has that codec, bit depth and sample rate; `MP3 320` for lossy tracks of one codec, with their mean bitrate; `mixed` when the tracks differ, a code the web app shows as "Misto" or "Mixed" |
+
+On a tie the value of the first track (by disc, track number, path) wins. The values the files give go
+to `albums.file_values`; a value in `override_values` (a Deezer import, an edit) wins in the columns.
+After a Deezer import the album artist is Deezer's (`override_values.album_artist_id`).
+The artist in `file_values` stays the one of the tags: a track whose artists come from an import
+counts with the main artist of its tags.
+
+The artist of an album, one for each album, so collaborations never make another album:
+
+1. the `ALBUMARTIST` most tracks give, split as `ARTIST` is (its main artist);
+2. else, unless a track is flagged as part of a compilation (`is_compilation`), the most frequent main
+   artist if it has at least half of the tracks (exactly half is enough);
+3. else the special artist "Various Artists": its normalized name is `various artists`, its name never
+   changes, and the web app shows it in the language of the user, "Artisti vari" in Italian
+   (`artistName` in `web/src/lib/i18n/names.ts`). An `ALBUMARTIST` "Various Artists" is that artist.
+
+Guests are linked only through `track_artists` with role `featured`.
+
+## Covers
+
+After its writes the scan chooses the cover of each album whose tracks changed, and of each album
+in its scope whose folder image changed since the cover was last chosen: added, removed, renamed or
+rewritten in place. The album keeps a stamp of its folder image in `file_values` (`cover_stamp`: its
+name, size, and modification and change times to the nanosecond, or `none`); the scan compares it
+with the file. An album without a stamp, as after a scan by a version without covers or a scan
+stopped before its covers, gets its cover at the next scan. The first of these is the cover
+(`crates/melodico-scanner/src/covers.rs`):
+
+1. the Deezer cover, when an import brought it and the user chose it: the import writes it
+   in `override_values` (`cover_source` `deezer`, `cover_ref` the Deezer album id, `cover_hash` the SHA-256 of the image),
+   and the scan keeps it;
+2. an image in the album folder named `cover`, `folder` or `front`, with the extension `.jpg`,
+   `.jpeg`, `.png` or `.webp`, in any case. With several, the first name of that list wins, then the
+   first extension. Images in disc folders do not count;
+3. the picture embedded in the first track (by disc, track number, path): its front cover, else its
+   first picture;
+4. none: the web app shows a placeholder.
+
+The album keeps the source (`cover_source`: `deezer`, `folder`, `embedded` or `none`), the
+reference (`cover_ref`: the image or the track, relative to the music folder, or the Deezer album id),
+the SHA-256 hash of the image (`cover_hash`) and its dominant color (`dominant_color`, `#rrggbb`;
+see [images.md](images.md#dominant-color)). What the files give is also kept in
+`file_values`, so "Restore from files" can bring it back. An image larger than 32 MiB, or one that
+does not decode, is not a cover: the next level is tried. A scan whose albums give the same cover as
+before writes nothing.
+
+## Artists
+
+Each track has a main artist and guests (`crates/melodico-scanner/src/credits.rs`):
+
+- several `artists` values (a multi-value `ARTISTS`) are used as they are: the first is the main
+  artist, the others are guests;
+- a single value is split on ` feat. `, ` feat `, ` ft. `, ` ft `, ` featuring ` (any case), `;`
+  and a slash between spaces (` / `): the first part is the main artist, the others are guests. `AC/DC`
+  stays whole, and `&`, `,`, ` x `, ` e `, ` and ` never split, since band names hold them
+  (`Simon & Garfunkel`, `Earth, Wind & Fire`);
+- a bracket of the title that starts with a feat. word, `(feat. X)` or `[feat. X]`, adds X to the
+  guests. The title shown loses that bracket (the web app shows the guests as "con X" / "with X");
+  `file_tags` keeps the title as written.
+
+The links are `track_artists`: the main artist with role `primary` at position 0, the guests with role
+`featured` after it. An artist is one row per normalized name (NFKC, lower case, runs of white space as
+one space), so `Élodie` written composed or decomposed is one artist. Each link keeps the spelling of its
+track (`track_artists.name`); the artist is shown in the spelling most of its present tracks give, the
+first in alphabetical order on a tie.
+
+The lists sort artists, albums and tracks by a sort key (`sort_name`, `sort_title`;
+`melodico_core::search::sort_key`): the name folded as search folds it (lower case, without
+accents, so "Élodie" sorts under E), with a leading `#` when it does not start with a letter from a to
+z, so those names come first, where the alphabetical index of the web app puts them. Migration 0023
+writes the keys of an existing library again at the next start; a start stopped or failed before the
+end writes them at the following one.
+
+## Genres
+
+Genres are tags, never a fixed list (`crates/melodico-scanner/src/genres.rs`). Every `GENRE` value
+is split on `;`, `,` and `/` and trimmed; `&` never splits, so `R&B` and `Drum & Bass` stay whole. The
+first genre of a track is its main genre (`track_genres.position` 0). A genre is one row per normalized
+name, as an artist is; each link keeps its spelling (`track_genres.name`), and the genre is shown in the
+spelling most of its present tracks give.
+
+## Counts and orphans
+
+In the same refresh the scan counts, for each artist the writes touched, the albums it is the
+artist of that have present tracks (`artists.album_count`), the present tracks it is the main artist of
+(`track_count`) and those it is a guest on (`featured_count`). An album without present tracks keeps its
+values and counts zero.
+
+An artist or a genre that no link and no album refers to any more is deleted, in the same transaction.
+An artist a user rated or saved as a favourite stays. A missing track keeps its links, so its artists and
+genres stay until the purge deletes it; after the purge the scan deletes every artist and genre left
+orphan.
+
+A scan that finds no change writes nothing: it touches no row, so nothing is refreshed.
+
+## Identity
+
+A track keeps its id, and with it ratings, plays, favorites and imported values, while its file changes
+or moves. The rules, in order:
+
+1. Same path, size and time: the same track, nothing is read.
+2. Same path, the file changed: the tags are read again, the id stays.
+3. A new path whose fingerprint equals that of a missing track: a move, the id stays.
+4. A move and a change in the same scan: a new file and a track missing since this scan pair when the
+   duration is within 1 s and the normalized title (lower case, single spaces), the main artist and the
+   codec are equal. The title is the one the file gives (its tag, or else its name), not one imported
+   later.
+5. Otherwise: a new track.
+
+The fingerprint is the file size and the xxh3-128 hash of three 32 KiB blocks at 25%, 50% and 75% of
+the file (`<size>:<hash>`), so a change to the tags at the head or the tail of the file keeps it. Rule 3
+also matches tracks missing since earlier scans; rule 4 only those missing since this one.
+
+On a changed or moved track the scan writes the file values again, except the fields the owner
+imported (`override_values`): its artists too stay those of the import (`override_values.artists`), and
+an album with imported genres (`override_values.genres`) keeps them in `album_genres`.
+
+**Albums follow their tracks.** An album is a folder. When more than half of an album's tracks
+move to the same folder, and that folder has no album yet, the album moves with them and keeps its id.
+The tracks it left behind join the album of their own folder.
+
+## Missing tracks
+
+A track whose file is gone gets `missing_since` and is hidden. If its file comes back, at the same path
+or elsewhere, the track is present again with all its data. After `scan.missing_days` days (setting,
+30 by default) the scan deletes it. Albums left without tracks and folders left without albums, tracks
+or subfolders go with it.
+
+## Unmounted folder
+
+Before it marks any track missing, the scan stops without touching anything when:
+
+- `music_dir` does not exist or cannot be read (`missing`);
+- `music_dir` has no audio file (`empty`);
+- more than 25% of the tracks present until now would go missing, after moves are matched
+  (`too_many_missing`).
+
+It logs a warning and sends the admins the event `library.unmounted` with `reason`, `missing` and
+`known` (tracks present until now). The web app shows a banner "La cartella della musica sembra vuota o non
+montata" / "The music folder seems empty or not mounted", which says to check the mount and has a
+"Scan now" button; the sidebar and Settings → Library show the scan as stopped, not as the last scan.
+The error of the scan and the log say why in words: "the folder has no audio file; 83 of 83 tracks
+missing".
+
+When the removal is wanted, an admin confirms it with `POST /api/admin/library/confirm-removal` (204):
+it sets the setting `scan.confirm_removal`, and the next full scan marks the tracks missing anyway.
+Every full scan clears the setting, so a confirmation counts once; a partial scan leaves it alone. A folder that does not exist marks nothing
+missing even then: the tracks under an unreadable path are never missing.
+
+A partial scan (below) applies the same rules to the whole library: the tracks outside its folders
+count as found, and a music folder with nothing in it at all is `empty`.
+
+## Batches
+
+The files are read on a pool of worker threads (`rayon`), two per core: they mostly wait for the disk,
+which on a NAS is slow. Each batch of 500 files (`BATCH`) is read in parallel, then written by the single
+writer connection in one transaction.
+
+New files are fingerprinted ahead of the writes only when some track is missing, since only then can a
+new file be a move. Otherwise, as in a first scan, the fingerprint is taken with the tags, and each file
+is opened once.
+
+In memory a scan keeps the paths with their size and time (the walk, and the tracks of the database by
+path), and one batch at a time.
+## The scan job
+
+A scan runs as the background job `scan` (`crates/melodico-scanner/src/job.rs`), one at a time:
+
+- **full**: the whole music folder. An admin starts it ("Scansiona ora"), the schedule, or the start of
+  the server;
+- **partial**: some folders of the music folder, given as `{"folders": ["Artist/Album"]}` in the
+  parameters of the job (`Jobs::start_with`). The file watcher starts it (`triggered_by` is
+  `watcher`). Only the tracks under those folders can be changed, added or go missing; a folder that
+  no longer exists holds no file, so its tracks go missing. A folder inside another one of the list is
+  walked once; a folder that the full walk would skip (hidden, `@eaDir`, under a link) holds no file.
+
+Without `music_dir` in the configuration the job fails with "no music folder".
+
+### When it runs
+
+- every day at 04:00, a full scan: the setting `schedule.scan` changes the time
+  ([architecture.md](architecture.md#jobs), [settings.md](settings.md)); if a partial scan of
+  the file watcher is running then, the full scan starts at the first check after it ends;
+- at start, a full scan only if none ever ended well or the last one that did is older than 24 hours;
+  a scan that failed or was cancelled does not count, nor does a partial scan;
+- when an admin asks ("Scansiona ora", `POST /api/library/scan`);
+- when a user with `start_scan` asks for one folder ("Riscansiona cartella" on the Folders page,
+  `POST /api/library/scan` with `{"folder": …}`): a partial scan of that folder, as the file
+  watcher does, recorded as `user:<id>:folder`. Like the scans of the watcher, it is no full scan
+  for the catch-up at start, and a scheduled scan waits for it;
+- after a change in the music folder, a partial scan of the folders that changed (the file watcher,
+  below).
+
+### File watcher
+
+With a `music_dir`, the server watches the music folder and every folder under it (inotify on Linux,
+the `notify` crate):
+
+- each change maps to its album folder: the folder of a file, the parent of a disc folder
+  (`CD1`, `Disc 2`), a folder that was removed; hidden files and the folders the walk skips are
+  ignored;
+- 2 seconds after the last change, a partial scan of the album folders that changed starts (trigger
+  `watcher`); if a scan is running, it tries again 2 seconds later;
+- the setting `scan.watch` (JSON `true` or `false`, default `true`) turns it off; it is read at
+  start, so a change applies after a restart;
+- Linux limits the folders a user can watch (`fs.inotify.max_user_watches`). Past the limit, at start
+  or later, the server logs a warning with the command that raises it,
+  `sudo sysctl fs.inotify.max_user_watches=524288`, and turns the watcher off until the next start;
+- network shares (NFS, SMB) send no change events from other machines: there the nightly scan finds
+  the changes.
+
+The settings page shows what the watcher does now (`watcher` in `GET /api/server/info`,
+[settings.md](settings.md#server-information)): starting, running, off by the setting, or failed.
+
+The nightly and the manual scans stay full in any case.
+
+### Progress
+
+Each file counts two steps: found by the walk, then done (unchanged, or read and written). Until the walk
+ends the number of files is not known: the estimate is the `files` counter of the last full scan that
+ended well, and without one the progress stays at 0% until the walk ends. The progress never shows 100%
+before the scan has ended. It goes to the clients as `job.progress` (at most 4 a second,
+[architecture.md](architecture.md#events)) with these counters:
+
+| Counter | What |
+| --- | --- |
+| `files` | Audio files the walk found so far |
+| `files_done` | Files done so far, unchanged or read and written: the setup wizard shows "X di Y file" with `files` |
+| `albums_added` | Albums created ("3 nuovi album trovati" / "3 new albums found") |
+| `tracks_added` | New tracks |
+| `tracks_changed` | Tracks read again at their path, or found at another path |
+| `tracks_removed` | Tracks that went missing |
+
+### Stopping
+
+Cancelling the job stops the scan at the next batch boundary, or during the walk. Each batch is written
+in one transaction, with the albums, artists and genres it touched brought up to date, and the end of the
+scan still runs (albums that moved take their tracks along, orphans are deleted). The files not read yet
+are left as they were: the next scan finds them unchanged, changed or new, as if this one had not run. A
+track found at a new path but not written yet stays in its album, even when the album already took its
+new folder, so the album keeps its id and data. The covers come last and stop too, between chunks of 64
+albums: the albums left lose their stamp, so the next scan chooses their cover.
+The job ends `cancelled`.
+
+### API
+
+| Route | Who | What |
+| --- | --- | --- |
+| `GET /api/library/scan` | Signed in | `{"running": …, "last": …}`: the scan running now and the last one that ended, or `null` |
+| `POST /api/library/scan` | Permission `start_scan` | Starts a full scan, or with `{"folder": path}` a partial scan of that folder of the music folder: 202 with `{"job_id": …}`, or 409 `job_running`; `path` as in `GET /api/folders` ([library-api.md](library-api.md#folders)): 400 `invalid_path`, 404 `not_found` |
+| `DELETE /api/library/scan` | Permission `start_scan` | Stops the running scan: 202, or 404 `not_found` when none runs |
+
+A scan of `running` and `last` holds `id`, `partial`, `state` (`running`, `done`, `failed`,
+`cancelled`), `percent`, `counters` (above), `error`, `started_at` and `finished_at` (Unix
+seconds). Without `start_scan` the answer is 403 `forbidden_permission` ([permissions.md](permissions.md)).
+
+The metrics `melodico_scan_duration_seconds` and `melodico_scan_tracks_total` count the scans that ended
+well ([metrics.md](metrics.md)).

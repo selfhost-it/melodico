@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO radio_custom_stations (id, owner_id, name, url, homepage, logo)\n         VALUES (?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "6e6af99afbd9b0fbdd0dfed1b45ae68bec7b05fe8fc60e58af3f8d00831db01c"
+}

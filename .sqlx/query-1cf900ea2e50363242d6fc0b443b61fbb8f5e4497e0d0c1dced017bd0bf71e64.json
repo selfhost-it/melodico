@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT triggered_by = 'watcher' OR triggered_by LIKE '%:folder' AS \"partial!: bool\"\n               FROM jobs WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "partial!: bool",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1cf900ea2e50363242d6fc0b443b61fbb8f5e4497e0d0c1dced017bd0bf71e64"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE tracks SET\n            override_values = ?1, deezer_track_id = ?2,\n            title = coalesce(json_extract(?1, '$.title'), title),\n            sort_title = coalesce(json_extract(?1, '$.sort_title'), sort_title),\n            disc_no = coalesce(json_extract(?1, '$.disc_no'), disc_no),\n            track_no = coalesce(json_extract(?1, '$.track_no'), track_no),\n            updated_at = unixepoch()\n         WHERE id = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "38606fbac8c05c940c7c4ec2f588aedff2dc864c979a56fdfe4ff45e1dbdbf00"
+}

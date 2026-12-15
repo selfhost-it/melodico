@@ -1,0 +1,143 @@
+import { live } from '../api/events.svelte';
+import { toast } from '../components/toast.svelte';
+import { m } from '../paraglide/messages';
+import type { Station } from './catalog';
+import { favorites } from './mine';
+
+export type RadioState = 'idle' | 'loading' | 'playing' | 'error';
+
+/** The stream of a station, through the server (docs/radio.md, "Streams"). */
+export function streamOf(id: string): string {
+  return `/api/radio/stations/${encodeURIComponent(id)}/stream`;
+}
+
+/**
+ * The station on air, on an audio element of its own: the music pauses while it
+ * plays, and its queue stays as it was.
+ */
+export class Radio {
+  station = $state<Station | null>(null);
+  state = $state<RadioState>('idle');
+  /** Called before a station starts: the music pauses. */
+  onstart?: () => void;
+  /** Called when the element of the station empties (`emptied`), as after a stop: the Media Session. */
+  onemptied?: () => void;
+  /** The volume of the music player (`connectRadio`). */
+  #volume = 1;
+  #audio: HTMLAudioElement | undefined;
+  readonly #make: () => HTMLAudioElement;
+
+  constructor(make: () => HTMLAudioElement = () => new Audio()) {
+    this.#make = make;
+  }
+
+  /** A station is starting or playing. */
+  get on(): boolean {
+    return this.state === 'loading' || this.state === 'playing';
+  }
+
+  /** The title on air, from the event `radio.title`; null until the station tells one. */
+  get title(): string | null {
+    const on = live.radio;
+    return on && on.station_id === this.station?.id && on.title ? on.title : null;
+  }
+
+  /**
+   * The station the player shows: on air, or stopped with no music to go back to
+   * (`music`: the queue has a track). A stopped station gives the player back to the music.
+   */
+  live(music: boolean): Station | null {
+    return this.station && (this.state !== 'idle' || !music) ? this.station : null;
+  }
+
+  /** `id` is the station on air. */
+  playing(id: string): boolean {
+    return this.on && this.station?.id === id;
+  }
+
+  play(station: Station): void {
+    this.onstart?.();
+    const audio = (this.#audio ??= this.#listen(this.#make()));
+    this.station = station;
+    this.state = 'loading';
+    live.radio = null;
+    audio.volume = this.#volume;
+    audio.src = streamOf(station.id);
+    // A failure comes as an error event; a stop before the start rejects too.
+    audio.play().catch(() => {});
+  }
+
+  toggle(station: Station): void {
+    if (this.playing(station.id)) this.stop();
+    else this.play(station);
+  }
+
+  /**
+   * Plays the favorite before (-1) or after (1) the station on air, round; from a station that is no
+   * favorite, the first or the last one.
+   */
+  async step(delta: 1 | -1): Promise<void> {
+    const list = await favorites().catch(() => []);
+    if (!list.length) return;
+    const at = list.findIndex((s) => s.id === this.station?.id);
+    const next = at < 0 ? (delta > 0 ? 0 : list.length - 1) : at + delta;
+    this.play(list[(next + list.length) % list.length]);
+  }
+
+  setVolume(volume: number): void {
+    this.#volume = volume;
+    if (this.#audio) this.#audio.volume = volume;
+  }
+
+  /** Stops the stream; the station stays shown. */
+  stop(): void {
+    if (this.state === 'idle') return;
+    if (this.#audio) {
+      this.#audio.pause();
+      this.#audio.removeAttribute('src');
+      this.#audio.load();
+    }
+    this.state = 'idle';
+  }
+
+  #listen(audio: HTMLAudioElement): HTMLAudioElement {
+    // A late event of a stream already stopped does not put it back on air.
+    audio.addEventListener('playing', () => {
+      if (this.state === 'loading') this.state = 'playing';
+    });
+    audio.addEventListener('emptied', () => this.onemptied?.());
+    audio.addEventListener('error', () => {
+      if (!audio.src || !this.on) return;
+      this.state = 'error';
+      toast(m.radio_unavailable({ name: this.station?.name ?? '' }));
+    });
+    return audio;
+  }
+}
+
+let instance: Radio | undefined;
+
+/** The radio of the app, one per page. */
+export function appRadio(): Radio {
+  return (instance ??= new Radio());
+}
+
+/**
+ * Ties the radio to the music player: a station pauses the music; the music stops the radio
+ * (`appPlayer`, when its engine starts); the volume of the player is the radio's. Returns the stop.
+ */
+export function connectRadio(player: {
+  pause(): void;
+  engine: { volume: number; muted: boolean };
+}): () => void {
+  const radio = appRadio();
+  radio.onstart = () => player.pause();
+  const stop = $effect.root(() => {
+    $effect(() => radio.setVolume(player.engine.muted ? 0 : player.engine.volume));
+  });
+  return () => {
+    stop();
+    instance?.stop();
+    instance = undefined;
+  };
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO album_genres (album_id, genre_id, is_primary)\n         SELECT DISTINCT ?, tg.genre_id, tg.genre_id IS ?\n         FROM track_genres tg JOIN tracks t ON t.id = tg.track_id\n         WHERE t.album_id = ? AND t.missing_since IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "f5527bd25ae808989fe8caed4ac364842c0b794e74451e0f8138feb131ed5b06"
+}

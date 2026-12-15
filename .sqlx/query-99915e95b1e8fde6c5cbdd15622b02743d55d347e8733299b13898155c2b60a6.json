@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE tracks SET\n                override_values = '{}', deezer_track_id = NULL,\n                title = CASE WHEN ?1 THEN ?2 ELSE title END,\n                sort_title = CASE WHEN ?1 THEN ?3 ELSE sort_title END,\n                disc_no = CASE WHEN ?4 THEN ?5 ELSE disc_no END,\n                track_no = CASE WHEN ?6 THEN ?7 ELSE track_no END,\n                updated_at = unixepoch()\n             WHERE id = ?8",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "99915e95b1e8fde6c5cbdd15622b02743d55d347e8733299b13898155c2b60a6"
+}

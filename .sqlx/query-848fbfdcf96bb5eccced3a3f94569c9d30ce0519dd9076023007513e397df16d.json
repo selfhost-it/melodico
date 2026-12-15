@@ -1,0 +1,87 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.station AS \"id!: String\",\n                  COALESCE(s.name, c.name) AS \"name!: String\",\n                  COALESCE(s.homepage, c.homepage) AS \"homepage!: String\",\n                  COALESCE(s.countrycode, '') AS \"countrycode!: String\",\n                  s.place AS \"place?: String\",\n                  COALESCE(s.tags, '') AS \"tags!: String\",\n                  COALESCE(s.codec, '') AS \"codec!: String\",\n                  COALESCE(s.bitrate, 0) AS \"bitrate!: i64\",\n                  s.uuid IS NULL AS \"custom!: bool\"\n           FROM radio_favorites AS f\n           LEFT JOIN radio_stations AS s ON s.uuid = f.station\n           LEFT JOIN radio_custom_stations AS c\n               ON c.id = f.station AND (c.owner_id = f.user_id OR c.published = 1)\n           WHERE f.user_id = ? AND (s.uuid IS NOT NULL OR c.id IS NOT NULL)\n           ORDER BY f.position",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_favorites",
+            "name": "station"
+          }
+        }
+      },
+      {
+        "name": "name!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "homepage!: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "countrycode!: String",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "place?: String",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_stations",
+            "name": "place"
+          }
+        }
+      },
+      {
+        "name": "tags!: String",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "codec!: String",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "bitrate!: i64",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "custom!: bool",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "848fbfdcf96bb5eccced3a3f94569c9d30ce0519dd9076023007513e397df16d"
+}

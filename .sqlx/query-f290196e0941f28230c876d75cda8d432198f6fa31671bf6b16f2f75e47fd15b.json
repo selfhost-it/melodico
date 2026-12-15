@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.id AS \"id!\", t.album_id, f.path AS dir, af.path AS album_dir\n               FROM tracks t\n               JOIN albums a ON a.id = t.album_id\n               JOIN folders f ON f.id = t.folder_id\n               JOIN folders af ON af.id = a.folder_id\n               WHERE t.folder_id != a.folder_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "album_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "album_id"
+          }
+        }
+      },
+      {
+        "name": "dir",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "folders",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "album_dir",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "folders",
+            "name": "path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f290196e0941f28230c876d75cda8d432198f6fa31671bf6b16f2f75e47fd15b"
+}

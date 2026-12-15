@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT json_extract(counters, '$.files') AS \"files: i64\" FROM jobs\n           WHERE kind = 'scan' AND state = 'done' AND triggered_by <> 'watcher'\n                 AND triggered_by NOT LIKE '%:folder'\n           ORDER BY id DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "files: i64",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3d9ecb995b0cfb2a439666152c304f69e5bcf70a25287b4bb72d8f3827ac801b"
+}

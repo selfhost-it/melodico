@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT file_tags FROM tracks WHERE id = ? AND album_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "file_tags",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "file_tags"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3544a9ac3ea4808c55e19d74e34f40845c2a87a3954e35629a1a624cfa59d870"
+}

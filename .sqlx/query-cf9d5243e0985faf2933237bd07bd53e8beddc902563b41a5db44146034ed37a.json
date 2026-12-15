@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT g.name AS \"name!\" FROM json_each(?1) AS j\n           JOIN tracks AS t ON t.id = j.value AND t.missing_since IS NULL\n           JOIN track_genres AS tg ON tg.track_id = t.id AND tg.position = 0\n           JOIN genres AS g ON g.id = tg.genre_id\n           GROUP BY g.id ORDER BY count(*) DESC, min(j.key) LIMIT ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "name!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "genres",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "cf9d5243e0985faf2933237bd07bd53e8beddc902563b41a5db44146034ed37a"
+}

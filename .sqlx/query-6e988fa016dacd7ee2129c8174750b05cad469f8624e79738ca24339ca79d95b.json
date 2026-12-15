@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE app_keys SET last_used_at = ?, last_ip = ?, last_client = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "6e988fa016dacd7ee2129c8174750b05cad469f8624e79738ca24339ca79d95b"
+}

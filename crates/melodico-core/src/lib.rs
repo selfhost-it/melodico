@@ -1,0 +1,31 @@
+//! Core of melodico: configuration, errors, database, domain model, encryption and background jobs.
+
+pub mod access;
+pub mod ai;
+pub mod app_keys;
+pub mod backup;
+pub mod catalog;
+pub mod color;
+pub mod config;
+pub mod crypto;
+pub mod db;
+pub mod events;
+pub mod export;
+pub mod home;
+pub mod jobs;
+pub mod library;
+pub mod links;
+pub mod metrics;
+pub mod mixes;
+pub mod now_playing;
+pub mod password;
+pub mod password_resets;
+pub mod playlists;
+pub mod prefs;
+pub mod queue;
+pub mod radio;
+pub mod search;
+pub mod sessions;
+pub mod settings;
+pub mod setup;
+pub mod users;

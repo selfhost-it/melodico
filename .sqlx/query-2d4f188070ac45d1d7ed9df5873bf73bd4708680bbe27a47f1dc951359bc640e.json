@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT track_ids AS \"track_ids!: String\", current_index AS \"index!: i64\",\n                  position_ms AS \"position!: i64\"\n           FROM play_queue WHERE user_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "track_ids!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "play_queue",
+            "name": "track_ids"
+          }
+        }
+      },
+      {
+        "name": "index!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "play_queue",
+            "name": "current_index"
+          }
+        }
+      },
+      {
+        "name": "position!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "play_queue",
+            "name": "position_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "2d4f188070ac45d1d7ed9df5873bf73bd4708680bbe27a47f1dc951359bc640e"
+}

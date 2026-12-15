@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM album_genres WHERE album_id = ? RETURNING genre_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "genre_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "album_genres",
+            "name": "genre_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1746cce2299c9230d3f5eb6a1d9257d18728412659ae8d62d45258eb69499341"
+}

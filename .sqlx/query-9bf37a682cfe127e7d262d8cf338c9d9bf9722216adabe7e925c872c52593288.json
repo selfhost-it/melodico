@@ -1,0 +1,99 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT h.station AS \"id!: String\",\n                  COALESCE(s.name, c.name) AS \"name!: String\",\n                  COALESCE(s.homepage, c.homepage) AS \"homepage!: String\",\n                  COALESCE(s.countrycode, '') AS \"countrycode!: String\",\n                  s.place AS \"place?: String\",\n                  COALESCE(s.tags, '') AS \"tags!: String\",\n                  COALESCE(s.codec, '') AS \"codec!: String\",\n                  COALESCE(s.bitrate, 0) AS \"bitrate!: i64\",\n                  s.uuid IS NULL AS \"custom!: bool\",\n                  h.started_at\n           FROM radio_history AS h\n           LEFT JOIN radio_stations AS s ON s.uuid = h.station\n           LEFT JOIN radio_custom_stations AS c\n               ON c.id = h.station AND (c.owner_id = h.user_id OR c.published = 1)\n           WHERE h.user_id = ? AND (s.uuid IS NOT NULL OR c.id IS NOT NULL)\n           ORDER BY h.started_at DESC, h.id DESC\n           LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_history",
+            "name": "station"
+          }
+        }
+      },
+      {
+        "name": "name!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "homepage!: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "countrycode!: String",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "place?: String",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_stations",
+            "name": "place"
+          }
+        }
+      },
+      {
+        "name": "tags!: String",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "codec!: String",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "bitrate!: i64",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "custom!: bool",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "started_at",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "radio_history",
+            "name": "started_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "9bf37a682cfe127e7d262d8cf338c9d9bf9722216adabe7e925c872c52593288"
+}

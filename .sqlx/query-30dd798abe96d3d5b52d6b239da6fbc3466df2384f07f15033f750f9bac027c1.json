@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT prefs FROM users WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "prefs",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "prefs"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "30dd798abe96d3d5b52d6b239da6fbc3466df2384f07f15033f750f9bac027c1"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE plays SET listened_ms = max(listened_ms, ?4)\n         WHERE track_id = ?2 AND user_id = ?1 AND played_at = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "b7216355dbb8da8d40f77bbbf2168ab2dc1ef50e1969367ecc45b21307759136"
+}

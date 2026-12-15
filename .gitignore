@@ -1,0 +1,26 @@
+# Rust
+/target/
+
+# Web
+node_modules/
+/web/build/
+/web/.svelte-kit/
+/web/test-results/
+/web/playwright-report/
+
+# Docker Compose (deploy/docker-compose.yml): data, the secrets and the local settings
+/deploy/data/
+/deploy/.env
+/deploy/melodico.env
+/deploy/docker-compose.override.yml
+
+# Nix
+/result
+/result-*
+/.direnv/
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store

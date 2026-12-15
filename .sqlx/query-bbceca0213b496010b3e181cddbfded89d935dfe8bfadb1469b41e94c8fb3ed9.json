@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE tracks SET missing_since = ? WHERE id = ? AND missing_since IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "bbceca0213b496010b3e181cddbfded89d935dfe8bfadb1469b41e94c8fb3ed9"
+}

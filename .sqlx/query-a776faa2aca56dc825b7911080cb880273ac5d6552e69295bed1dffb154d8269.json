@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT json_object(\n              'user_id', user_id, 'kind', kind, 'id', ref_id,\n              'ref', CASE kind\n                WHEN 'track' THEN (SELECT path FROM tracks WHERE id = ref_id)\n                WHEN 'album' THEN (SELECT f.path FROM albums AS a JOIN folders AS f ON f.id = a.folder_id\n                                   WHERE a.id = ref_id)\n                ELSE (SELECT name FROM artists WHERE id = ref_id)\n              END,\n              'rating', rating, 'updated_at', updated_at) AS \"row!: String\"\n           FROM ratings",
+  "describe": {
+    "columns": [
+      {
+        "name": "row!: String",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a776faa2aca56dc825b7911080cb880273ac5d6552e69295bed1dffb154d8269"
+}

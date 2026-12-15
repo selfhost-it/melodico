@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO track_matches (track_id, album_id, deezer_track_id, method, confidence)\n             SELECT id, album_id, ?, ?, ? FROM tracks WHERE id = ? AND album_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "167efdf6c6aaf055272f6a4678e45f298b2536c500cd3d7ab95cb50eabf9e9b2"
+}

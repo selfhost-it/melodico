@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE radio_custom_stations SET published = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "d7a63b9d7beb196b3b47570cc944b2b81f22255365c2e0b9c2b867ce7e491fe6"
+}

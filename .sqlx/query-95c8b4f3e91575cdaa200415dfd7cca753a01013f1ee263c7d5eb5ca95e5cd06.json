@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT role, perm_overrides, lib_music AS \"lib_music: bool\",\n                  lib_audiobooks AS \"lib_audiobooks: bool\", lib_radio AS \"lib_radio: bool\",\n                  max_quality\n           FROM users WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "role",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "name": "perm_overrides",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "perm_overrides"
+          }
+        }
+      },
+      {
+        "name": "lib_music: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "lib_music"
+          }
+        }
+      },
+      {
+        "name": "lib_audiobooks: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "lib_audiobooks"
+          }
+        }
+      },
+      {
+        "name": "lib_radio: bool",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "lib_radio"
+          }
+        }
+      },
+      {
+        "name": "max_quality",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "max_quality"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "95c8b4f3e91575cdaa200415dfd7cca753a01013f1ee263c7d5eb5ca95e5cd06"
+}

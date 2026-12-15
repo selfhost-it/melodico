@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT owner_id, kind = 'smart' AS \"smart!: bool\" FROM playlists\n           WHERE id = ? AND cover_kind = 'collage'",
+  "describe": {
+    "columns": [
+      {
+        "name": "owner_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "playlists",
+            "name": "owner_id"
+          }
+        }
+      },
+      {
+        "name": "smart!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "005362e38211a9c98198311a4ffcecc5ddba3f707d8480bbc51af58b7193aa52"
+}

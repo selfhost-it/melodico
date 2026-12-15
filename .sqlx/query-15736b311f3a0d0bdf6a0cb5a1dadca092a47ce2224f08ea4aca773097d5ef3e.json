@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM radio_favorites WHERE user_id = ? AND station = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "15736b311f3a0d0bdf6a0cb5a1dadca092a47ce2224f08ea4aca773097d5ef3e"
+}

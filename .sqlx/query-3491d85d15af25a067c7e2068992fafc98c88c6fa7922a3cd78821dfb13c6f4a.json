@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET max_quality = '256' WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "3491d85d15af25a067c7e2068992fafc98c88c6fa7922a3cd78821dfb13c6f4a"
+}

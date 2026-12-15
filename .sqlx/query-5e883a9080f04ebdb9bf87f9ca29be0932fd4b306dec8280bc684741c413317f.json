@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET role = coalesce(?1, role), perm_overrides = coalesce(?2, perm_overrides),\n                          lib_music = coalesce(?3, lib_music),\n                          lib_audiobooks = coalesce(?4, lib_audiobooks),\n                          lib_radio = coalesce(?5, lib_radio),\n                          max_quality = coalesce(?6, max_quality)\n         WHERE id = ?7\n           AND (coalesce(?1, role) = 'admin' OR role != 'admin' OR disabled = 1\n                OR EXISTS (SELECT 1 FROM users o\n                           WHERE o.role = 'admin' AND o.disabled = 0 AND o.id != ?7))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "5e883a9080f04ebdb9bf87f9ca29be0932fd4b306dec8280bc684741c413317f"
+}

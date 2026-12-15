@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT substr(f.path, length(?1) + 1) AS \"name!: String\", al.id AS \"id!\"\n           FROM folders AS f JOIN albums AS al ON al.folder_id = f.id\n           WHERE f.path >= ?1 AND (?2 IS NULL OR f.path < ?2) AND length(f.path) > length(?1)\n             AND instr(substr(f.path, length(?1) + 1), '/') = 0 AND al.track_count > 0",
+  "describe": {
+    "columns": [
+      {
+        "name": "name!: String",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "id!",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      null,
+      false
+    ]
+  },
+  "hash": "eb9897f52bfb540028fd5505719040fa7dd1b3dfe043259c8681f3566490611d"
+}

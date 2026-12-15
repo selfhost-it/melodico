@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT path, CASE WHEN json_extract(override_values, '$.artists') IS NULL THEN NULL\n                             ELSE file_tags END AS \"imported?: String\"\n           FROM tracks\n           WHERE album_id = ? AND missing_since IS NULL\n           ORDER BY disc_no, track_no, path",
+  "describe": {
+    "columns": [
+      {
+        "name": "path",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "imported?: String",
+        "ordinal": 1,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "54c7c6e2038bbfc3a36b11e12e2a5f89fcc56a5ad1ff681c4ebf6c22caa9769f"
+}

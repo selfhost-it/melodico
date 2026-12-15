@@ -1,0 +1,209 @@
+//! The walk of the music folder: every audio file, with its size and modification time.
+//! Hidden files and folders, NAS and trash folders and links to folders are skipped; so is a name
+//! that is not UTF-8, with a warning. A link to a file is followed.
+
+use std::fs;
+use std::io::ErrorKind;
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+use jwalk::{DirEntry, WalkDirGeneric};
+
+use crate::scope::Scope;
+
+/// The extensions of audio files, in lowercase.
+pub const EXTENSIONS: [&str; 12] = [
+    "flac", "m4a", "mp3", "aac", "opus", "ogg", "oga", "wav", "aif", "aiff", "wv", "ape",
+];
+
+/// Folders of copies, thumbnails and deleted files, never music. Hidden names (`.Trash-1000`,
+/// `.DS_Store`, `._x.flac`) are skipped too.
+pub(crate) const SKIPPED_DIRS: [&str; 3] = ["@eaDir", "$RECYCLE.BIN", "lost+found"];
+
+/// An audio file of the music folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    /// Relative to the music folder, with `/` between components.
+    pub path: String,
+    pub size: u64,
+    /// Seconds since the Unix epoch.
+    pub mtime: i64,
+}
+
+/// What the walk found.
+#[derive(Debug, Default)]
+pub struct Walk {
+    pub files: Vec<Found>,
+    /// Files and folders that could not be read, relative to the music folder (`""` is the folder
+    /// itself): what they hold is not missing.
+    pub unreadable: Vec<String>,
+    /// The music folder holds nothing at all: an unmounted disk, for a partial walk.
+    pub empty_root: bool,
+}
+
+/// What a walk shares while it runs: the files found so far, and a stop asked for.
+#[derive(Debug, Default)]
+pub struct Tally {
+    pub found: AtomicUsize,
+    pub stop: AtomicBool,
+}
+
+/// The size and time of a file, or why they could not be read.
+type Stat = Option<Result<(u64, i64), String>>;
+type Walker = WalkDirGeneric<((), Stat)>;
+
+/// Walks `root` with one thread per core. A file or folder that cannot be read is logged and
+/// listed in `Walk::unreadable`; the walk goes on.
+pub fn walk(root: &Path) -> Walk {
+    walk_from(root, root, &Tally::default())
+}
+
+/// Walks the folders of `scope` in `root`, counting the files in `tally`; it stops early when
+/// `tally.stop` is set. A folder of a partial scope that does not exist, or that the walk of the
+/// whole music folder would skip (hidden, a link…), holds no file.
+pub fn walk_scope(root: &Path, scope: &Scope, tally: &Tally) -> Walk {
+    let Scope::Partial(folders) = scope else {
+        return walk_from(root, root, tally);
+    };
+    let mut walk = Walk::default();
+    match fs::read_dir(root) {
+        Err(e) => {
+            tracing::warn!(path = %root.display(), error = %e, "scan: cannot read");
+            walk.unreadable.push(String::new());
+            return walk;
+        }
+        Ok(mut entries) => {
+            if entries.next().is_none() {
+                walk.empty_root = true;
+                return walk;
+            }
+        }
+    }
+    for folder in folders {
+        match walkable(root, folder) {
+            Ok(true) => {
+                let part = walk_from(root, &root.join(folder), tally);
+                walk.files.extend(part.files);
+                walk.unreadable.extend(part.unreadable);
+            }
+            Ok(false) => {}
+            Err(e) => {
+                tracing::warn!(path = %folder, error = %e, "scan: cannot read");
+                walk.unreadable.push(folder.clone());
+            }
+        }
+    }
+    walk
+}
+
+/// True if the walk of the whole music folder enters `folder`: each of its names is kept, and is a
+/// folder, not a link. False if it does not exist.
+fn walkable(root: &Path, folder: &str) -> std::io::Result<bool> {
+    let mut path = root.to_path_buf();
+    for name in folder.split('/') {
+        if name.is_empty() || name.starts_with('.') || SKIPPED_DIRS.contains(&name) {
+            return Ok(false);
+        }
+        path.push(name);
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => return Ok(false),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(true)
+}
+
+/// Walks `start`, a folder of `root`, with paths relative to `root`.
+fn walk_from(root: &Path, start: &Path, tally: &Tally) -> Walk {
+    let relative = |path: &Path| {
+        path.strip_prefix(root)
+            .ok()
+            .and_then(Path::to_str)
+            .map(str::to_owned)
+    };
+    let mut walk = Walk::default();
+    let mut unreadable = |path: &Path, error: &dyn std::fmt::Display| {
+        tracing::warn!(path = %path.display(), error = %error, "scan: cannot read");
+        walk.unreadable.extend(relative(path));
+    };
+    let mut files = Vec::new();
+    let walker = Walker::new(start)
+        .skip_hidden(false)
+        .follow_links(false)
+        .process_read_dir(|depth, _, (), children| {
+            // Without a depth, `children` holds the root itself: always kept.
+            if depth.is_none() {
+                return;
+            }
+            children.retain_mut(|child| match child {
+                Ok(entry) => keep(entry),
+                // Kept, so the walk reports it.
+                Err(_) => true,
+            });
+        });
+    for entry in walker {
+        if tally.stop.load(Ordering::Relaxed) {
+            break;
+        }
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => {
+                let path = e.path().map_or_default(Path::to_path_buf);
+                unreadable(&path, &e);
+                continue;
+            }
+        };
+        let path = entry.path();
+        if let Some(e) = &entry.read_children_error {
+            unreadable(&path, e);
+        }
+        match entry.client_state {
+            Some(Ok((size, mtime))) => {
+                files.extend(relative(&path).map(|path| Found { path, size, mtime }));
+                tally.found.fetch_add(1, Ordering::Relaxed);
+            }
+            Some(Err(e)) => unreadable(&path, &e),
+            None => {}
+        }
+    }
+    walk.files = files;
+    walk
+}
+
+/// True if the walk keeps `entry`: a folder to enter, or an audio file, with its size and time.
+fn keep(entry: &mut DirEntry<((), Stat)>) -> bool {
+    let Some(name) = entry.file_name.to_str() else {
+        tracing::warn!(path = %entry.path().display(), "scan: skipped, the name is not UTF-8");
+        return false;
+    };
+    if name.starts_with('.') {
+        return false;
+    }
+    if entry.file_type.is_dir() {
+        return !SKIPPED_DIRS.contains(&name);
+    }
+    if !is_audio(name) || !(entry.file_type.is_file() || entry.file_type.is_symlink()) {
+        return false;
+    }
+    // Follows a link: a link to a folder is skipped, a link to a file is that file.
+    entry.client_state = match fs::metadata(entry.path()) {
+        Ok(meta) if meta.is_file() => Some(Ok((meta.len(), meta.mtime()))),
+        Ok(_) => return false,
+        Err(e) => Some(Err(e.to_string())),
+    };
+    true
+}
+
+/// Whether the file `name` is audio, by its extension.
+pub(crate) fn is_audio(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+#[cfg(test)]
+mod tests;

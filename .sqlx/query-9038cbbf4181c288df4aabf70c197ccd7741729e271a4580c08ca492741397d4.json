@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT ta.name AS \"name!\"\n           FROM track_artists ta JOIN tracks t ON t.id = ta.track_id\n           WHERE ta.artist_id = ? AND t.missing_since IS NULL AND ta.name != ''\n           GROUP BY ta.name\n           ORDER BY COUNT(*) DESC, ta.name\n           LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "name!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "track_artists",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9038cbbf4181c288df4aabf70c197ccd7741729e271a4580c08ca492741397d4"
+}

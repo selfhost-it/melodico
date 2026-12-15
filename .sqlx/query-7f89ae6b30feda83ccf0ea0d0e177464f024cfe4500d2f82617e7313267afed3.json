@@ -1,0 +1,45 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT g.id AS \"id!\", g.name AS \"name!\",\n                  g.id IS json_extract(a.file_values, '$.genre_primary_id') AS \"primary!: bool\"\n           FROM albums AS a\n           JOIN tracks AS t ON t.album_id = a.id AND t.missing_since IS NULL\n           JOIN track_genres AS tg ON tg.track_id = t.id\n           JOIN genres AS g ON g.id = tg.genre_id\n           WHERE a.id = ?\n           ORDER BY 3 DESC, g.name",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "genres",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name!",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "genres",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "primary!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "7f89ae6b30feda83ccf0ea0d0e177464f024cfe4500d2f82617e7313267afed3"
+}

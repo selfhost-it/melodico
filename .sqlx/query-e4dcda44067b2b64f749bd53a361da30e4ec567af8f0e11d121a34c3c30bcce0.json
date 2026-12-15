@@ -1,0 +1,49 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT substr(substr(t.path, length(?1) + 1), 1,\n                         instr(substr(t.path, length(?1) + 1), '/') - 1) AS \"name!: String\",\n                  sum(t.file_size) AS \"size!: i64\", count(*) AS \"tracks!: i64\",\n                  sum(t.duration_ms) AS \"duration_ms!: i64\",\n                  max(json_extract(t.file_tags, '$.title') IS NULL) AS \"untagged!: bool\"\n           FROM tracks AS t\n           WHERE t.path >= ?1 AND (?2 IS NULL OR t.path < ?2) AND t.missing_since IS NULL\n             AND instr(substr(t.path, length(?1) + 1), '/') > 0\n           GROUP BY 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "name!: String",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "size!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "tracks!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "duration_ms!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "untagged!: bool",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e4dcda44067b2b64f749bd53a361da30e4ec567af8f0e11d121a34c3c30bcce0"
+}

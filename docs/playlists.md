@@ -1,0 +1,174 @@
+# Playlists
+
+Each user keeps manual playlists: tracks chosen one by one, in the order the owner gives them.
+Only the owner changes a playlist. A shared playlist is visible, read-only, to every user
+with the music library; whoever wants to change it saves a copy of their own. Smart playlists
+([smart-playlists.md](smart-playlists.md)) and covers build on the same tables. The apps read and change them through the Subsonic API
+([subsonic.md](subsonic.md#playlists)). The queries live in
+`melodico_core::playlists`, the routes in `crates/melodico-server/src/routes/playlists.rs`.
+
+## Tables
+
+Migrations `0014_playlists` and `0018_playlist_previous_cover`:
+
+| Table | Contents |
+| --- | --- |
+| `playlists` | `owner_id` (`ON DELETE CASCADE` on `users`), `name`, `description`, `kind` (`manual` or `smart`), `shared`, `cover_kind` (`collage`, `upload` or `ai`), `cover_ref`, `cover_hash`, the previous cover (`prev_cover_kind`, `prev_cover_ref`, `prev_cover_hash`), `rules` (JSON), `sort`, `limit_n`, `created_at`, `updated_at` |
+| `playlist_tracks` | `playlist_id` (`ON DELETE CASCADE`), `position` (0 to n - 1), `track_id`, `added_at`; a track may come more than once |
+
+- `playlist_tracks.track_id` has no foreign key: a track that leaves the library, missing from the
+  music folder or deleted by the scan, stays in its playlists as unavailable.
+- `updated_at` changes with the name, the description, the sharing and the tracks: it sorts the list
+  ("Modificate di recente").
+- Each change of the tracks runs in one write transaction, and the database has one writer: changes
+  at the same time apply one after the other, the last one wins, and the positions never have a gap
+  or a double.
+
+## Who does what
+
+| Action | Who |
+| --- | --- |
+| See the list and the page | A user with the music library: their own playlists and the shared ones |
+| Create, "Salva una copia" | A contributor (admin or user) with the music library; a listener gets 403 `listener_readonly` |
+| Rename, describe, delete, change the tracks | The owner. Another user gets 403 `not_owner` on a shared playlist, 404 `not_found` on one that is not shared |
+| Share, or stop sharing (`shared`) | The owner with the permission `share_playlists` ([permissions.md](permissions.md)); without it, 403 `forbidden_permission` |
+
+## API
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /api/playlists` | | The playlists of the user and the shared ones, the last changed first |
+| `POST /api/playlists` | `{"name", "description"?, "smart"?}` | 201 with the page of the new playlist: manual and empty, or smart with the rules `smart` ([smart-playlists.md](smart-playlists.md)) |
+| `GET /api/playlists/{id}?offset=…&limit=…` | | The page: the playlist and its tracks in order. A smart playlist is computed now: its tracks from `offset` (default 0), at most `limit` (1 to 500, default 100), and its rules in `smart` |
+| `PATCH /api/playlists/{id}` | `{"name"?, "description"?, "shared"?, "smart"?}` | 204; `smart`, the rules, only on a smart playlist (else 422 `invalid_request`) |
+| `DELETE /api/playlists/{id}` | | 204 |
+| `POST /api/playlists/{id}/copy` | | 201 with the page of the copy |
+| `POST /api/playlists/{id}/tracks` | `{"tracks": [ids], "position"?}` | 204: the tracks, in that order, at `position` (0 to the length) or at the end |
+| `DELETE /api/playlists/{id}/tracks/{position}` | | 204: the tracks after it move up |
+| `POST /api/playlists/{id}/move` | `{"from", "to"}` | 204: "Sposta in cima" is `to` 0, "Sposta su" `from - 1`, "Sposta giù" `from + 1` |
+| `PUT /api/playlists/{id}/cover` | The image: JPEG, PNG or WebP | 204: "Carica", see Covers |
+| `DELETE /api/playlists/{id}/cover` | | 204: "Collage", back to the collage |
+| `POST /api/playlists/{id}/cover/prompt` | | `{"prompt", "refined"}`: the prompt of a generated cover ([ai.md](ai.md#generated-playlist-covers)) |
+| `POST /api/playlists/{id}/cover/ai` | `{"prompt"}` | 204: "Genera copertina" |
+| `POST /api/playlists/{id}/cover/previous` | | 204: "Copertina precedente", see Covers |
+| `GET /api/images/playlist/{id}?size=…&v=…` | | The cover, as for an album ([images.md](images.md)); 404 while it has none |
+| `POST /api/smart/preview` | The rules | The preview of a smart playlist ([smart-playlists.md](smart-playlists.md)) |
+
+- A playlist in the list: `id`, `name`, `description`, `kind`, `owner_id`, `owner` (display
+  name), `mine`, `shared`, `cover_kind`, `cover_hash`, `has_previous`, `track_count` (available or not),
+  `duration_ms` (of the available tracks), `created_at`, `updated_at`.
+- The page adds `tracks`: `position`, `track_id`, `added_at` and `track`, the track as the Tracks
+  list has it ([library-api.md](library-api.md)), with the data of the user who reads; `track` is
+  null when the track is not available, and the player skips it.
+- A name has 1 to 200 characters, white space around it removed; a description at most 2000. A
+  position out of range, an empty list of tracks, a change that takes a manual playlist past 10,000
+  tracks (each page of it is read whole) or an unknown field: 422 `invalid_request`. A track
+  that is not in the library (unknown or missing): 404 `not_found`, and nothing is added. A smart
+  playlist has no tracks to change: 422.
+- The copy takes the name, description, kind, rules and tracks; it is not shared and has the
+  collage cover, made for it in the background.
+
+## Covers
+
+Each playlist has a cover: `cover_kind` says which, `cover_hash` changes with it, so the
+web app asks for `/api/images/playlist/{id}?v=<cover_hash>` and a new cover has a new URL. The files
+are JPEG images of 1024×1024 in `data_dir/playlists/covers/<sha256>.jpg` (`cover_ref`); two
+playlists with the same image share the file.
+
+- **Collage** (`collage`, the default): the covers of the first four different albums of the
+  available tracks, in the order of the playlist, in a 2×2 grid; with fewer than four albums, the
+  cover of the first alone. Each cover is cut to its central square. Albums without a cover, or
+  whose cover file cannot be read, are skipped; without any, `cover_hash` is null and the web app
+  shows a placeholder. The code: `melodico_media::images::playlist` and
+  `crates/melodico-server/src/playlists/collages.rs`.
+- The collage is made in the background: each change of the tracks, a copy, "Collage" and a delete
+  ask for it, and it is made once the playlist has had no change for 1 s (at most 10 s while changes
+  go on). Then `playlist.changed` tells the views. Every collage is also asked for at start (a stop
+  may lose one that was waiting, and playlists from older versions have none) and after each scan,
+  which can mark tracks missing or change the cover of an album. The worker keeps, for each collage
+  it made since the start, the hash of its album covers: when they are the same and the file is
+  still there, it reuses that collage without decoding the covers again, so the partial scans of
+  the file watcher cost little. An unchanged collage changes nothing.
+- A smart playlist makes its collage from the albums of the first 500 tracks its rules
+  give now, with the data of its owner: when it is created, when its rules are saved, and at each
+  local midnight, when every collage is asked for again, since its tracks change with the date.
+- **Upload** (`upload`, "Carica"): the owner sends a JPEG, PNG or WebP of at most 10 MiB as the body
+  of `PUT /api/playlists/{id}/cover`. Once it knows the user owns the playlist, melodico decodes it
+  (at most 50 million pixels), turns it as its EXIF orientation says, cuts its central square and
+  encodes a new JPEG of 1024×1024: no metadata of the file (EXIF, GPS, comments) gets through.
+  Anything else gets 422 `invalid_image`; a larger body 413. The tracks no longer change the cover.
+- **Collage** again (`DELETE /api/playlists/{id}/cover`): the cover goes back to the collage, made
+  again in the background.
+- **Generated** (`ai`, "Genera copertina"): an image made by the image model of
+  `cover_image` from a prompt the owner sees and may change first; the prompt, the limits and the
+  errors are in [ai.md](ai.md#generated-playlist-covers).
+- **Copertina precedente** (`POST /api/playlists/{id}/cover/previous`): each change of
+  the owner ("Carica", "Collage", "Genera copertina") keeps the cover it replaces in
+  `prev_cover_kind`, `prev_cover_ref` and `prev_cover_hash`; this swaps the two, so a second time
+  goes forward again. A collage that comes back is made again. `has_previous` of the playlist says
+  whether there is one; without, 422 `invalid_request`. Its file stays while it is the previous
+  cover.
+- After each round of collages, files no playlist uses and older than 10 minutes are removed, so
+  an upload in progress keeps its file.
+
+## Search and events
+
+- Triggers on `playlists` keep their names in the search index (`search_items`, `kind`
+  `playlist`); each write that sets a name folds it in its transaction (`search::sync`).
+  `GET /api/search` finds the playlists of the user and the shared ones ([search.md](search.md)).
+- Each change sends `playlist.changed` with `{"id"}`: to the open views of the owner, and to every
+  user when the playlist is shared, or was until this change. The views read the playlist again;
+  a 404 means it was deleted or is no longer shared.
+
+## Web app
+
+The rules editor of the smart
+playlists is in [smart-playlists.md](smart-playlists.md#web-app).
+
+- **The list** (`/playlists`): the playlists of the user and the shared ones, in the order of the
+  API (the last changed first, "Ordina: Modificate di recente"). Each card shows the cover, the
+  "SMART" badge, "Riproduci", the number of tracks and when the playlist changed ("aggiornata
+  ieri"; a smart one "Si aggiorna da sola"), and the owner of a shared one ("di Marco · condivisa
+  con te"). Before them, "Crea una playlist" makes an empty playlist and "Crea una playlist smart"
+  opens the rules editor; a listener sees neither. The chips "Tutte", "Le mie" (the manual playlists
+  of the user), "Smart" and "Condivise con me", each with its count, filter the list ("Condivise con
+  me" hides the two cards). "Grandezza copertine" sets the size of the covers: it is the preference
+  `cover_size` of the album grid. "Ordina" is a label only, as the list has one order; there is
+  no grid/list toggle.
+- **The sidebar** lists the same playlists; its heading opens the list and its "+" ("Nuova
+  playlist") makes an empty playlist like the card. A new playlist is named "Nuova playlist", or
+  "Nuova playlist 2" and so on when the user has one with that name.
+- **The page** (`/playlists/{id}`): the cover (with its menu for the owner), "Playlist" or
+  "Playlist condivisa con te", the name, the description, "Creata da te" or "di Marco", the tracks
+  and the length. "Riproduci" and "Casuale" play the available tracks; "Casuale" starts from
+  one at random, as on the album page. The owner of a manual
+  playlist has "Aggiungi brani" (a search dialog: tick the tracks, then add them at the end), the
+  owner of a smart playlist "Modifica regole" (the rules editor), and either, with
+  `share_playlists`, the "Condividi" toggle. The owner has "Azioni": "Rinomina" (name and
+  description) and "Elimina", which asks first. A user who sees a playlist shared by another has
+  "Salva una copia", which opens the copy; a listener has not.
+- **The tracks** of the page: number, cover, title and artists, album, "Aggiunto il", length; the
+  track playing shows in the accent. The owner of a
+  manual playlist moves a track from its menu ("Sposta in cima", "Sposta su", "Sposta giù"), by
+  dragging its row, or with Alt+ArrowUp and Alt+ArrowDown, the focus following the track; "Togli
+  dalla playlist" takes it out, with "Annulla" in the toast (not for an unavailable track, which the
+  server no longer adds). A track gone from the library shows
+  greyed out as "Brano non disponibile" and is not played. A playlist deleted, or no longer shared,
+  is not found.
+- **A smart playlist** shows the "SMART" badge, its rules as chips
+  ("Voto" "almeno 4 stelle", list "Regole della playlist") and "Si aggiorna da sola" after its
+  length. Its tracks are those its rules give now with the data of the owner, also for a user who
+  sees it shared, and the first 500 show; the column "Voto" (the rating of who reads) takes the place
+  of "Aggiunto il", the note gives the order ("Ordinati per voto più alto", "solo i primi 50" with a
+  limit), and the rows have no menu. "Salva una copia" makes a smart playlist of the viewer with the
+  same rules, computed on the viewer's data.
+- **"Aggiungi a playlist"** in the menu of a track or an album (not for a listener), with the hint
+  "Scegli una playlist", opens "Nuova playlist", which makes a playlist with the track or the album,
+  and the playlists of the user. A track ticks the manual playlists that hold it: a tick adds it
+  ("Aggiunto a X: titolo"), another takes it out ("Tolto da X: titolo"). An album is added at the
+  end. The smart playlists stay disabled, "Smart: si aggiorna da sola".
+- **The selected tracks** of a list (`lib/playlists/AddSelection.svelte`, in the selection bar of the
+  Tracks page, which ends the selection once the tracks are in a playlist):
+  "Aggiungi a playlist" offers "Nuova playlist con questi brani", a dialog with the name ("Il
+  meglio di Pittori" when the tracks share their only artist, "Jazz · selezione" their only genre,
+  else "Selezione del 9 dicembre"), then "Oppure aggiungi a" and the manual playlists of the user.

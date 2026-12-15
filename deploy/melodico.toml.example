@@ -1,0 +1,105 @@
+# melodico configuration, with every key. Copy it to melodico.toml and uncomment what you need.
+# Every key is described in docs/configuration.md; MELODICO_* environment variables override any key.
+# melodico never writes this file. Scan and backup times, Deezer, radio and AI are set in the web
+# interface (Settings) instead. Secrets never go here: give them in the environment, for example in
+# the file of melodico.env.example, or in files (the *_file keys).
+
+# Address and port of the HTTP server.
+# listen = "0.0.0.0:4747"
+
+# The address users reach melodico at: absolute, without a path. OIDC and the password reset links
+# need it.
+# public_url = "https://musica.example.org"
+
+# Database, caches, backups and secrets. Required; created if missing.
+data_dir = "/var/lib/melodico"
+
+# Your music and audiobooks, read only.
+# music_dir = "/srv/music"
+# audiobooks_dir = "/srv/audiobooks"
+
+# Reverse proxies whose X-Forwarded-* headers are believed.
+# trusted_proxies = ["127.0.0.1/32", "::1/128"]
+
+# Clients in these networks count as "home". Add 100.64.0.0/10 for a Tailscale tailnet.
+# home_networks = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"]
+
+# The master key of the stored secrets: 32 bytes, raw, base64 or hex, in this file or in
+# MELODICO_MASTER_KEY. Without either, melodico generates data_dir/secrets/master.key at first start.
+# Include the key in your backups.
+# master_key_file = "/run/secrets/melodico-master-key"
+
+# ffmpeg and ffprobe; a bare name is looked up in PATH.
+# ffmpeg_path = "ffmpeg"
+# ffprobe_path = "ffprobe"
+
+# [transcode]
+# Transcodes running at once; the default is the number of CPU cores.
+# max_concurrent = 4
+
+# [images]
+# The ceiling of the image cache, in MiB; past it, the images used least recently go.
+# cache_max_mib = 2048
+
+# [subsonic]
+# The articles that the indexes of artists of the apps skip at the start of a name.
+# ignored_articles = "The El La Los Las Le Les Il Lo Gli"
+
+# Login with an OIDC provider such as Authentik. The client secret comes from
+# MELODICO_OIDC__CLIENT_SECRET or from client_secret_file.
+# [oidc]
+# issuer_url = "https://auth.example.org/application/o/melodico/"
+# client_id = "melodico"
+# client_secret_file = "/run/secrets/melodico-oidc-secret"
+# display_name = "Authentik"
+# scopes = ["openid", "profile", "email"]
+
+# The first admin, instead of the one-time setup code printed in the log. The password comes from
+# MELODICO_INITIAL_ADMIN__PASSWORD or from password_file.
+# [initial_admin]
+# username = "admin"
+# password_file = "/run/secrets/melodico-admin-password"
+
+# AI providers (docs/ai.md): each one is on when its key is set, Ollama when its URL is. The keys
+# come from MELODICO_AI__<PROVIDER>__API_KEY (OPENAI, GOOGLE, ANTHROPIC, XAI, MOONSHOT) or from
+# api_key_file; the admin then accepts the costs and picks the models in Settings → AI.
+# [ai.openai]
+# api_key_file = "/run/secrets/melodico-openai-key"
+# [ai.google]
+# api_key_file = "/run/secrets/melodico-google-key"
+# [ai.anthropic]
+# api_key_file = "/run/secrets/melodico-anthropic-key"
+# [ai.xai]
+# api_key_file = "/run/secrets/melodico-xai-key"
+# [ai.moonshot]
+# api_key_file = "/run/secrets/melodico-moonshot-key"
+# A self-hosted Ollama server; behind a proxy, a token (MELODICO_AI__OLLAMA__TOKEN or token_file) or
+# a username and password (MELODICO_AI__OLLAMA__PASSWORD or password_file).
+# [ai.ollama]
+# url = "http://ollama:11434"
+# token_file = "/run/secrets/melodico-ollama-token"
+# username = "melodico"
+# password_file = "/run/secrets/melodico-ollama-password"
+
+# The radio-browser servers to ask, in this order; without them, those of the DNS (docs/radio.md).
+# [radio_browser]
+# servers = ["https://de1.api.radio-browser.info/"]
+
+# The address of the Deezer API (docs/deezer.md).
+# [deezer]
+# api_url = "https://api.deezer.com/"
+
+# Whether the scan, the backup and the radio catalog start at the times of their schedules.
+# [jobs]
+# scheduled = true
+
+# Prometheus metrics, apart from the main port.
+# [metrics]
+# enabled = false
+# listen = "127.0.0.1:9747"
+
+# [log]
+# A level (error, warn, info, debug, trace) or a filter such as "info,melodico_server=debug".
+# level = "info"
+# Logs go to stderr, as text or json.
+# format = "text"

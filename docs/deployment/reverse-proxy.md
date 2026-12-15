@@ -1,0 +1,109 @@
+# Reverse proxy
+
+melodico speaks plain HTTP and lives at the root of its own domain or subdomain, such as
+`https://music.example.org`; a path such as `https://example.org/music` does not work. HTTPS belongs to
+a reverse proxy in front of it. This page uses
+[Caddy](https://caddyserver.com), which gets and renews Let's Encrypt certificates by itself.
+
+## Caddy
+
+With Caddy and melodico on the same machine, melodico on its default address `0.0.0.0:4747` or on
+`127.0.0.1:4747`, the `Caddyfile`:
+
+```caddyfile
+music.example.org {
+	reverse_proxy 127.0.0.1:4747
+}
+```
+
+On NixOS:
+
+```nix
+{
+  services.caddy = {
+    enable = true;
+    virtualHosts."music.example.org".extraConfig = "reverse_proxy 127.0.0.1:4747";
+  };
+  networking.firewall.allowedTCPPorts = [ 80 443 ];
+}
+```
+
+- **Certificates.** Point the DNS name at the machine and open ports 80 and 443: Caddy gets the
+  certificate at its first start and renews it. Nothing to set in melodico.
+- **Streaming and live events.** They work with this configuration: Caddy passes `text/event-stream`
+  answers (`/api/events`) and answers without a length (transcoded tracks, radio) to the browser as they
+  arrive. Do not add `encode`: melodico already compresses what it can, and never audio.
+- **Headers.** Caddy sets `X-Forwarded-For` and replaces any that a client sends.
+- **The port of melodico.** Keep port 4747 closed to the outside (the default of the NixOS module,
+  `openFirewall = false`), or listen on `127.0.0.1:4747` (setting `listen`): then every client goes
+  through the proxy.
+
+## Settings of melodico
+
+| Setting | Value | Why |
+| --- | --- | --- |
+| `public_url` | `https://music.example.org` | The address users open. Links of password resets, the return from OIDC; with `https://` the cookies are `Secure` and the app installs as a PWA |
+| `trusted_proxies` | The address of the proxy; the default, `["127.0.0.1/32", "::1/128"]`, fits a proxy on the same machine | melodico believes `X-Forwarded-For` only from these peers, to know the address of each client |
+| `home_networks` | Your LAN, plus `100.64.0.0/10` for a Tailscale tailnet | Clients counted as "home" in the list of devices |
+
+As a `melodico.toml`, or the same keys as `MELODICO_*` variables ([configuration.md](../configuration.md)):
+
+```toml
+public_url = "https://music.example.org"
+trusted_proxies = ["127.0.0.1/32", "::1/128"]
+home_networks = ["192.168.1.0/24", "100.64.0.0/10"]
+```
+
+List in `trusted_proxies` only networks where nothing but the proxy reaches melodico: a client inside
+them could claim any address. A proxy missing from the list makes every client appear with the address of
+the proxy. That address decides where every client counts: with a proxy on the LAN, inside
+`home_networks`, every client counts as home; with a proxy on the same machine, `127.0.0.1` or `::1`,
+outside the default `home_networks`, every client counts as away.
+
+## With Docker
+
+With melodico in Docker as in [deploy/docker-compose.yml](../../deploy/docker-compose.yml), published on
+`127.0.0.1:4747` (`HOST_PORT=127.0.0.1:4747` in `deploy/.env`), the Caddyfile above works with Caddy on
+the host. Caddy in the same Compose project instead, in `deploy/docker-compose.override.yml`
+([docker.md](docker.md#your-changes)):
+
+```yaml
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy-data:/data
+```
+
+There the Caddyfile reaches melodico by its service name, `reverse_proxy melodico:4747`; publish melodico
+on `127.0.0.1` only, with `HOST_PORT` as above.
+
+melodico sees Caddy at the address Docker gives it, not at `127.0.0.1`. Caddy on the host reaches the
+container through the Docker bridge, and Caddy in Compose has an address of the Compose network: both are
+in `172.16.0.0/12` with Docker's default address pools. Set `MELODICO_TRUSTED_PROXIES` to
+`["127.0.0.1/32", "::1/128", "172.16.0.0/12"]`, and list there only networks where nothing but the proxy
+can reach port 4747. Check the address Docker uses with `docker network inspect`.
+
+## Another proxy
+
+Any reverse proxy works if it:
+
+- sends the requests of the whole domain to melodico, with the path unchanged;
+- does not buffer the answers: the live events (`/api/events`) and the streams must reach the browser as
+  they come. With nginx, `proxy_buffering off;` in the `location` of melodico;
+- sets `X-Forwarded-For`;
+- keeps a quiet connection open for at least 30 seconds: the event stream stays open as long as the page,
+  and melodico sends a heartbeat on it every 25 seconds.
+
+## Check
+
+```sh
+curl https://music.example.org/healthz              # {"status":"ok",...}
+curl https://music.example.org/api/server/info      # "secure_context": true
+```
+
+`secure_context` false means `public_url` is missing or not `https://`: melodico still works, logs a
+warning at start and the web app shows a banner.

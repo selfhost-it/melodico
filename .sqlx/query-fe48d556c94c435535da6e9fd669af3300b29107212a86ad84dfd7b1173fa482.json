@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT max(finished_at) AS \"last?: i64\" FROM jobs WHERE kind = ? AND state = 'done'",
+  "describe": {
+    "columns": [
+      {
+        "name": "last?: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "fe48d556c94c435535da6e9fd669af3300b29107212a86ad84dfd7b1173fa482"
+}

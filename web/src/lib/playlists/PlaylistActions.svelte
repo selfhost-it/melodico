@@ -1,0 +1,118 @@
+<script lang="ts">
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import { can } from '../actions/actions';
+  import { shuffleStart } from '../album/album';
+  import Button from '../components/Button.svelte';
+  import Icon from '../components/Icon.svelte';
+  import DropdownMenu from '../components/DropdownMenu.svelte';
+  import type { MenuItem } from '../components/menu';
+  import { toast } from '../components/toast.svelte';
+  import { m } from '../paraglide/messages';
+  import { appPlayer } from '../player/app';
+  import type { Me } from '../shell/session';
+  import AddTracks from './AddTracks.svelte';
+  import DeleteDialog from './DeleteDialog.svelte';
+  import { change, copyPlaylist, editPlaylist } from './edit';
+  import EditDialog from './EditDialog.svelte';
+  import { tracksIn } from './page';
+  import type { Playlist } from './queries';
+
+  /**
+   * The actions of a playlist page: "Riproduci" and "Casuale" for all; for the owner "Aggiungi brani"
+   * (manual playlist) or "Modifica regole" (smart playlist), and "Condividi" (with the permission
+   * share_playlists); "Salva una copia" of a playlist shared by another user; "Azioni" (rename,
+   * delete) for the owner.
+   */
+  let { playlist, me }: { playlist: Playlist; me: Me | undefined } = $props();
+
+  const manual = $derived(playlist.kind === 'manual');
+  const canShare = $derived(!!me?.permissions.includes('share_playlists'));
+  const available = $derived(tracksIn(playlist.tracks));
+  let adding = $state(false);
+  let editing = $state(false);
+  let deleting = $state(false);
+
+  function play(shuffle: boolean) {
+    const player = appPlayer();
+    if (shuffle) player.setShuffle(true);
+    // "Casuale" starts from a track at random, as on the album page, so the first one changes too.
+    player.play(available, shuffle ? shuffleStart(available) : 0);
+  }
+
+  async function share() {
+    const { name } = playlist;
+    const shared = !playlist.shared;
+    if (await change(() => editPlaylist(playlist.id, { shared }))) {
+      toast(shared ? m.playlist_shared_on({ name }) : m.playlist_shared_off({ name }));
+    }
+  }
+
+  async function copy() {
+    const copied = await copyPlaylist(playlist.id);
+    if (!copied) return;
+    toast(m.playlist_copied({ name: copied.name }));
+    await goto(resolve('/(app)/playlists/[id]', { id: String(copied.id) }));
+  }
+
+  const menu: MenuItem[] = $derived([
+    { label: m.playlist_rename(), icon: 'edit', onSelect: () => (editing = true) },
+    { label: m.playlist_delete(), icon: 'trash', onSelect: () => (deleting = true) }
+  ]);
+</script>
+
+<div class="actions">
+  <Button
+    variant="primary"
+    size="lg"
+    icon="play"
+    disabled={!available.length}
+    onclick={() => play(false)}
+  >
+    {m.playlist_play()}
+  </Button>
+  <Button size="lg" icon="shuffle" disabled={!available.length} onclick={() => play(true)}>
+    {m.playlist_shuffle()}
+  </Button>
+  {#if playlist.mine && manual}
+    <Button size="lg" icon="plus" onclick={() => (adding = true)}>{m.playlist_add_tracks()}</Button>
+  {:else if playlist.mine}
+    <a
+      class="btn btn-secondary btn-lg"
+      href={resolve('/(app)/playlists/[id]/rules', { id: String(playlist.id) })}
+    >
+      <Icon name="edit" size={18} />{m.smart_edit_rules()}
+    </a>
+  {/if}
+  {#if playlist.mine && canShare}
+    <Button size="lg" icon="share" aria-pressed={playlist.shared} onclick={() => void share()}>
+      {m.playlist_share()}
+    </Button>
+  {/if}
+  {#if !playlist.mine && can(me).contribute}
+    <Button size="lg" icon="plus" onclick={() => void copy()}>{m.playlist_copy()}</Button>
+  {/if}
+  {#if playlist.mine}
+    <DropdownMenu label={m.playlist_actions()} items={menu} />
+  {/if}
+</div>
+
+{#if playlist.mine}
+  {#if manual}<AddTracks bind:open={adding} {playlist} />{/if}
+  <EditDialog bind:open={editing} {playlist} />
+  <DeleteDialog bind:open={deleting} {playlist} />
+{/if}
+
+<style>
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .actions :global([aria-pressed='true']) {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+</style>

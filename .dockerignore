@@ -1,0 +1,14 @@
+# Only the sources reach the build: no build output, history or private files.
+.git
+target
+result
+result-*
+.direnv
+**/node_modules
+web/build
+web/.svelte-kit
+web/test-results
+web/playwright-report
+deploy/data
+deploy/.env
+deploy/melodico.env

@@ -1,0 +1,10 @@
+build/
+.svelte-kit/
+test-results/
+playwright-report/
+pnpm-lock.yaml
+src/lib/paraglide/
+project.inlang/cache/
+# Generated: pnpm gen:api
+openapi.json
+src/lib/api/schema.d.ts

@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT g.id, g.name, ag.is_primary AS \"primary: bool\"\n           FROM album_genres AS ag JOIN genres AS g ON g.id = ag.genre_id\n           WHERE ag.album_id = ? ORDER BY ag.is_primary DESC, g.name",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "genres",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "genres",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "primary: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "album_genres",
+            "name": "is_primary"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "d58e3c0eb1969a4984f5a8b6ed32c6d93c9e9116e1137fc4c3f6ccdc329d2b12"
+}

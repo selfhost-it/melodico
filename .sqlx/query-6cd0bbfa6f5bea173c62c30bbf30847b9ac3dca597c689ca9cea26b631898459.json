@@ -1,0 +1,45 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT a.id AS \"id!\", f.path AS dir,\n                  json_extract(a.file_values, '$.cover_stamp') AS \"stamp?: String\"\n           FROM albums a JOIN folders f ON f.id = a.folder_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "dir",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "folders",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "stamp?: String",
+        "ordinal": 2,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "6cd0bbfa6f5bea173c62c30bbf30847b9ac3dca597c689ca9cea26b631898459"
+}

@@ -1,0 +1,131 @@
+/* The design tokens. Dark theme only until v2.
+   Two colors of the design are lightened for WCAG AA contrast (tokens.test.ts checks it). */
+:root {
+  /* Surfaces, darkest first. */
+  --bg: #0b0b0f;
+  --surface-sidebar: #0e0e13;
+  --surface-field: #0f0f14;
+  --surface-dialog: #14141a;
+  --surface-raised: #15151b;
+  --surface-menu: #1a1a22;
+  --surface-elevated: #1c1c24;
+  --surface-high: #2a2a33;
+  --surface-track: #3a3a44;
+  --surface-island: #000000;
+  --scrim: rgba(5, 5, 8, 0.72);
+
+  /* White overlays: hover and selected backgrounds, borders, dividers. */
+  --white-04: rgba(255, 255, 255, 0.04);
+  --white-05: rgba(255, 255, 255, 0.05);
+  --white-06: rgba(255, 255, 255, 0.06);
+  --white-07: rgba(255, 255, 255, 0.07);
+  --white-08: rgba(255, 255, 255, 0.08);
+  --white-12: rgba(255, 255, 255, 0.12);
+  --white-14: rgba(255, 255, 255, 0.14);
+  --white-16: rgba(255, 255, 255, 0.16);
+  --white-18: rgba(255, 255, 255, 0.18);
+  --white-24: rgba(255, 255, 255, 0.24);
+  --white-30: rgba(255, 255, 255, 0.3);
+  --white-40: rgba(255, 255, 255, 0.4);
+
+  /* Text, strongest first. */
+  --text-strong: #ffffff;
+  --text: #f2f2f5;
+  --text-2: #e4e4ea;
+  --text-3: #c9c9d1;
+  --text-muted: #a1a1aa;
+  /* #8a8a93 in the design. */
+  --text-subtle: #919199;
+  /* Disabled controls only: WCAG exempts them from the contrast minimum. */
+  --text-disabled: #4a4a55;
+  /* Icons of an off state, such as an empty star; #63636f in the design. */
+  --icon-off: #73737d;
+  --success: #34d399;
+  /* Errors: the message of a field, and the text, border and background of an alert. */
+  --danger: #ff8a65;
+  --danger-text: #ffb59e;
+  --danger-border: rgba(255, 106, 61, 0.45);
+  --danger-bg: rgba(255, 106, 61, 0.1);
+
+  /* The accent: one of four, chosen by the user (data-accent on <html>). */
+  --accent-lime: #c6f432;
+  --accent-orange: #ff6a3d;
+  --accent-periwinkle: #8c9bff;
+  --accent-teal: #2fd3c6;
+  --accent: var(--accent-lime);
+  --on-accent: #0b0b0f;
+  --focus: #f2f2f5;
+
+  /* Type. */
+  --font-ui: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-display: 'Bricolage Grotesque', 'Inter', sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --font-size-xs: 0.6875rem;
+  --font-size-sm: 0.75rem;
+  --font-size-md: 0.8125rem;
+  --font-size-base: 0.875rem;
+  --font-size-lg: 0.9375rem;
+  --font-size-xl: 1.0625rem;
+  --font-size-h4: 1.25rem;
+  --font-size-h3: 1.625rem;
+  --font-size-h2: 1.875rem;
+  --font-size-stat: 2.125rem;
+  --font-size-h1: 2.75rem;
+  --font-size-hero: 5.25rem;
+  --tracking-label: 0.12em;
+  --tracking-display: -0.02em;
+
+  /* Spacing. */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-14: 3.5rem;
+
+  /* Radii. */
+  --radius-xs: 2px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 14px;
+  --radius-3xl: 16px;
+  --radius-panel: 20px;
+  --radius-dialog: 24px;
+  --radius-island: 28px;
+  --radius-full: 999px;
+
+  /* Shadows. */
+  --shadow-button: 0 8px 20px rgba(0, 0, 0, 0.4);
+  --shadow-card: 0 10px 30px rgba(0, 0, 0, 0.35);
+  --shadow-cover: 0 14px 30px rgba(0, 0, 0, 0.5);
+  --shadow-menu: 0 20px 50px rgba(0, 0, 0, 0.6);
+  --shadow-toast: 0 18px 50px rgba(0, 0, 0, 0.5);
+  --shadow-island: 0 30px 80px rgba(0, 0, 0, 0.75);
+  --shadow-dialog: 0 40px 120px rgba(0, 0, 0, 0.7);
+
+  /* Motion: the curve of the design; prefers-reduced-motion turns every animation off (app.css). */
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --duration-fast: 0.15s;
+  --duration-medium: 0.25s;
+
+  /* Controls: the design makes every target at least 44 px. */
+  --control-height: 44px;
+  --control-height-lg: 52px;
+}
+
+:root[data-accent='orange'] {
+  --accent: var(--accent-orange);
+}
+
+:root[data-accent='periwinkle'] {
+  --accent: var(--accent-periwinkle);
+}
+
+:root[data-accent='teal'] {
+  --accent: var(--accent-teal);
+}

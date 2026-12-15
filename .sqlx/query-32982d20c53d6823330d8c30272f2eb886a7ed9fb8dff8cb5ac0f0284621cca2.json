@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE albums SET (track_count, disc_count, duration_ms, total_size) = (\n            SELECT COUNT(*), COUNT(DISTINCT coalesce(disc_no, 1)),\n                   coalesce(SUM(duration_ms), 0), coalesce(SUM(file_size), 0)\n            FROM tracks WHERE album_id = ?1 AND missing_since IS NULL)\n         WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "32982d20c53d6823330d8c30272f2eb886a7ed9fb8dff8cb5ac0f0284621cca2"
+}

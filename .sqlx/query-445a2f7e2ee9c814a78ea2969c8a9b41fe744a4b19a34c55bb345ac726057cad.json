@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM ai_functions WHERE function = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "445a2f7e2ee9c814a78ea2969c8a9b41fe744a4b19a34c55bb345ac726057cad"
+}

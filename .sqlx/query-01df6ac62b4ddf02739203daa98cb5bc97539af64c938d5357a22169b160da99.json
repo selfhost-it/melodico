@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT rules FROM playlists WHERE id = ? AND kind = 'smart'",
+  "describe": {
+    "columns": [
+      {
+        "name": "rules",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "playlists",
+            "name": "rules"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "01df6ac62b4ddf02739203daa98cb5bc97539af64c938d5357a22169b160da99"
+}

@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT json_extract(override_values, '$.artists') AS \"artists?: String\"\n           FROM tracks WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "artists?: String",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "cbbb165ced731e8160a66dbfa21ba08b825646c3c194bc38023aeca5037a0274"
+}

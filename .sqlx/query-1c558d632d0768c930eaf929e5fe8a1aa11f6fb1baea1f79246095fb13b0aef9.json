@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ratings (user_id, kind, ref_id, rating) VALUES (?, ?, ?, ?)\n         ON CONFLICT (user_id, kind, ref_id)\n         DO UPDATE SET rating = excluded.rating, updated_at = unixepoch()\n         WHERE rating <> excluded.rating",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "1c558d632d0768c930eaf929e5fe8a1aa11f6fb1baea1f79246095fb13b0aef9"
+}

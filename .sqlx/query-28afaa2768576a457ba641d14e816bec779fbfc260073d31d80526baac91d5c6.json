@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE artists SET image_ref = ?, deezer_artist_id = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "28afaa2768576a457ba641d14e816bec779fbfc260073d31d80526baac91d5c6"
+}

@@ -1,0 +1,71 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.continent AS \"continent!: String\", s.countrycode AS \"countrycode!: String\",\n                  s.place AS \"place?: String\", avg(s.geo_lat) AS \"lat?: f64\",\n                  avg(s.geo_long) AS \"long?: f64\", count(*) AS \"stations!: i64\"\n           FROM radio_stations AS s JOIN radio_countries AS c ON c.countrycode = s.countrycode\n           WHERE instr(lower(s.place), lower(?1)) > 0 OR instr(lower(s.country), lower(?1)) > 0\n           GROUP BY s.countrycode, s.place\n           ORDER BY 6 DESC, s.place IS NULL, s.place LIMIT ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "continent!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_countries",
+            "name": "continent"
+          }
+        }
+      },
+      {
+        "name": "countrycode!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_stations",
+            "name": "countrycode"
+          }
+        }
+      },
+      {
+        "name": "place?: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_stations",
+            "name": "place"
+          }
+        }
+      },
+      {
+        "name": "lat?: f64",
+        "ordinal": 3,
+        "type_info": "Float",
+        "origin": "Expression"
+      },
+      {
+        "name": "long?: f64",
+        "ordinal": 4,
+        "type_info": "Float",
+        "origin": "Expression"
+      },
+      {
+        "name": "stations!: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "9e1a7fc34be4ca7606c667b9c368030a8a1449cbf243c95b0e823d8b9e285dfd"
+}

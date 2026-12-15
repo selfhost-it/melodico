@@ -1,0 +1,47 @@
+import { api } from '../api';
+import type { Kind } from '../search/results';
+import type { QueueTrack } from './queue.svelte';
+
+/** The artist radio of today of the artist `id`, in the time zone of the browser. */
+export async function artistRadio(id: number): Promise<QueueTrack[]> {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const { data } = await api.GET('/api/mixes/{kind}', {
+    params: { path: { kind: 'artist_radio' }, query: { tz, seed: id } }
+  });
+  return data?.tracks ?? [];
+}
+
+/** An item of the library to play: `target` is the album of a track. */
+export type Playable = { kind: Kind; id: number; target: number };
+
+async function album(id: number): Promise<QueueTrack[]> {
+  const { data } = await api.GET('/api/albums/{id}', { params: { path: { id } } });
+  return data ? data.discs.flatMap((disc) => disc.tracks) : [];
+}
+
+/**
+ * The tracks that play for `item`: an album by disc and number, a playlist in its order (without the
+ * tracks gone from the library), the albums of an artist from the newest (the collaborations of an
+ * artist who is only a guest), a track alone.
+ */
+export async function tracksOf(item: Playable): Promise<QueueTrack[]> {
+  switch (item.kind) {
+    case 'album':
+      return album(item.id);
+    case 'track':
+      return (await album(item.target)).filter((t) => t.id === item.id);
+    case 'playlist': {
+      const { data } = await api.GET('/api/playlists/{id}', {
+        params: { path: { id: item.id } }
+      });
+      return (data?.tracks ?? []).flatMap((entry) => (entry.track ? [entry.track] : []));
+    }
+    case 'artist': {
+      const { data } = await api.GET('/api/artists/{id}', { params: { path: { id: item.id } } });
+      if (!data) return [];
+      if (!data.albums.length) return data.collaborations;
+      const albums = await Promise.all(data.albums.map((a) => album(a.id)));
+      return albums.flat();
+    }
+  }
+}

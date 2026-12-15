@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO deezer_imports\n            (album_id, deezer_album_id, mode, use_cover, user_id, imported_at, mapping)\n         VALUES (?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "26ff05ba768c797ad6a47983ef307ecbed2b3f2c19fcaf6820e22ab52ee852d6"
+}

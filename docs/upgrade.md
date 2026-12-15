@@ -1,0 +1,76 @@
+# Upgrade
+
+An upgrade replaces the program; the data in `data_dir` stays. melodico migrates its database by itself at
+the first start of the new version, after a copy of it.
+
+## Before
+
+1. Read the new section of [CHANGELOG.md](../CHANGELOG.md). Versions follow SemVer: before 1.0.0 a minor
+   version (0.1 → 0.2) can change the configuration.
+2. Make sure your own backups hold the master key (`data_dir/secrets/master.key`, or the file of
+   `master_key_file`) and your configuration: see [backup.md](backup.md).
+
+## NixOS
+
+With melodico as a flake input ([deployment/nixos.md](deployment/nixos.md)):
+
+```sh
+nix flake update melodico
+nixos-rebuild switch --flake .#server
+```
+
+`nixos-rebuild switch --rollback` gives back the previous program, not the previous database: see
+[Going back](#going-back).
+
+## Docker
+
+With [deploy/docker-compose.yml](../deploy/docker-compose.yml) ([deployment/docker.md](deployment/docker.md)),
+from the clone:
+
+```sh
+git pull          # or git checkout v<version>
+cd deploy
+docker compose pull
+docker compose up -d
+```
+
+`docker-compose.yml` names the published image of its version, `slfhst/melodico:<version>`: Compose pulls
+it from Docker Hub, without login, and replaces the container; `data/`, `melodico.env` and `.env` stay. To
+go back, `git checkout v<previous version>` and run the same commands. With `docker run` instead, run the
+new `slfhst/melodico:<version>` with the same options. With the image built from the sources
+([deployment/docker.md](deployment/docker.md#build-from-the-sources)), `git pull` then
+`docker compose up -d --build`.
+
+## From source
+
+```sh
+git pull
+nix build .#melodico
+```
+
+Then stop melodico and start `./result/bin/melodico serve` again with the same settings. With the
+example systemd unit ([deploy/melodico.service](../deploy/melodico.service)), copy the new binary over
+`/usr/local/bin/melodico` and run `systemctl restart melodico`.
+
+## What happens at the first start
+
+- When the new version has migrations that the database lacks, melodico first copies the database to
+  `data_dir/backups/pre-migration-<last applied migration>-<UTC time>.db`, logs the path, then migrates.
+  Details: [database.md](database.md#migrations).
+- A setting that the new version no longer accepts stops the start, with exit code 1 and a message that
+  names the key: `melodico: configuration: …`. Fix it as the CHANGELOG says, then start again.
+- The log shows the version at start, in the line with `listening`; `GET /healthz` and
+  `melodico --version` give it too.
+
+## Going back
+
+An older melodico refuses a database that a newer one migrated: the start stops with a message that names
+the migration it does not know. To go back:
+
+1. Stop melodico.
+2. Delete `data_dir/melodico.db-wal` and `data_dir/melodico.db-shm`.
+3. Copy the `pre-migration-*.db` snapshot of the upgrade over `data_dir/melodico.db`.
+4. Start the older version.
+
+What changed after the upgrade is lost. Without a migration, the older version starts on the same
+database.

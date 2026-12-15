@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT function, provider, model FROM ai_functions",
+  "describe": {
+    "columns": [
+      {
+        "name": "function",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ai_functions",
+            "name": "function"
+          }
+        }
+      },
+      {
+        "name": "provider",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ai_functions",
+            "name": "provider"
+          }
+        }
+      },
+      {
+        "name": "model",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ai_functions",
+            "name": "model"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e2e2bd688c758204662f734130e605db3222eeb26ea18049dd21495422def49c"
+}

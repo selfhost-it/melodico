@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE albums SET\n            file_values = json_patch(file_values, ?),\n            title = coalesce(json_extract(override_values, '$.title'), ?),\n            sort_title = coalesce(json_extract(override_values, '$.sort_title'), ?),\n            year = coalesce(json_extract(override_values, '$.year'), ?),\n            format_summary = ?,\n            album_artist_id = coalesce(json_extract(override_values, '$.album_artist_id'), ?),\n            is_compilation = ?,\n            genre_primary_id = coalesce(json_extract(override_values, '$.genre_primary_id'), ?),\n            updated_at = unixepoch()\n         WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "01799670f9f74daaf5f0a8308b18de576991b71918b5043a50fd1fa7df6008e5"
+}

@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT al.title, ar.name AS \"artist?\" FROM albums AS al\n           LEFT JOIN artists AS ar ON ar.id = al.album_artist_id WHERE al.id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "title",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "artist?",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artists",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "bff8b5839bd6ab5c8ebfc13720d2d2cd2f0443acb8b519adc9ca3d8405032b2a"
+}

@@ -1,0 +1,258 @@
+# Database
+
+melodico keeps library data, per-user data and the settings edited in the UI in one SQLite database,
+`{data_dir}/melodico.db`. The code is in
+`crates/melodico-core/src/db.rs` and `crates/melodico-core/src/db/`.
+
+## Connections
+
+- `db.write()`: one connection, kept open. Every write goes through it, so writes wait their turn, up to
+  30 seconds, instead of failing at once with `SQLITE_BUSY`. Keep write transactions short: a write that
+  waits longer fails with `PoolTimedOut`.
+- `db.begin_write()`: a write transaction on that connection that takes the write lock of SQLite at once
+  (`BEGIN IMMEDIATE`), waiting up to `busy_timeout` while another process, such as the `sqlite3` shell,
+  writes. Open every write transaction with it: a deferred `BEGIN` reads first, and its first write fails
+  with `SQLITE_BUSY_SNAPSHOT` ("database is locked") when another process wrote in between.
+- `db.read()`: read-only connections, one per CPU core and at least 4. In WAL mode the writer does not
+  block them.
+
+Every connection sets these pragmas:
+
+| Pragma | Value |
+| --- | --- |
+| `journal_mode` | `WAL` |
+| `synchronous` | `NORMAL`: with WAL, a power cut can lose the last commits but does not corrupt the file |
+| `foreign_keys` | `ON` |
+| `busy_timeout` | 5000 ms |
+| `temp_store` | `MEMORY` |
+| `mmap_size` | 0: no memory map (below) |
+| `cache_size` | 8 MiB per connection |
+
+Without a memory map, reads copy pages from the page cache of the kernel into the cache of the
+connection. With one, each connection maps the pages it reads, and the resident memory (RSS) of the
+server counts them once per connection: with `perf100k`, a database of 91 MiB, the server held 320 MB
+after 3,000 requests with a memory map and 66 MB without. The kernel
+can drop these pages, but the memory tools show them as the server's.
+
+When no write has started for 60 seconds, `melodico serve` copies the WAL into the database file and
+truncates it (`PRAGMA wal_checkpoint(TRUNCATE)`). If a reader holds part of the WAL, it tries again after
+the next idle period. While writes go on, SQLite checkpoints by itself every
+1000 pages.
+
+## Migrations
+
+- Migrations are SQL files in `crates/melodico-core/migrations/`, named `NNNN_description.sql`; the number
+  is the version. `sqlx::migrate!` builds them into the binary.
+- Add one with `sqlx migrate add --source crates/melodico-core/migrations --sequential <description>`.
+- Never edit a migration once it is on `main`: melodico refuses a database where an applied migration
+  differs from the one in the binary. Write a new migration instead.
+- Tables are `STRICT`. Times are `INTEGER` Unix seconds, UTC. JSON values are `TEXT` with
+  `CHECK (json_valid(…))`.
+
+At start, `melodico serve` applies the migrations the database lacks:
+
+1. A new database gets every migration.
+2. If a database already has migrations and some are missing, melodico first copies it with `VACUUM INTO`
+   to `{data_dir}/backups/pre-migration-<last applied migration>-<UTC time>.db`, for example
+   `pre-migration-1-20261207T120000Z.db`, and logs the path. Of the snapshots of one version, melodico keeps
+   the first, taken before any attempt, and the latest: a migration that fails at every restart leaves two
+   snapshots, not one per restart.
+3. If the database has a migration the binary does not know, a newer melodico migrated it: the start stops
+   with a message that names the migration.
+
+To go back to an older melodico after a migration:
+
+1. Stop melodico.
+2. Delete `melodico.db-wal` and `melodico.db-shm`.
+3. Replace `melodico.db` with the snapshot.
+4. Start the older version.
+
+Changes made after the snapshot are lost.
+
+## Queries
+
+- Values reach SQL only as bind parameters (`?`), never inside the SQL text. The one exception is the
+  smart playlist query builder, which adds identifiers from a closed list. The lists of the
+  library API (`melodico_core::library`) build their SQL with `sqlx::QueryBuilder` from
+  constant fragments of the code, one per sort and filter, and bind every value of the request
+  (`push_bind`); no text of the request becomes SQL. sqlx takes SQL text
+  only as `&'static str`; text built at run time must be wrapped in `sqlx::AssertSqlSafe`. Review
+  enforces the rule: `AssertSqlSafe` appears only in tests and in that builder.
+- Queries use the macros `sqlx::query!`, `query_as!` and `query_scalar!`: the build checks the SQL, the
+  parameters and the column types against the schema of the migrations. `sqlx::query` is for the
+  statements the macros cannot check, such as pragmas and `VACUUM INTO`.
+- Builds are offline (`SQLX_OFFLINE=true` in `.cargo/config.toml`): the macros read the query cache in
+  `.sqlx/`, which is committed with the code.
+- After changing a query or a migration, run `tools/sqlx-prepare` and commit `.sqlx/`.
+  `tools/sqlx-prepare --check` fails when a query is missing from `.sqlx/` or differs from it,
+  and when a file in `.sqlx/` belongs to no query.
+
+## Library
+
+Migration `0003_library` holds the music library:
+
+| Table | Contents |
+| --- | --- |
+| `folders` | Folders of `music_dir`: `path` relative to it (unique), `parent_id`, `mtime` |
+| `albums` | One per folder (`folder_id` unique): titles, main artist, dates, genre, track aggregates, cover |
+| `artists` | One per normalized name (`name_norm` unique); the scan keeps its counts and deletes it when orphan. `image_ref`: the Deezer artist id of its picture in the Deezer archive (`deezer/artists/{image_ref}.jpg`), null without a picture |
+| `tracks` | One per file: `path` (unique), size, `fingerprint`, tags, audio format, `missing_since` |
+| `track_artists` | Artists of a track: `role` `primary` or `featured`, `position`, `name` as the track spells it |
+| `genres` | One per normalized name (`name_norm` unique) |
+| `track_genres` | Genres of a track, `position` 0 the main one, `name` the spelling of the track |
+| `album_genres` | Derived by the scan from `track_genres`: `is_primary` marks the album genre |
+
+Migration `0011_library_rules` adds what the library rules of the scan need
+([scan.md](scan.md)): the spelling of each artist and genre link (`track_artists.name`, `track_genres.name`), and the
+counts of each artist (`artists.album_count`, `track_count`, `featured_count`).
+
+- Values read from the files and values imported or edited stay apart, so "Restore from files" always
+  works. `albums.file_values` and `tracks.file_tags` hold what the files say, `override_values` what
+  Deezer or an edit set. Columns such as `title`, `year` or `label` hold the effective value, the one
+  shown: the file value unless `override_values` has the key, that is
+  `json_patch(file_values, override_values)`. Restoring from files empties `override_values` and
+  writes the file values back to the columns.
+- Ids are stable: per-user data, playlists and Deezer data refer to `tracks.id`, never to a path. A
+  moved file keeps its id (same fingerprint), and a missing track keeps it for 30 days. Tracks, albums
+  and artists use `AUTOINCREMENT`: the id of a deleted row is never given to a new one.
+- Folders, albums, artists and genres are deleted by the scan, in order: a folder that still has an
+  album, or an album that still has tracks, cannot be deleted. Deleting a track, an artist or a genre
+  deletes its links.
+- Indexes serve the pages: albums by artist, title, date added and genre; tracks by album, date added,
+  genre, artist, fingerprint, and missing tracks. A test checks the plan of each query
+  (`db/tests/library.rs`). Migration `0013_present_tracks_album` adds the album of each present
+  track by track id: the albums list sums the plays and ratings of a user per album through it, without
+  reading the rows of `tracks`.
+
+Migration `0020_deezer_imports` keeps the Deezer imports ([deezer.md](deezer.md#import)):
+`deezer_imports`, one per imported album (`deezer_album_id`, `mode`, `use_cover`, the `mapping` the user
+sent, `user_id`, `imported_at`), and `track_matches`, one per file that took a Deezer track
+(`deezer_track_id`, `method`, `confidence` from 0 to 1). Both go with their album or track
+(`ON DELETE CASCADE`). The values imported are in `override_values`: on an album the keys `title`,
+`sort_title`, `release_date`, `year`, `label`, `album_artist_id`, `genre_primary_id`, `genres` (the
+genre ids, the main one first) and the cover columns; on a track `title`, `sort_title`, `disc_no`,
+`track_no` and `artists` (the names, the main artists first).
+
+## Per-user data
+
+Migration `0004_user_data` holds what each user does with the library. Every row belongs to a user
+(`ON DELETE CASCADE` on `users`) and refers to a stable library id, never to a path, so it survives
+moves and renames.
+
+| Table | Contents |
+| --- | --- |
+| `ratings` | 1 to 5 stars on a track, an album or an artist: `kind` and `ref_id`, `updated_at` |
+| `favorites` | Favorite tracks, albums and artists: `kind` and `ref_id`, `created_at` |
+| `disabled_tracks` | Tracks the user turned off ("Disable" on the Tracks and Album pages): not played for them |
+| `plays` | One row per listen: `played_at`, `listened_ms`, `source` `web` or `subsonic`, `client` |
+| `play_stats` | Per user and track: `play_count` and `last_played_at` |
+
+- `play_stats` follows `plays` through triggers, in the transaction that inserts or deletes the play:
+  write only to `plays`. A test checks that the two agree (`db/tests/user_data.rs`).
+- `ratings` and `favorites` point to a track, an album or an artist through `kind` and `ref_id`, so
+  SQLite cannot check the reference: triggers delete them with the item, so no row points to an item
+  that is gone. Deleting a track deletes its plays, stats and disabled rows through the foreign keys.
+- Indexes serve the pages: recent plays of a user (`user_id`, `played_at`), plays and stats of a track,
+  ratings and favorites of an item.
+
+Migration `0010_radio_personal` adds what each user keeps of the radio
+([radio.md](radio.md#personal-stations-favorites-and-history)): `radio_custom_stations` (personal
+stations, `owner_id` with `ON DELETE CASCADE`), `radio_favorites` (with `position`) and
+`radio_history` (one row per start). Favorites and history name a station by its id (`station`):
+the radio-browser `uuid` or the id of a personal station, with no foreign key, since the catalog is
+replaced whole; a trigger deletes them with a personal station. `radio_history` replaces
+`radio_listens` of migration `0009_radio_listens` (per user and station, a count and the last
+start), whose rows it takes over.
+
+## Playlists
+
+Migration `0014_playlists` holds the playlists of each user (`playlists`, `owner_id` with
+`ON DELETE CASCADE`) and their tracks by position (`playlist_tracks`). A track of a playlist has no
+foreign key, so a track that leaves the library stays as unavailable ([playlists.md](playlists.md)).
+
+## Play queue
+
+Migration `0015_play_queue` keeps the play queue of each user (`play_queue`, one row per user, `user_id`
+with `ON DELETE CASCADE`): `track_ids` a JSON array in play order, `current_index` from 0,
+`position_ms`, `updated_at` and `changed_by` (the client that saved it). The tracks have no foreign key:
+reading the queue leaves out a track gone from the library ([streaming.md](streaming.md#queue)).
+
+## AI
+
+Migration `0016_ai` holds the AI settings ([ai.md](ai.md#settings)): `ai_cost_acks`, one row per
+provider whose costs an admin accepted (`user_id` with `ON DELETE SET NULL`, so the acceptance stays when
+its admin is deleted, and `at`), and `ai_functions`, the provider and model of each function. The keys of
+the providers are never in the database. Migration `0017_ai_usage` counts the AI calls of each user per
+function and day (`ai_usage`, `user_id` with `ON DELETE CASCADE`), for the daily limits.
+
+## Search
+
+Migration `0012_search` holds the search index: `search_items`, one row per album, artist, track and
+playlist kept by triggers on the library tables, and `search_fts`, FTS5 with the trigram tokenizer over
+their folded names ([search.md](search.md)).
+
+## Tables replaced whole
+
+`radio_stations` is filled in a new table and swapped in by each update of the radio catalog
+([radio.md](radio.md#tables)). Its statements use `sqlx::query`, since the macros cannot check the
+new table, and no other table may reference it with a foreign key.
+
+## Secrets
+
+Secrets that melodico must read back, such as Subsonic keys, are stored encrypted
+with AES-256-GCM under the master key ([configuration.md](configuration.md#master_key_file)), in a `TEXT`
+column:
+
+```rust
+let aad = Aad::new("app_keys", "key_ciphertext", id);
+let stored = master_key.encrypt(secret.as_bytes(), &aad); // v1:<key id>:<nonce>:<ciphertext>
+let secret = master_key.decrypt(&stored, &aad)?; // Zeroizing<Vec<u8>>, zeroed when dropped
+```
+
+- The AAD binds the value to its table, column and row: copied to another row, it does not decrypt. The
+  row is the primary key, never an implicit `rowid`, which `VACUUM` may change.
+- Each value has a random 96-bit nonce and records the id of the key that encrypted it.
+- `DecryptError::OtherKey`: another master key encrypted the value. Show the secret as "to be entered
+  again"; the start goes on. `DecryptError::Invalid`: the value is malformed or was changed.
+- Secrets and the key never go to the logs or back to the browser.
+- AI provider keys are not stored in the database: they stay in the server's environment.
+- `MasterKey::lookup(value)` is the HMAC-SHA256 of a secret, in hex, under a key derived from the master
+  key: a column of it, `UNIQUE`, finds a row by its secret without decrypting every row.
+
+## Users and sessions
+
+- `users` (`melodico_core::users`): the username is unique whatever the case of its ASCII letters;
+  `password_hash` is an Argon2id PHC string, or null for a user of OIDC only; `role` is `admin`,
+  `user` or `listener`; `perm_overrides`, `lib_*` and `max_quality` are described in
+  [permissions.md](permissions.md); `oidc_issuer` and `oidc_subject` together name one user; `prefs` holds
+  the preferences of the interface ([auth.md](auth.md), "Profile and preferences"). `id` uses
+  `AUTOINCREMENT`, so the id of a deleted user is never given to a new one. The guarantee covers users
+  deleted after migration 21. An id deleted before the upgrade was never recorded and can be given once
+  more. Migration `0021_users_autoincrement` rebuilds the table with foreign keys off, so its rows and
+  those that refer to them stay.
+- `sessions` (`melodico_core::sessions`): the cookie of the web app holds a random token, and `id` is
+  its SHA-256 in hex, so the database never holds a token. Deleting a user deletes its sessions; a new
+  sign-in deletes the expired sessions of its user.
+- `password_resets` (`melodico_core::password_resets`): `token_hash` is the SHA-256 of the token of a
+  link to choose a new password; a new link of a user deletes the others, and deleting the user deletes
+  them.
+- `app_keys` (`melodico_core::app_keys`): the keys of the Subsonic apps, one per device
+  ([auth.md](auth.md), "Keys for the apps"). `key_ciphertext` is the key encrypted for its row,
+  `key_lookup` its lookup value; `last_used_at`, `last_ip` and `last_client` record the last use, and
+  `revoked_at` the revocation, after which the key is refused. Deleting a user deletes its keys.
+
+## Tests
+
+`melodico_core::db::testing::temp_db()` returns a new database with every migration in a temporary
+`data_dir`, together with the `TempDir` that deletes it when dropped:
+
+```rust
+let (_dir, db) = temp_db().await; // `_dir`, not `_`: the directory lives as long as the binding
+```
+
+The tests of `melodico-core` always have it. Other crates turn on the `test-util` feature:
+
+```toml
+[dev-dependencies]
+melodico-core = { path = "../melodico-core", features = ["test-util"] }
+```

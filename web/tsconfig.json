@@ -1,0 +1,9 @@
+{
+  "extends": "$app/tsconfig",
+  "compilerOptions": {
+    "strict": true
+  },
+  "include": ["src", "tests", "vite.config.ts", "playwright.config.ts"],
+  // The service worker has its own libraries (webworker, no DOM): tsconfig.worker.json checks it.
+  "exclude": ["src/service-worker", "src/service-worker.ts"]
+}

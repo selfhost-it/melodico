@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT json_object(\n              'album_id', i.album_id, 'deezer_album_id', i.deezer_album_id, 'mode', i.mode,\n              'use_cover', i.use_cover, 'user_id', i.user_id, 'imported_at', i.imported_at,\n              'mapping', json(i.mapping),\n              'matches', (SELECT json_group_array(json_object(\n                             'track_id', m.track_id, 'deezer_track_id', m.deezer_track_id,\n                             'method', m.method, 'confidence', m.confidence))\n                          FROM track_matches m WHERE m.album_id = i.album_id)\n           ) AS \"row!: String\"\n           FROM deezer_imports i ORDER BY i.album_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "row!: String",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0228a85cdfd75cc73b354b98edb49bbd03b090d8406acd93bc973f6c09814ab8"
+}

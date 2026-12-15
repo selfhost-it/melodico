@@ -1,0 +1,348 @@
+//! The images of the library: `GET /api/images/album/{id}`, of the artists:
+//! `GET /api/images/artist/{id}`, and of the playlists: `GET /api/images/playlist/{id}`.
+//! See docs/images.md.
+
+use std::io;
+use std::path::PathBuf;
+
+use axum::extract::{Path, Query, State};
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_NONE_MATCH};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use melodico_core::library::artists;
+use melodico_core::playlists::{self, CoverFile};
+use melodico_media::images::{Error, Format, SIZES};
+use melodico_scanner::covers::{self, Saved};
+use serde::Deserialize;
+
+use crate::AppState;
+use crate::auth::CurrentUser;
+use crate::error::ApiError;
+use crate::library::deezer::deezer_error;
+
+/// The folder of the playlist covers in `data_dir`.
+pub(crate) const COVERS_DIR: &str = "playlists/covers";
+
+/// For a URL with the hash of the image: its content never changes. Private: the images need a
+/// session, so a shared cache must not keep them.
+const IMMUTABLE: &str = "private, max-age=31536000, immutable";
+
+#[derive(Deserialize)]
+pub(crate) struct Params {
+    size: Option<String>,
+    /// The hash of the cover the client knows: with the current one, the response is immutable.
+    v: Option<String>,
+}
+
+/// `GET /api/images/album/{id}?size=…&v=…`: the cover of an album as a WebP whose longest side is
+/// at most `size` (64, 128, 256, 512 or 1024). 404 without a cover; the web app shows a placeholder.
+#[utoipa::path(
+    get,
+    path = "/api/images/album/{id}",
+    operation_id = "images_album",
+    tag = "library",
+    params(
+        ("id" = i64, Path),
+        ("size" = u32, Query, description = "The longest side: 64, 128, 256, 512 or 1024"),
+        ("v" = Option<String>, Query, description = "The cover hash: the response is immutable"),
+    ),
+    responses(
+        (status = 200, description = "The cover, WebP", content_type = "image/webp"),
+        (status = 304, description = "Not modified: If-None-Match names the ETag"),
+    )
+)]
+pub(crate) async fn album(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Query(params): Query<Params>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let size = size(&params)?;
+    let saved = covers::album(&state.db, id)
+        .await
+        .map_err(ApiError::internal)?;
+    let Some(Saved {
+        source,
+        reference: Some(reference),
+        hash: Some(hash),
+    }) = saved
+    else {
+        return Err(no_cover());
+    };
+    let immutable = params.v.as_deref() == Some(hash.as_str());
+    let load = loader(&state, source, reference, hash.clone());
+    respond(&state, &hash, size, immutable, &headers, load).await
+}
+
+/// `GET /api/images/playlist/{id}?size=…&v=…`: the cover of a playlist the user sees, as
+/// for an album. 404 while it has none; the web app shows a placeholder.
+#[utoipa::path(
+    get,
+    path = "/api/images/playlist/{id}",
+    operation_id = "images_playlist",
+    tag = "playlists",
+    params(
+        ("id" = i64, Path),
+        ("size" = u32, Query, description = "The longest side: 64, 128, 256, 512 or 1024"),
+        ("v" = Option<String>, Query, description = "The cover hash: the response is immutable"),
+    ),
+    responses(
+        (status = 200, description = "The cover, WebP", content_type = "image/webp"),
+        (status = 304, description = "Not modified: If-None-Match names the ETag"),
+    )
+)]
+pub(crate) async fn playlist(
+    user: CurrentUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Query(params): Query<Params>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let size = size(&params)?;
+    let cover = playlists::cover(&state.db, user.user_id, id).await?;
+    let Some(CoverFile { reference, hash }) = cover else {
+        return Err(no_cover());
+    };
+    let path = cover_path(&state.data_dir, &reference).ok_or_else(no_cover)?;
+    let immutable = params.v.as_deref() == Some(hash.as_str());
+    respond(&state, &hash, size, immutable, &headers, move || {
+        std::fs::read(path)
+    })
+    .await
+}
+
+/// `GET /api/images/artist/{id}?size=…&v=…`: the picture of an artist, as for an album,
+/// but `v` is the `image` of the artist: the Deezer id of the picture, which the archive never
+/// changes. 404 while it has none (`image` is null); the web app shows its initials.
+#[utoipa::path(
+    get,
+    path = "/api/images/artist/{id}",
+    operation_id = "images_artist",
+    tag = "library",
+    params(
+        ("id" = i64, Path),
+        ("size" = u32, Query, description = "The longest side: 64, 128, 256, 512 or 1024"),
+        ("v" = Option<String>, Query, description = "The image of the artist: the response is immutable"),
+    ),
+    responses(
+        (status = 200, description = "The picture, WebP", content_type = "image/webp"),
+        (status = 304, description = "Not modified: If-None-Match names the ETag"),
+    )
+)]
+pub(crate) async fn artist(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Query(params): Query<Params>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let size = size(&params)?;
+    let picture = artist_picture(&state, id)
+        .await
+        .map_err(ApiError::internal)?;
+    let Some((reference, hash, bytes)) = picture else {
+        return Err(no_cover());
+    };
+    let immutable = params.v.as_deref() == Some(reference.as_str());
+    respond(&state, &hash, size, immutable, &headers, move || Ok(bytes)).await
+}
+
+/// The picture of the artist `id`, its reference and its hash, if it has one (`artists.image_ref`):
+/// `deezer/artists/{image_ref}.jpg` in the Deezer archive, read and never downloaded. The apps
+/// (`crate::subsonic`) share it.
+pub(crate) async fn artist_picture(
+    state: &AppState,
+    id: i64,
+) -> Result<Option<(String, String, Vec<u8>)>, String> {
+    let image = artists::image_ref(&state.db, id)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    // The Deezer artist id: digits only, so the path stays in its folder.
+    let Some(image) = image.filter(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit()))
+    else {
+        return Ok(None);
+    };
+    let path = state.data_dir.join(format!("deezer/artists/{image}.jpg"));
+    match tokio::fs::read(&path).await {
+        Ok(bytes) => Ok(Some((image, covers::hash(&bytes), bytes))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
+/// `GET /api/deezer/albums/{id}/cover?size=…`: the cover of an album that a Deezer search found,
+/// as for an album of the library. The archive downloads it once; an album that no search
+/// read is not asked of Deezer: 404, as for an album without a cover.
+#[utoipa::path(
+    get,
+    path = "/api/deezer/albums/{id}/cover",
+    operation_id = "images_deezer_album",
+    tag = "library",
+    params(
+        ("id" = u64, Path, description = "The Deezer id of the album"),
+        ("size" = u32, Query, description = "The longest side: 64, 128, 256, 512 or 1024"),
+    ),
+    responses((status = 200, description = "The cover, WebP", content_type = "image/webp"))
+)]
+pub(crate) async fn deezer_album(
+    State(state): State<AppState>,
+    Path(id): Path<u64>,
+    Query(params): Query<Params>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let size = size(&params)?;
+    let Some((album, _)) = state.deezer.saved_album(id).await else {
+        return Err(no_cover());
+    };
+    let file = state.deezer.cover(&album).await.map_err(deezer_error)?;
+    let file = file.ok_or_else(no_cover)?;
+    let bytes = tokio::fs::read(&file).await.map_err(ApiError::internal)?;
+    // The archive never changes a saved cover.
+    respond(
+        &state,
+        &covers::hash(&bytes),
+        size,
+        true,
+        &headers,
+        move || Ok(bytes),
+    )
+    .await
+}
+
+/// `GET /api/deezer/artists/{id}/picture?size=…`: the picture of an artist that a Deezer search
+/// found ("Cerca immagine"), as for an album found. An artist that no search read is not
+/// asked of Deezer: 404, as for an artist without a picture.
+#[utoipa::path(
+    get,
+    path = "/api/deezer/artists/{id}/picture",
+    operation_id = "images_deezer_artist",
+    tag = "library",
+    params(
+        ("id" = u64, Path, description = "The Deezer id of the artist"),
+        ("size" = u32, Query, description = "The longest side: 64, 128, 256, 512 or 1024"),
+    ),
+    responses((status = 200, description = "The picture, WebP", content_type = "image/webp"))
+)]
+pub(crate) async fn deezer_artist(
+    State(state): State<AppState>,
+    Path(id): Path<u64>,
+    Query(params): Query<Params>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let size = size(&params)?;
+    let artist = state.deezer.saved_artist(id).await.ok_or_else(no_cover)?;
+    let file = state.deezer.picture(&artist).await.map_err(deezer_error)?;
+    let bytes = tokio::fs::read(file.ok_or_else(no_cover)?)
+        .await
+        .map_err(ApiError::internal)?;
+    let hash = covers::hash(&bytes);
+    respond(&state, &hash, size, true, &headers, move || Ok(bytes)).await
+}
+
+fn no_cover() -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, "not_found", "no cover")
+}
+
+/// The `size` asked for: one of [`SIZES`], else 400.
+fn size(params: &Params) -> Result<u32, ApiError> {
+    params
+        .size
+        .as_deref()
+        .and_then(|s| s.parse().ok())
+        .filter(|s| SIZES.contains(s))
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "bad_request",
+                "size is one of 64, 128, 256, 512, 1024",
+            )
+        })
+}
+
+/// The image of `hash` at `size` as a WebP, with its `ETag`: `immutable` when `v` names the
+/// version of the image, 304 when the client has it. `load` reads the source if the cache lacks the image.
+async fn respond(
+    state: &AppState,
+    hash: &str,
+    size: u32,
+    immutable: bool,
+    headers: &HeaderMap,
+    load: impl FnOnce() -> io::Result<Vec<u8>> + Send + 'static,
+) -> Result<Response, ApiError> {
+    let etag = format!("\"{hash}-{size}\"");
+    let cache = if immutable { IMMUTABLE } else { "no-cache" };
+    if fresh(headers, &etag) {
+        return Ok((
+            StatusCode::NOT_MODIFIED,
+            [(ETAG, etag.as_str()), (CACHE_CONTROL, cache)],
+        )
+            .into_response());
+    }
+    let image = match state.images.get(hash, size, Format::WebP, load).await {
+        Ok(image) => image,
+        Err(Error::Internal(e)) => return Err(ApiError::internal(e)),
+        Err(e) => {
+            tracing::warn!(hash, error = %e, "no image for a cover");
+            return Err(no_cover());
+        }
+    };
+    Ok((
+        [
+            (CONTENT_TYPE, Format::WebP.content_type()),
+            (ETAG, etag.as_str()),
+            (CACHE_CONTROL, cache),
+        ],
+        image,
+    )
+        .into_response())
+}
+
+/// The path of the playlist cover `reference` in `data_dir`: `None` for a name that is not
+/// `<hex>.jpg`, so the path stays in its folder.
+pub(crate) fn cover_path(data_dir: &std::path::Path, reference: &str) -> Option<PathBuf> {
+    let stem = reference.strip_suffix(".jpg")?;
+    let hex = !stem.is_empty() && stem.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    hex.then(|| data_dir.join(COVERS_DIR).join(reference))
+}
+
+/// What reads the cover of `source` and `reference` (`albums.cover_source`, `cover_ref`) for the
+/// image service, which keys it on `hash`. The web app and the apps (`crate::subsonic`) share it.
+pub(crate) fn loader(
+    state: &AppState,
+    source: String,
+    reference: String,
+    hash: String,
+) -> impl FnOnce() -> io::Result<Vec<u8>> + Send + 'static {
+    let (music_dir, data_dir) = (state.music_dir.clone(), state.data_dir.clone());
+    move || read_cover(music_dir.as_deref(), &data_dir, &source, &reference, &hash)
+}
+
+/// The cover of an album of `source`, `reference` and `hash` (`albums.cover_source`, `cover_ref`,
+/// `cover_hash`), as the scan saw it. The collages of the playlists read it too.
+pub(crate) fn read_cover(
+    music_dir: Option<&std::path::Path>,
+    data_dir: &std::path::Path,
+    source: &str,
+    reference: &str,
+    hash: &str,
+) -> io::Result<Vec<u8>> {
+    let bytes = covers::read(music_dir, &data_dir.join("deezer"), source, reference)?;
+    // A file changed since the scan is not the image of the hash: it is not cached under it.
+    if covers::hash(&bytes) != hash {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "the cover changed since the scan",
+        ));
+    }
+    Ok(bytes)
+}
+
+/// Whether `If-None-Match` names `etag`: the client has the image already.
+pub(crate) fn fresh(headers: &HeaderMap, etag: &str) -> bool {
+    headers
+        .get_all(IF_NONE_MATCH)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(|tag| tag.trim().trim_start_matches("W/"))
+        .any(|tag| tag == etag || tag == "*")
+}

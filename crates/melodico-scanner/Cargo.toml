@@ -1,0 +1,37 @@
+[package]
+name = "melodico-scanner"
+description = "Library scanner of melodico: walks the music and audiobook folders and reads tags."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hex = "0.4.3"
+jwalk = "0.8.1"
+melodico-core = { version = "0.1.0-rc.9", path = "../melodico-core" }
+melodico-media = { version = "0.1.0-rc.9", path = "../melodico-media" }
+lofty = "0.26.0"
+notify = "9.0.0"
+rayon = "1.12.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "macros"] }
+# Only the containers: durations for the files lofty gives none.
+symphonia = { version = "0.6.1", default-features = false, features = ["aac", "aiff", "flac", "isomp4", "mp3", "ogg", "wav"] }
+tokio = { version = "1.54.1", features = ["macros", "rt", "sync", "time"] }
+tracing = "0.1.44"
+twox-hash = { version = "2.1.5", default-features = false, features = ["std", "xxhash3_128"] }
+unicode-normalization = "0.1.26"
+utoipa = "6.0.0"
+
+[dev-dependencies]
+melodico-core = { version = "0.1.0-rc.9", path = "../melodico-core", features = ["test-util"] }
+synthlib = { version = "0.1.0-rc.9", path = "../../tools/synthlib" }
+tempfile = "3"
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }

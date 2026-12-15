@@ -1,0 +1,54 @@
+name: Bug report
+description: Something in melodico does not work as the documentation says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search the open issues first. A security problem goes to a private report instead: see SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `melodico --version`, or the image tag.
+      placeholder: melodico 0.1.0 (1a2b3c4d5e6f)
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How melodico runs
+      options:
+        - Docker image
+        - Release binary
+        - NixOS module
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: Client
+      description: The browser or the Subsonic app, with its version, if the problem shows there.
+      placeholder: Firefox 140, Symfonium 12.0
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected and what happened
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log
+      description: The lines of the melodico log around the problem. Remove any address or name you want to keep private.
+      render: text

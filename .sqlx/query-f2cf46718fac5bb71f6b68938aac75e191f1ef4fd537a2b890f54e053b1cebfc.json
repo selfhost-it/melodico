@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ai_cost_acks (provider, user_id, at) VALUES (?, ?, ?)\n         ON CONFLICT (provider) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "f2cf46718fac5bb71f6b68938aac75e191f1ef4fd537a2b890f54e053b1cebfc"
+}

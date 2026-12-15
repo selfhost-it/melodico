@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Write the query cache .sqlx/ from a temporary database with every migration; with --check, fail
+# instead if .sqlx/ is not up to date: a query missing or different, or a file no query uses.
+# Run it inside nix develop after changing a query or a migration.
+# Usage: tools/sqlx-prepare [--check]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+case ${1:-} in
+  "") check=() ;;
+  --check) check=(--check) ;;
+  *)
+    echo "usage: tools/sqlx-prepare [--check]" >&2
+    exit 2
+    ;;
+esac
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export DATABASE_URL="sqlite://$tmp/melodico.db"
+sqlx database setup --source crates/melodico-core/migrations >/dev/null
+cargo sqlx prepare --workspace "${check[@]}" -- --all-targets --all-features --locked 2>&1 | tee "$tmp/log"
+# sqlx only warns about cache files that no query uses.
+if ((${#check[@]})) && grep -q "unused queries" "$tmp/log"; then
+  echo "sqlx-prepare: .sqlx/ has files that no query uses: run tools/sqlx-prepare" >&2
+  exit 1
+fi

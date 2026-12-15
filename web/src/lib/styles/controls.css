@@ -1,0 +1,189 @@
+/* Controls shared by the components and by the elements Bits UI renders for them. Global
+   classes: a component's scoped styles do not reach the elements of a Bits UI component. */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 0 var(--space-5);
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.btn:disabled,
+.btn[data-disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-lg {
+  min-height: var(--control-height-lg);
+  padding: 0 1.625rem;
+  font-size: var(--font-size-lg);
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.btn-secondary {
+  border-color: var(--white-30);
+  background: rgba(11, 11, 15, 0.25);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  border-color: var(--white-40);
+  background: var(--white-06);
+}
+
+.btn-ghost {
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+.btn-ghost:hover:not(:disabled),
+.btn-icon:hover:not(:disabled) {
+  background: var(--white-08);
+  color: var(--text-strong);
+}
+
+.btn-icon {
+  width: var(--control-height);
+  padding: 0;
+  border-radius: 50%;
+  color: var(--text-3);
+}
+
+.btn-icon.btn-lg {
+  width: var(--control-height-lg);
+}
+
+/* Select trigger (Bits UI): "Ordina: Aggiunti di recente". */
+.select {
+  padding: 0 14px 0 16px;
+  border-color: var(--white-12);
+  font-weight: 500;
+}
+
+.select-label {
+  color: var(--text-muted);
+}
+
+/* Switch (Bits UI): a 44×26 track with a 20 px thumb; the button has a 44 px target height. */
+.switch {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  width: 44px;
+  height: 26px;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--surface-track);
+  cursor: pointer;
+  transition: background var(--duration-fast) ease;
+}
+
+.switch[data-state='checked'] {
+  background: var(--accent);
+}
+
+.switch-thumb {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--text);
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.switch[data-state='checked'] .switch-thumb {
+  transform: translateX(18px);
+}
+
+/* Slider (Bits UI): progress and volume. */
+.slider {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: var(--control-height);
+  touch-action: none;
+  cursor: pointer;
+}
+
+.slider-track {
+  position: relative;
+  flex: 1;
+  height: 4px;
+  border-radius: var(--radius-xs);
+  background: var(--white-18);
+  overflow: hidden;
+}
+
+.slider-range {
+  position: absolute;
+  height: 100%;
+  background: var(--text);
+}
+
+.slider-thumb {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text);
+  box-shadow: var(--shadow-button);
+}
+
+/* Tabs (Bits UI): the segmented control of the design. */
+.tabs-list {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--white-14);
+  border-radius: var(--radius-full);
+}
+
+.tabs-trigger {
+  min-height: 38px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tabs-trigger:hover {
+  background: var(--white-08);
+}
+
+.tabs-trigger[data-state='active'] {
+  background: var(--white-14);
+  color: var(--text-strong);
+}
+
+.tabs-panel {
+  padding-top: var(--space-4);
+}

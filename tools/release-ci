@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# The steps of the release workflow (.github/workflows/release.yml) that hold logic, in a script so that they
+# run and are tested outside GitHub too. Run from anywhere in the repository:
+#   tools/release-ci version <tag>                       the version of a release tag, vX.Y.Z or vX.Y.Z-rc.N;
+#                                                        fails unless it is the version in Cargo.toml
+#   tools/release-ci image-tags <image> <version>        the image tags, one per line: <version>, and for a
+#                                                        stable version also <major.minor> and latest
+#   tools/release-ci notes <version> [<image>]...        the section of <version> in CHANGELOG.md, then a
+#                                                        Docker section with docker pull <image>:<version>
+#   tools/release-ci docker-hub-login                    docker login to Docker Hub with the variables
+#                                                        DOCKER_HUB_USR and DOCKER_HUB_PWD (the password on stdin)
+#   tools/release-ci copy-image <from> <to> <version>    copies the multi-arch manifest <from>:<version>, as it
+#                                                        is, to the image tags of <to>, then checks that each has
+#                                                        the digest of <from>:<version>, linux/amd64 and linux/arm64
+#   tools/release-ci package <version> <arch> <binary> <dir>
+#                                                        <dir>/melodico-<version>-<arch>-linux.tar.gz with the
+#                                                        binary, LICENSE, README and the examples of deploy/
+set -euo pipefail
+shopt -s inherit_errexit
+cd "$(dirname "$0")/.."
+
+die() {
+  echo "release-ci: $*" >&2
+  exit 1
+}
+usage() { die "usage: tools/release-ci version|image-tags|notes|docker-hub-login|copy-image|package ... (see the head of the script)"; }
+# The manifest of an image as JSON: its digest, and the digest and platform of each image in it.
+manifest() { docker buildx imagetools inspect --format '{{json .Manifest}}' "$1"; }
+image_tags() {
+  echo "$1:$2"
+  # A pre-release moves no other tag.
+  if [[ $2 != *-* ]]; then
+    echo "$1:${2%.*}"
+    echo "$1:latest"
+  fi
+}
+
+cmd=${1:-}
+[ $# -gt 0 ] && shift
+case $cmd in
+  version)
+    [ $# -eq 1 ] || usage
+    [[ $1 =~ ^v([0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?)$ ]] || die "not a release tag (vX.Y.Z or vX.Y.Z-rc.N): $1"
+    version=${BASH_REMATCH[1]}
+    cargo=$(sed -nE '/^\[workspace\.package\]/,/^\[/ s/^version = "(.*)"$/\1/p' Cargo.toml)
+    [ "$version" = "$cargo" ] || die "tag $1, but Cargo.toml has version $cargo: set the version of the release first"
+    echo "$version"
+    ;;
+  image-tags)
+    [ $# -eq 2 ] || usage
+    image_tags "$@"
+    ;;
+  notes)
+    [ $# -ge 1 ] || usage
+    # From the heading "## [<version>] - <date>" to the next heading of a version, both left out.
+    notes=$(awk -v h="## [$1]" 'index($0, h) == 1 { on = 1; next } on && /^## \[/ { exit } on' CHANGELOG.md)
+    [ -n "${notes//[[:space:]]/}" ] || die "CHANGELOG.md has no section for $1: write the changelog of the release first"
+    printf '%s\n' "$notes"
+    if [ $# -gt 1 ]; then
+      printf '\n### Docker\n\n~~~sh\n'
+      # Docker Hub is the default registry: docker pull slfhst/melodico:<version>.
+      for image in "${@:2}"; do echo "docker pull ${image#docker.io/}:$1"; done
+      printf '~~~\n'
+    fi
+    ;;
+  docker-hub-login)
+    [ $# -eq 0 ] || usage
+    [ -n "${DOCKER_HUB_USR:-}" ] && [ -n "${DOCKER_HUB_PWD:-}" ] ||
+      die "the secrets DOCKER_HUB_USR and DOCKER_HUB_PWD are missing: add them to the GitHub repository, Settings, Secrets and variables, Actions (docs/release.md)"
+    docker login docker.io -u "$DOCKER_HUB_USR" --password-stdin <<<"$DOCKER_HUB_PWD"
+    ;;
+  copy-image)
+    [ $# -eq 3 ] || usage
+    mapfile -t tags < <(image_tags "$2" "$3")
+    # One source manifest list: imagetools copies it as it is, with its digest; no image is built again.
+    docker buildx imagetools create "${tags[@]/#/--tag=}" "$1:$3"
+    want=$(manifest "$1:$3" | jq -er .digest)
+    for tag in "${tags[@]}"; do
+      got=$(manifest "$tag")
+      [ "$(jq -er .digest <<<"$got")" = "$want" ] || die "$tag does not have the digest $want of $1:$3"
+      for platform in linux/amd64 linux/arm64; do
+        jq -e --arg p "$platform" 'any(.manifests[]; "\(.platform.os)/\(.platform.architecture)" == $p)' \
+          <<<"$got" >/dev/null || die "$tag has no $platform image"
+      done
+      echo "$tag $want"
+    done
+    ;;
+  package)
+    [ $# -eq 4 ] || usage
+    name=melodico-$1-$2-linux
+    stage=$(mktemp -d)
+    trap 'rm -rf "$stage"' EXIT
+    mkdir -p "$stage/$name" "$4"
+    install -m 755 "$3" "$stage/$name/melodico"
+    install -m 644 LICENSE README.md deploy/melodico.toml.example deploy/melodico.env.example \
+      deploy/melodico.service "$stage/$name/"
+    tar -C "$stage" --owner=0 --group=0 --numeric-owner -czf "$4/$name.tar.gz" "$name"
+    echo "$4/$name.tar.gz"
+    ;;
+  *) usage ;;
+esac

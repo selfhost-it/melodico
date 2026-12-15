@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT station FROM radio_favorites WHERE user_id = ? ORDER BY position",
+  "describe": {
+    "columns": [
+      {
+        "name": "station",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_favorites",
+            "name": "station"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4ffc0239c9ad53cccaef10e3e4c9f6c7e46e436350928dc461d0c41aa45e92b9"
+}

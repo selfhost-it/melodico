@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!\" FROM users\n           WHERE disabled = 1 AND oidc_subject IS NULL AND email = ?1 COLLATE NOCASE\n             AND (SELECT count(*) FROM users\n                  WHERE oidc_subject IS NULL AND email = ?1 COLLATE NOCASE) = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4421a9868008c4a2ae24a0482de6a24dbc71db52e344f28b01b8e6d43251230e"
+}

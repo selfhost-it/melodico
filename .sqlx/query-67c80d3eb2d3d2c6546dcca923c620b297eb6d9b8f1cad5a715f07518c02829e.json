@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT triggered_by FROM jobs WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "triggered_by",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "triggered_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "67c80d3eb2d3d2c6546dcca923c620b297eb6d9b8f1cad5a715f07518c02829e"
+}

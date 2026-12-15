@@ -1,0 +1,114 @@
+# Album scenarios of the `edge` library. Field meanings: src/catalog.rs.
+# Outcomes follow the scan rules of docs/scan.md: tags, album = folder, discs, title, album artist.
+
+[[scenario]]
+name = "normal-album"
+about = "One folder, complete tags, one artist, no cover: the baseline."
+dir = "Aurora Fields/2021 – Neon Tide"
+tags = { album = "Neon Tide", artist = "Aurora Fields", album_artist = "Aurora Fields", year = 2021, genre = "Synthpop", track_total = 3 }
+tracks = [
+  { file = "01 - Prima luce.flac", tags = { title = "Prima luce", track = 1 } },
+  { file = "02 - Marea.flac", tags = { title = "Marea", track = 2 } },
+  { file = "03 - Neon Tide.flac", tags = { title = "Neon Tide", track = 3 } },
+]
+expect.albums = [
+  { title = "Neon Tide", artist = "Aurora Fields", tracks = 3, discs = 1, year = 2021, genre = "Synthpop", cover = "none" },
+]
+
+[[scenario]]
+name = "every-format"
+about = "One track per format with the same tags, multi-value ARTISTS and an embedded cover: every container holds every tag. ARTISTS wins over ARTIST."
+dir = "Campionario/2024 – Ogni formato"
+tags = { album = "Ogni formato", artist = "Campionario feat. Eco", artists = ["Campionario", "Eco"], album_artist = "Campionario", year = 2024, genre = "Elettronica", track_total = 12, disc = 1, disc_total = 1, cover = "#2050a0" }
+tracks = [
+  { file = "01 - FLAC 16.flac", format = "flac-16-44", tags = { title = "FLAC 16/44,1", track = 1 }, expect = { artists = ["Campionario", "Eco"] } },
+  { file = "02 - FLAC 24.flac", format = "flac-24-96", tags = { title = "FLAC 24/96", track = 2 }, expect = { artists = ["Campionario", "Eco"] } },
+  { file = "03 - ALAC.m4a", format = "alac", tags = { title = "ALAC", track = 3 }, expect = { artists = ["Campionario", "Eco"] } },
+  { file = "04 - AAC.m4a", format = "aac", tags = { title = "AAC", track = 4 }, expect = { artists = ["Campionario", "Eco"] } },
+  { file = "05 - MP3 CBR.mp3", format = "mp3-cbr-320", tags = { title = "MP3 CBR 320", track = 5 }, expect = { artists = ["Campionario", "Eco"] } },
+  { file = "06 - MP3 VBR.mp3", format = "mp3-vbr", tags = { title = "MP3 VBR", track = 6 }, expect = { artists = ["Campionario", "Eco"] } },
+  { file = "07 - Opus.opus", tags = { title = "Opus", track = 7 }, expect = { artists = ["Campionario", "Eco"] } },
+  { file = "08 - Vorbis.ogg", tags = { title = "Vorbis", track = 8 }, expect = { artists = ["Campionario", "Eco"] } },
+  { file = "09 - WAV.wav", tags = { title = "WAV", track = 9 }, expect = { artists = ["Campionario", "Eco"] } },
+  { file = "10 - AIFF.aiff", tags = { title = "AIFF", track = 10 }, expect = { artists = ["Campionario", "Eco"] } },
+  { file = "11 - WavPack.wv", tags = { title = "WavPack", track = 11 }, expect = { artists = ["Campionario", "Eco"] } },
+  { file = "12 - APE.ape", tags = { title = "APE", track = 12 }, expect = { artists = ["Campionario", "Eco"] } },
+]
+expect.albums = [
+  { title = "Ogni formato", artist = "Campionario", tracks = 12, discs = 1, year = 2024, genre = "Elettronica", cover = "embedded", format_summary = "mixed" },
+]
+
+[[scenario]]
+name = "multi-disc-cd"
+about = "Discs in CD1 and CD2 without disc tags: one album, disc numbers from the folder names."
+dir = "Lago Nero/2019 – Due rive"
+tags = { album = "Due rive", artist = "Lago Nero", album_artist = "Lago Nero", year = 2019, genre = "Folk" }
+tracks = [
+  { file = "CD1/01 - Sponda.flac", tags = { title = "Sponda", track = 1 }, expect = { disc = 1 } },
+  { file = "CD1/02 - Guado.flac", tags = { title = "Guado", track = 2 }, expect = { disc = 1 } },
+  { file = "CD2/01 - Riva.flac", tags = { title = "Riva", track = 1 }, expect = { disc = 2 } },
+  { file = "CD2/02 - Foce.flac", tags = { title = "Foce", track = 2 }, expect = { disc = 2 } },
+]
+expect.albums = [{ title = "Due rive", artist = "Lago Nero", tracks = 4, discs = 2 }]
+
+[[scenario]]
+name = "multi-disc-disc"
+about = "Discs in \"Disc 1\" and \"Disc 2\" with disc tags: one album of two discs."
+dir = "Lago Nero/2020 – Stagioni"
+tags = { album = "Stagioni", artist = "Lago Nero", album_artist = "Lago Nero", year = 2020, genre = "Folk", disc_total = 2, track_total = 2 }
+tracks = [
+  { file = "Disc 1/01 - Primavera.m4a", format = "aac", tags = { title = "Primavera", track = 1, disc = 1 }, expect = { disc = 1 } },
+  { file = "Disc 1/02 - Estate.m4a", format = "aac", tags = { title = "Estate", track = 2, disc = 1 }, expect = { disc = 1 } },
+  { file = "Disc 2/01 - Autunno.m4a", format = "aac", tags = { title = "Autunno", track = 1, disc = 2 }, expect = { disc = 2 } },
+  { file = "Disc 2/02 - Inverno.m4a", format = "aac", tags = { title = "Inverno", track = 2, disc = 2 }, expect = { disc = 2 } },
+]
+expect.albums = [{ title = "Stagioni", artist = "Lago Nero", tracks = 4, discs = 2 }]
+
+[[scenario]]
+name = "multi-disc-disco"
+about = "Discs in \"Disco 1\" and \"Disco 2 - Bonus\" (a title after the number), without disc and album tags: one album of two discs, titled after the folder without its year."
+dir = "Orsa Minore/2018 – Costellazioni"
+tags = { artist = "Orsa Minore", year = 2018, genre = "Ambient" }
+tracks = [
+  { file = "Disco 1/01 - Vega.mp3", tags = { title = "Vega", track = 1 }, expect = { disc = 1 } },
+  { file = "Disco 1/02 - Altair.mp3", tags = { title = "Altair", track = 2 }, expect = { disc = 1 } },
+  { file = "Disco 2 - Bonus/01 - Deneb.mp3", tags = { title = "Deneb", track = 1 }, expect = { disc = 2 } },
+]
+expect.albums = [{ title = "Costellazioni", artist = "Orsa Minore", tracks = 3, discs = 2, year = 2018 }]
+
+[[scenario]]
+name = "compilation-with-album-artist"
+about = "A compilation flag with ALBUMARTIST: the album artist is the tag (rule 1). The flag is in MP3, MP4 and FLAC files."
+dir = "Compilation/2022 – Estate al mare"
+tags = { album = "Estate al mare", album_artist = "DJ Cometa", compilation = true, year = 2022, genre = "Dance" }
+tracks = [
+  { file = "01 - Onda.mp3", tags = { title = "Onda", artist = "Sole & Luna", track = 1 } },
+  { file = "02 - Sabbia.m4a", format = "aac", tags = { title = "Sabbia", artist = "Miro Sol", track = 2 } },
+  { file = "03 - Riva.flac", tags = { title = "Riva", artist = "Ada Neri", track = 3 } },
+]
+expect.albums = [{ title = "Estate al mare", artist = "DJ Cometa", tracks = 3 }]
+
+[[scenario]]
+name = "compilation-without-album-artist"
+about = "A compilation flag without ALBUMARTIST: \"Artisti vari\", even though one artist has half of the tracks."
+dir = "Compilation/2023 – Inverno"
+tags = { album = "Inverno", compilation = true, year = 2023, genre = "Pop" }
+tracks = [
+  { file = "01 - Neve.mp3", tags = { title = "Neve", artist = "Lena Varo", track = 1 } },
+  { file = "02 - Gelo.m4a", format = "aac", tags = { title = "Gelo", artist = "Lena Varo", track = 2 } },
+  { file = "03 - Brina.flac", tags = { title = "Brina", artist = "Miro Sol", track = 3 } },
+  { file = "04 - Vento.ogg", tags = { title = "Vento", artist = "Ada Neri", track = 4 } },
+]
+expect.albums = [{ title = "Inverno", various = true, tracks = 4 }]
+
+[[scenario]]
+name = "download-folder"
+about = "A Download folder of loose singles without ALBUM tags: one album named after the folder; no artist has half of the tracks, so \"Artisti vari\"."
+dir = "Download"
+tracks = [
+  { file = "Lena Varo - Fuoco.mp3", tags = { title = "Fuoco", artist = "Lena Varo", year = 2024 } },
+  { file = "Miro Sol - Ghiaccio.m4a", format = "aac", tags = { title = "Ghiaccio", artist = "Miro Sol", year = 2023 } },
+  { file = "Ada Neri - Sabbia.flac", tags = { title = "Sabbia", artist = "Ada Neri", year = 2022 } },
+  { file = "Sole & Luna - Onda.opus", tags = { title = "Onda", artist = "Sole & Luna", year = 2024 } },
+]
+expect.albums = [{ title = "Download", various = true, tracks = 4 }]

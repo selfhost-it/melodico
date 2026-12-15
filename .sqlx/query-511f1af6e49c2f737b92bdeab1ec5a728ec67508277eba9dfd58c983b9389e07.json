@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT al.cover_source AS \"source!\", al.cover_ref AS \"reference?\",\n                  al.cover_hash AS \"hash?\"\n           FROM tracks AS t JOIN albums AS al ON al.id = t.album_id WHERE t.id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "source!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "cover_source"
+          }
+        }
+      },
+      {
+        "name": "reference?",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "cover_ref"
+          }
+        }
+      },
+      {
+        "name": "hash?",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "cover_hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "511f1af6e49c2f737b92bdeab1ec5a728ec67508277eba9dfd58c983b9389e07"
+}

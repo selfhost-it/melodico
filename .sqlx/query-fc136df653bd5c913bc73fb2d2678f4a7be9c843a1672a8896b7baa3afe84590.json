@@ -1,0 +1,35 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT CASE WHEN url_resolved <> '' THEN url_resolved ELSE url END AS \"url!: String\",\n                  0 AS \"local!: bool\", 0 AS \"custom!: bool\"\n           FROM radio_stations WHERE uuid = ?1\n           UNION ALL\n           SELECT c.url, u.role = 'admin', 1\n           FROM radio_custom_stations AS c JOIN users AS u ON u.id = c.owner_id\n           WHERE c.id = ?1 AND (c.owner_id = ?2 OR c.published = 1)\n           LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "url!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "local!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "custom!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "fc136df653bd5c913bc73fb2d2678f4a7be9c843a1672a8896b7baa3afe84590"
+}

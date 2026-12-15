@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET role = 'listener', perm_overrides = '{\"use_ai\": true}', lib_radio = 0,\n                             max_quality = '128'\n           WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "b7dddc4558c1d735c428a63d0a853d971a898f9815f6758bab9fc46826209f00"
+}

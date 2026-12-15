@@ -1,0 +1,41 @@
+[package]
+name = "melodico-media"
+description = "Media layer of melodico: streaming, ffmpeg transcoding, images and the radio stream proxy."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Outbound::resolving, for the tests of the crates that use this one.
+test-util = []
+
+[dependencies]
+# Without compression: the ZIP of an album stores the audio files as they are.
+async_zip = { version = "0.0.19", default-features = false, features = ["tokio"] }
+bytes = "1.12.2"
+fast_image_resize = "6.2.0"
+futures-util = { version = "0.3.34", default-features = false, features = ["io"] }
+hex = "0.4.3"
+httpdate = "1.0.3"
+# The local time of the files of a ZIP.
+jiff = "1.1.0"
+image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
+melodico-core = { version = "0.1.0-rc.9", path = "../melodico-core" }
+# rustls with ring: reqwest's default provider, aws-lc, has a license that cargo deny refuses.
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+sha2 = "0.11.3"
+tokio = { version = "1.54.1", features = ["fs", "io-util", "macros", "net", "process", "rt", "sync", "time"] }
+tracing = "0.1.44"
+url = "2.5.9"
+
+[dev-dependencies]
+axum = "0.8.9"
+synthlib = { version = "0.1.0-rc.9", path = "../../tools/synthlib" }
+tempfile = "3"
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "net", "time"] }

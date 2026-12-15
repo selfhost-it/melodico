@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE artists SET name = ?, sort_name = ?\n             WHERE id = ? AND name IS NOT ? AND name_norm != ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "d0212fc9eb73177bb9c64993a34af18044e376dfa7c49b0c0d35aae41ffdb2eb"
+}

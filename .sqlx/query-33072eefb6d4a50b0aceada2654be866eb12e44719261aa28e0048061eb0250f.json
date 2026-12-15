@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM folders\n         WHERE NOT EXISTS (SELECT 1 FROM albums WHERE albums.folder_id = folders.id)\n           AND NOT EXISTS (SELECT 1 FROM tracks WHERE tracks.folder_id = folders.id)\n           AND NOT EXISTS (SELECT 1 FROM folders AS child WHERE child.parent_id = folders.id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "33072eefb6d4a50b0aceada2654be866eb12e44719261aa28e0048061eb0250f"
+}

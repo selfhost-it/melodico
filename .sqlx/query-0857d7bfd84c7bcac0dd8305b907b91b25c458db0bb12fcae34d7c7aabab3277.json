@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.continent AS \"code!: String\", count(*) AS \"stations!: i64\"\n           FROM radio_stations AS s JOIN radio_countries AS c ON c.countrycode = s.countrycode\n           GROUP BY c.continent ORDER BY 2 DESC, 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "code!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_countries",
+            "name": "continent"
+          }
+        }
+      },
+      {
+        "name": "stations!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "0857d7bfd84c7bcac0dd8305b907b91b25c458db0bb12fcae34d7c7aabab3277"
+}

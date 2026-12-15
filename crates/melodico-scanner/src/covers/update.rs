@@ -1,0 +1,189 @@
+//! The covers of a scan: those of the albums whose tracks changed, and of the albums in its scope
+//! whose folder image changed (added, removed, renamed or rewritten) or that have no cover chosen
+//! yet, as after a scan by a version without covers.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
+
+use melodico_core::db::Db;
+use rayon::prelude::*;
+use sqlx::SqliteConnection;
+
+use super::{Cover, choose, folder_image};
+use crate::progress::Observer;
+use crate::scan::{ScanError, blocking};
+use crate::scope::Scope;
+
+/// Albums whose cover is chosen between two checks of the observer.
+const CHUNK: usize = 64;
+
+struct Album {
+    id: i64,
+    dir: String,
+    /// The [`stamp`] of the folder image when the cover was last chosen; none if never.
+    stamp: Option<String>,
+}
+
+/// Chooses again the cover of the albums in `touched` and of those in `scope` whose folder image
+/// changed since the last choice, and saves it where it differs. Once `observer` cancels it stops
+/// between chunks of albums: those left lose their stamp, so the next scan chooses their cover.
+/// False if it stopped.
+pub async fn update(
+    db: &Db,
+    root: &Path,
+    scope: &Scope,
+    touched: &BTreeSet<i64>,
+    observer: &dyn Observer,
+) -> Result<bool, ScanError> {
+    let mut albums = sqlx::query_as!(
+        Album,
+        r#"SELECT a.id AS "id!", f.path AS dir,
+                  json_extract(a.file_values, '$.cover_stamp') AS "stamp?: String"
+           FROM albums a JOIN folders f ON f.id = a.folder_id"#
+    )
+    .fetch_all(db.read())
+    .await?;
+    albums.retain(|album| touched.contains(&album.id) || scope.contains(&album.dir));
+    let root = root.to_path_buf();
+    let touched = touched.clone();
+    // (album, the stamp of its folder image now)
+    let changed: Vec<(Album, String)> = blocking({
+        let root = root.clone();
+        move || {
+            albums
+                .into_par_iter()
+                .filter_map(|album| {
+                    let now = stamp(&root.join(&album.dir));
+                    let same = album.stamp.as_deref() == Some(now.as_str());
+                    (!same || touched.contains(&album.id)).then_some((album, now))
+                })
+                .collect()
+        }
+    })
+    .await?;
+    let mut work = Vec::with_capacity(changed.len());
+    for (album, now) in changed {
+        let first = sqlx::query!(
+            r#"SELECT path, has_embedded_cover AS "cover: bool" FROM tracks
+               WHERE album_id = ? AND missing_since IS NULL
+               ORDER BY disc_no, track_no, path LIMIT 1"#,
+            album.id
+        )
+        .fetch_optional(db.read())
+        .await?;
+        work.push((album, now, first.map(|t| (t.path, t.cover))));
+    }
+    let mut chosen: Vec<(Album, String, Cover)> = Vec::with_capacity(work.len());
+    let mut left = Vec::new();
+    let mut work = work.into_iter();
+    loop {
+        let chunk: Vec<_> = work.by_ref().take(CHUNK).collect();
+        if chunk.is_empty() {
+            break;
+        }
+        if observer.cancelled() {
+            left = chunk
+                .into_iter()
+                .chain(work)
+                .map(|(album, ..)| album.id)
+                .collect();
+            break;
+        }
+        let root = root.clone();
+        let done: Vec<_> = blocking(move || {
+            chunk
+                .into_par_iter()
+                .map(|(album, now, first)| {
+                    let first = first.as_ref().map(|(path, cover)| (path.as_str(), *cover));
+                    let cover = choose(&root, &album.dir, first);
+                    (album, now, cover)
+                })
+                .collect()
+        })
+        .await?;
+        chosen.extend(done);
+    }
+    let mut tx = db.begin_write().await?;
+    for (album, now, cover) in &chosen {
+        save(&mut tx, album.id, cover).await?;
+        if album.stamp.as_deref() != Some(now.as_str()) {
+            save_stamp(&mut tx, album.id, Some(now.as_str())).await?;
+        }
+    }
+    for id in &left {
+        save_stamp(&mut tx, *id, None).await?;
+    }
+    tx.commit().await?;
+    Ok(left.is_empty())
+}
+
+/// Saves the stamp of the folder image of the album `id`; none makes the next scan choose again.
+async fn save_stamp(db: &mut SqliteConnection, id: i64, stamp: Option<&str>) -> sqlx::Result<()> {
+    sqlx::query!(
+        // The text of the query is that of its entry in `.sqlx`: keep its spaces.
+        "UPDATE albums SET file_values = json_set(file_values, '$.cover_stamp', ?)
+                 WHERE id = ?",
+        stamp,
+        id
+    )
+    .execute(&mut *db)
+    .await?;
+    Ok(())
+}
+
+/// What changes with the folder image of `dir`: its name, size, and times of change to the
+/// nanosecond; `none` without one. An image rewritten in place changes its own times, not those
+/// of its folder.
+fn stamp(dir: &Path) -> String {
+    let Some(name) = folder_image(dir) else {
+        return "none".to_owned();
+    };
+    let times = fs::metadata(dir.join(&name)).map_or_else(
+        |e| e.to_string(),
+        |m| {
+            format!(
+                "{} {}.{} {}.{}",
+                m.len(),
+                m.mtime(),
+                m.mtime_nsec(),
+                m.ctime(),
+                m.ctime_nsec()
+            )
+        },
+    );
+    format!("{name} {times}")
+}
+
+/// Saves `cover` as the cover the files give the album `id` (`file_values`), and in the columns
+/// unless the album has a cover of its own in `override_values` (a Deezer import). Writes nothing
+/// when the files give the same cover as before.
+async fn save(db: &mut SqliteConnection, id: i64, cover: &Cover) -> sqlx::Result<()> {
+    sqlx::query!(
+        "UPDATE albums SET
+            file_values = json_set(file_values, '$.cover_source', ?2, '$.cover_ref', ?3,
+                                   '$.cover_hash', ?4, '$.dominant_color', ?5),
+            cover_source = coalesce(json_extract(override_values, '$.cover_source'), ?2),
+            cover_ref = CASE WHEN json_extract(override_values, '$.cover_source') IS NULL
+                             THEN ?3 ELSE json_extract(override_values, '$.cover_ref') END,
+            cover_hash = CASE WHEN json_extract(override_values, '$.cover_source') IS NULL
+                              THEN ?4 ELSE json_extract(override_values, '$.cover_hash') END,
+            dominant_color = CASE WHEN json_extract(override_values, '$.cover_source') IS NULL
+                                  THEN ?5 ELSE json_extract(override_values, '$.dominant_color') END,
+            updated_at = unixepoch()
+         WHERE id = ?1
+           AND (json_extract(file_values, '$.cover_source') IS NOT ?2
+                OR json_extract(file_values, '$.cover_ref') IS NOT ?3
+                OR json_extract(file_values, '$.cover_hash') IS NOT ?4
+                OR json_extract(file_values, '$.dominant_color') IS NOT ?5)",
+        id,
+        cover.source,
+        cover.reference,
+        cover.hash,
+        cover.color
+    )
+    .execute(&mut *db)
+    .await?;
+    Ok(())
+}

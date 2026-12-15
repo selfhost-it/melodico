@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET disabled = ?1\n         WHERE id = ?2\n           AND (?1 = 0 OR role != 'admin' OR disabled = 1\n                OR EXISTS (SELECT 1 FROM users o\n                           WHERE o.role = 'admin' AND o.disabled = 0 AND o.id != ?2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "58dab3d5e528c735ad7411775e592d0aaf3529704d2a0b2ae6508274dfaf0066"
+}

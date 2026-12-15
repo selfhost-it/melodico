@@ -1,0 +1,99 @@
+//! `melodico serve` as a process: health check, logs and SIGTERM.
+
+mod serve;
+
+use std::net::TcpStream;
+use std::os::unix::fs::PermissionsExt;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use serve::{Server, healthcheck};
+
+/// Runs `melodico serve` with logs in `format` and a music folder that does not exist until it
+/// answers the health check, stops it with SIGTERM, checks that it exits 0 within 10 s and goes
+/// silent, and returns its logs.
+fn serve_and_stop(format: &str) -> String {
+    let mut server = Server::start(&[("MELODICO_LOG__FORMAT", format)]);
+    let status = server.stop();
+    assert!(status.success(), "{status}");
+    assert_eq!(
+        healthcheck(&server.listen),
+        1,
+        "nothing answers once stopped"
+    );
+    let data_dir = server.data_dir.path();
+    let db = std::fs::metadata(data_dir.join("melodico.db")).expect("the database");
+    assert_eq!(
+        db.permissions().mode() & 0o777,
+        0o600,
+        "melodico.db is open to others"
+    );
+    assert!(
+        data_dir.join("playlists/covers").is_dir(),
+        "no data_dir layout"
+    );
+    let key = std::fs::metadata(data_dir.join("secrets/master.key")).expect("the key");
+    assert_eq!(
+        key.permissions().mode() & 0o777,
+        0o600,
+        "master.key is open to others"
+    );
+    server.logs()
+}
+
+#[test]
+fn serve_logs_valid_json_lines_and_stops_on_sigterm() {
+    let logs = serve_and_stop("json");
+    let messages: Vec<String> = logs
+        .lines()
+        .map(|line| {
+            let entry: serde_json::Value =
+                serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {line}"));
+            entry["fields"]["message"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned()
+        })
+        .collect();
+    for expected in ["listening", "shutting down", "stopped"] {
+        assert!(
+            messages.iter().any(|m| m == expected),
+            "no '{expected}' in {messages:?}"
+        );
+    }
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("include this file in your backups")),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn text_logs_have_no_colour_codes_outside_a_terminal() {
+    let logs = serve_and_stop("text");
+    assert!(logs.contains("listening"), "{logs}");
+    assert!(
+        logs.contains("WARN") && logs.contains("music_dir: "),
+        "{logs}"
+    );
+    assert!(logs.contains("public_url is not https"), "{logs}");
+    assert!(!logs.contains('\x1b'), "{logs:?}");
+}
+
+/// the signal handlers are there before the port opens, so a SIGTERM at once stops the
+/// server cleanly instead of killing it.
+#[test]
+fn a_sigterm_as_soon_as_the_port_opens_stops_cleanly() {
+    let mut server = Server::spawn(&[]);
+    let start = Instant::now();
+    while TcpStream::connect(&server.listen).is_err() {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the server did not listen"
+        );
+        sleep(Duration::from_millis(5));
+    }
+    let status = server.stop();
+    assert!(status.success(), "{status}");
+}

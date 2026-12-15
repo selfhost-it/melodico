@@ -1,0 +1,69 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT r.user_id, u.username, r.expires_at, r.used_at,\n                  u.oidc_subject IS NOT NULL AND u.password_hash IS NULL AS \"oidc_only!: bool\"\n           FROM password_resets r JOIN users u ON u.id = r.user_id\n           WHERE r.token_hash = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "user_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "password_resets",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "name": "username",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "username"
+          }
+        }
+      },
+      {
+        "name": "expires_at",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "password_resets",
+            "name": "expires_at"
+          }
+        }
+      },
+      {
+        "name": "used_at",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "password_resets",
+            "name": "used_at"
+          }
+        }
+      },
+      {
+        "name": "oidc_only!: bool",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "2bb9e247d60b2a1fe8adf96af21037686c5b011d42bb3cd4844c8526af97e3f2"
+}

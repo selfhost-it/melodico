@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET oidc_issuer = 'https://auth.example', oidc_subject = ?\n                 WHERE username = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "94cbf26c1f65cc20ef5c2842deff6bf5114afdf4f906527e91963538e18a8543"
+}

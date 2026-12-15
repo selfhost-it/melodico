@@ -1,0 +1,85 @@
+import { userData } from '../api/events.svelte';
+import { playsChanged, queryClient } from '../api/queries';
+import { appRadio, connectRadio } from '../radio/listen.svelte';
+import { playback } from '../search/play';
+import { connectMediaSession } from './media-session.svelte';
+import { NowPlayingReporter, SEND_TIMEOUT_MS } from './now-playing';
+import { Player } from './player.svelte';
+import { PlayCounter } from './plays';
+import { tracksOf } from './sources';
+import { connect } from './sync';
+
+let instance: Player | undefined;
+let counter: PlayCounter | undefined;
+let nowPlaying: NowPlayingReporter | undefined;
+let flushQueue: (() => Promise<void>) | undefined;
+
+/**
+ * The player of the app, one per page: made on first use, as it needs the DOM. It counts the plays
+ * and tells the server what it plays.
+ */
+export function appPlayer(): Player {
+  if (instance) return instance;
+  const reporter = (nowPlaying = new NowPlayingReporter());
+  return (instance = new Player({
+    plays: (counter = new PlayCounter({ onsent: () => playsChanged(queryClient) })),
+    onchange: (engine) => {
+      reporter.changed(engine);
+      // A pause, the end of the queue, an error: the time listened goes to the server.
+      if (['paused', 'idle', 'error'].includes(engine.state)) counter?.finish();
+      // The music starts: the radio stops.
+      if (engine.state === 'loading' || engine.state === 'playing') appRadio().stop();
+    }
+  }));
+}
+
+/**
+ * Starts the player of the signed-in app: the queue saved on the server comes back paused, each change
+ * is saved, Shift+Enter in the palette plays, the system media keys drive it. Returns the stop.
+ * Without `queue`, for a user without the music library, the server keeps no queue: it would answer
+ * 403, and such a user plays the radio only.
+ */
+export function startPlayer({ queue }: { queue: boolean }): () => void {
+  const player = appPlayer();
+  const sync = queue ? connect(player) : undefined;
+  const disconnect = sync ?? (() => {});
+  flushQueue = sync?.flush;
+  const stopSession = connectMediaSession(player);
+  const stopRadio = connectRadio(player);
+  // The page closes or hides while a track plays: what it listened to so far counts too.
+  const finish = () => counter?.finish();
+  const hidden = () => document.visibilityState === 'hidden' && finish();
+  addEventListener('pagehide', finish);
+  document.addEventListener('visibilitychange', hidden);
+  playback.play = (item) => void tracksOf(item).then((tracks) => player.play(tracks));
+  userData.disabled = (id, disabled) => player.setDisabled(id, disabled);
+  return () => {
+    disconnect();
+    stopSession();
+    stopRadio();
+    removeEventListener('pagehide', finish);
+    document.removeEventListener('visibilitychange', hidden);
+    playback.play = undefined;
+    userData.disabled = undefined;
+    // Signed out: the music stops, and whoever signs in next in this tab gets a player of their own.
+    player.engine.stop();
+    counter?.dispose();
+    instance = counter = nowPlaying = flushQueue = undefined;
+  };
+}
+
+/**
+ * Stops the music before a sign-out, and resolves once the server has heard it: the other
+ * devices see the user stop listening, and no update goes out after the session has ended, to a 401:
+ * the queue not saved yet, the time listened, what plays now. A server that does not answer holds the
+ * sign-out `SEND_TIMEOUT_MS` at most.
+ */
+export async function stopPlayer(): Promise<void> {
+  // The queue first: its save reads the position, which the stop puts back to the start.
+  const queue = flushQueue?.();
+  instance?.engine.stop();
+  const heard = Promise.all([queue, nowPlaying?.settled(), counter?.settled()]);
+  await Promise.race([heard, new Promise((done) => setTimeout(done, SEND_TIMEOUT_MS))]);
+  // A play that failed again would retry after the sign-out.
+  counter?.dispose();
+}

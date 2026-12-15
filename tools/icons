@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# The icons of the web app, drawn from assets/icon/melodico-icona-lime.svg, a dark "m" on a lime tile,
+# into web/static/: favicon.svg and the PNGs of the manifest. The dark "m" on the
+# lime tile reads on light and dark surfaces alike. Run it again when the icon changes; resvg comes from the
+# pinned nixpkgs.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+out=$root/web/static
+resvg="$(nix build --no-link --print-out-paths --inputs-from "$root" nixpkgs#resvg)/bin/resvg"
+# The "m" of the icon, stroked in on-accent (the color of its group in the icon).
+m=$(grep -o '<path [^>]*>' "$root/assets/icon/melodico-icona-lime.svg" | sed 's/currentColor/#0b0b0f/; s|>$|/>|')
+[ -n "$m" ] || { echo "icons: no path in melodico-icona-lime.svg" >&2; exit 1; }
+
+# tile INSET RADIUS SCALE: the lime tile, INSET units from the edges of a 64-unit square, and the "m" scaled
+# around the centre. The icon itself is tile 2 15 1. A maskable icon fills the square (inset and radius 0):
+# the platform cuts its own shape and keeps a circle of radius 0.4 safe, so the "m" shrinks into it.
+tile() {
+  cat <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="$1" y="$1" width="$((64 - 2 * $1))" height="$((64 - 2 * $1))" rx="$2" fill="#c6f432"/>
+  <g transform="translate(32 32) scale($3) translate(-32 -32)">
+    $m
+  </g>
+</svg>
+EOF
+}
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+tile 2 15 1 >"$out/favicon.svg"
+tile 0 0 0.8 >"$tmp/full.svg"
+"$resvg" -w 192 -h 192 "$out/favicon.svg" "$out/icon-192.png"
+"$resvg" -w 512 -h 512 "$out/favicon.svg" "$out/icon-512.png"
+"$resvg" -w 512 -h 512 "$tmp/full.svg" "$out/icon-maskable-512.png"
+# iOS rounds the corners itself and shows transparency as black.
+"$resvg" -w 180 -h 180 "$tmp/full.svg" "$out/apple-touch-icon.png"

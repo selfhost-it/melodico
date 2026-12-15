@@ -1,0 +1,69 @@
+# cargo-deny: licenses, RustSec advisories, duplicate crates and sources: cargo deny check.
+
+[graph]
+# The release targets: dependencies of other platforms do not matter.
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
+all-features = true
+
+[advisories]
+# Defaults: every RustSec vulnerability, unmaintained or unsound advisory fails the check.
+# An exception needs an entry here with a reason: { id = "RUSTSEC-…", reason = "…" }.
+ignore = [
+  { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained but finished: a compile-time macro crate with no runtime code. lofty, the tag library of the scanner, needs it, and its latest release (0.26) has no alternative." },
+  { id = "RUSTSEC-2023-0071", reason = "Marvin attack on rsa 0.9, which openidconnect 4.1 needs: it recovers a private key from the timing of decryptions. melodico only verifies the RSA signatures of ID tokens with public keys; the only private key signs in the fake provider of the tests." },
+  { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, with no alternative in openidconnect 4.1 and oauth2 5, which use it to read the times of tokens. Drop it when openidconnect moves to jiff or time." },
+]
+
+[licenses]
+# Licenses compatible with AGPL-3.0-or-later. Everything else fails the check.
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "MPL-2.0",
+  "Unicode-3.0",
+  "Unicode-DFS-2016",
+  "GPL-3.0-only",
+  "GPL-3.0-or-later",
+  "AGPL-3.0-only",
+  "AGPL-3.0-or-later",
+  # The fonts of the web app (Fontsource): the npm packages are held to this list too.
+  "OFL-1.1",
+]
+# Permissive licenses that only these crates use: notify (the file watcher) is CC0-1.0, its
+# xxhash-rust is BSL-1.0. Both are compatible with AGPL-3.0-or-later.
+exceptions = [
+  { allow = ["CC0-1.0"], crate = "notify" },
+  { allow = ["BSL-1.0"], crate = "xxhash-rust" },
+]
+confidence-threshold = 0.8
+# The list is a policy, not an inventory: licenses not used today stay allowed.
+unused-allowed-license = "allow"
+
+[bans]
+# Two versions of one crate need a reason: add { crate = "name@version", reason = "…" } to skip.
+multiple-versions = "deny"
+wildcards = "deny"
+# Workspace crates depend on each other by path.
+allow-wildcard-paths = true
+skip = [
+  { crate = "syn@2.0.119", reason = "tracing-attributes (tracing) and pear_codegen (figment) are still on syn 2; the rest of the tree is on syn 3" },
+  { crate = "base64@0.22.1", reason = "sqlx-core 0.9 needs base64 0.22; hyper-util and reqwest are on 0.23" },
+  { crate = "hashbrown@0.16.1", reason = "sqlx-core 0.9 and its hashlink need hashbrown 0.16; indexmap is on 0.17" },
+  { crate = "getrandom@0.2.17", reason = "ring 0.17, the rustls provider of the Deezer client and the AI clients, needs getrandom 0.2; the rest of the tree is on 0.4" },
+  { crate = "tower-http@0.6.11", reason = "reqwest 0.13, the HTTP client of the Deezer client and the AI clients, is on tower-http 0.6; melodico-server is on 0.7" },
+  { crate = "miniz_oxide@0.8.9", reason = "png 0.18, the PNG codec of image, is on miniz_oxide 0.8; flate2 is on 0.9" },
+]
+# The OIDC client is on the previous generation of the RustCrypto crates (rsa 0.9, digest 0.10,
+# hmac 0.12, rand 0.8…), thiserror 1 and serde_with: its whole tree may duplicate crates of the rest.
+skip-tree = [
+  { crate = "openidconnect@4.1.0", reason = "openidconnect 4.1, the OIDC client, is on older crates than the rest of the tree (see above); remove this entry when a release of it moves to the current ones" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

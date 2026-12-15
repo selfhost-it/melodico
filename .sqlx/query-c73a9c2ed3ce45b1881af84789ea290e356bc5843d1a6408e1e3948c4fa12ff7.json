@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE playlists SET cover_kind = prev_cover_kind, cover_ref = prev_cover_ref,\n                              cover_hash = prev_cover_hash, prev_cover_kind = cover_kind,\n                              prev_cover_ref = cover_ref, prev_cover_hash = cover_hash\n         WHERE id = ? AND prev_cover_kind IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "c73a9c2ed3ce45b1881af84789ea290e356bc5843d1a6408e1e3948c4fa12ff7"
+}

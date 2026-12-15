@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM ai_cost_acks WHERE provider = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "7e7702544b436c5541cd1e2c22187df0d5342b4d395a44b4343cdf0d38c6d393"
+}

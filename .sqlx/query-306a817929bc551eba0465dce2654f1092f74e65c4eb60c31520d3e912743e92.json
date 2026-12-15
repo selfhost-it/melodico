@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE playlists SET rules = ?, sort = ?, limit_n = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "306a817929bc551eba0465dce2654f1092f74e65c4eb60c31520d3e912743e92"
+}

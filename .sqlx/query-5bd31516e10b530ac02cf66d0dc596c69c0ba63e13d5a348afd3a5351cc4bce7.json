@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO playlists (owner_id, name, description, kind, rules, sort, limit_n)\n         SELECT ?1, name, description, kind, rules, sort, limit_n FROM playlists\n         WHERE id = ?2 AND (owner_id = ?1 OR shared = 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "5bd31516e10b530ac02cf66d0dc596c69c0ba63e13d5a348afd3a5351cc4bce7"
+}

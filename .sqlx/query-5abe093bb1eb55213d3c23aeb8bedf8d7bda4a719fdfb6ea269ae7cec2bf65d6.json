@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET perm_overrides = '{\"fly\": true}' WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "5abe093bb1eb55213d3c23aeb8bedf8d7bda4a719fdfb6ea269ae7cec2bf65d6"
+}

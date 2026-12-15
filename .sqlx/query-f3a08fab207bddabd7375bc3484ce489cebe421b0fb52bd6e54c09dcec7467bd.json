@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM tracks WHERE missing_since IS NOT NULL AND missing_since <= ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "f3a08fab207bddabd7375bc3484ce489cebe421b0fb52bd6e54c09dcec7467bd"
+}

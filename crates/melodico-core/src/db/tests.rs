@@ -1,0 +1,198 @@
+mod library;
+mod user_data;
+
+use std::time::{Duration, Instant};
+
+use sqlx::sqlite::SqliteConnectOptions;
+use sqlx::{AssertSqlSafe, Connection, SqliteConnection};
+
+use super::FILE;
+use super::testing::temp_db;
+
+#[tokio::test]
+async fn every_connection_gets_the_pragmas() {
+    let (_dir, db) = temp_db().await;
+    for pool in [db.read(), db.write()] {
+        let journal: String = sqlx::query_scalar("PRAGMA journal_mode")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        assert_eq!(journal, "wal");
+        for (pragma, expected) in [
+            ("synchronous", 1),
+            ("foreign_keys", 1),
+            ("busy_timeout", 5000),
+            ("temp_store", 2),
+            ("mmap_size", 0),
+            ("cache_size", -8192),
+        ] {
+            let value: i64 = sqlx::query_scalar(AssertSqlSafe(format!("PRAGMA {pragma}")))
+                .fetch_one(pool)
+                .await
+                .unwrap();
+            assert_eq!(value, expected, "{pragma}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_read_pool_cannot_write() {
+    let (_dir, db) = temp_db().await;
+    sqlx::query("CREATE TABLE t (x INTEGER)")
+        .execute(db.write())
+        .await
+        .unwrap();
+    let error = sqlx::query("INSERT INTO t VALUES (1)")
+        .execute(db.read())
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("readonly"), "{error}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn fifty_readers_and_four_writers_never_get_busy() {
+    let (_dir, db) = temp_db().await;
+    sqlx::query("CREATE TABLE t (id INTEGER PRIMARY KEY, v INTEGER NOT NULL)")
+        .execute(db.write())
+        .await
+        .unwrap();
+    let until = Instant::now() + Duration::from_secs(2);
+    let writing: Vec<_> = (0..4)
+        .map(|_| {
+            let db = db.clone();
+            tokio::spawn(async move {
+                let mut writes = 0_i64;
+                while Instant::now() < until {
+                    let mut tx = db.begin_write().await?;
+                    sqlx::query("INSERT INTO t (v) VALUES (?)")
+                        .bind(writes)
+                        .execute(&mut *tx)
+                        .await?;
+                    sqlx::query("UPDATE t SET v = v + 1 WHERE id = 1")
+                        .execute(&mut *tx)
+                        .await?;
+                    tx.commit().await?;
+                    writes += 1;
+                }
+                Ok::<_, sqlx::Error>(writes)
+            })
+        })
+        .collect();
+    let reading: Vec<_> = (0..50)
+        .map(|_| {
+            let db = db.clone();
+            tokio::spawn(async move {
+                let mut reads = 0_i64;
+                while Instant::now() < until {
+                    let _: i64 = sqlx::query_scalar("SELECT count(*) FROM t")
+                        .fetch_one(db.read())
+                        .await?;
+                    reads += 1;
+                }
+                Ok::<_, sqlx::Error>(reads)
+            })
+        })
+        .collect();
+    let mut writes = 0;
+    for writer in writing {
+        writes += writer.await.unwrap().expect("no write fails");
+    }
+    let mut reads = 0;
+    for reader in reading {
+        reads += reader.await.unwrap().expect("no read fails");
+    }
+    assert!(writes > 10 && reads > 50, "{writes} writes, {reads} reads");
+}
+
+#[tokio::test]
+async fn an_idle_database_is_checkpointed() {
+    let (dir, db) = temp_db().await;
+    sqlx::query("CREATE TABLE t (x INTEGER)")
+        .execute(db.write())
+        .await
+        .unwrap();
+    for x in 0..100 {
+        sqlx::query("INSERT INTO t VALUES (?)")
+            .bind(x)
+            .execute(db.write())
+            .await
+            .unwrap();
+    }
+    let wal = dir.path().join("melodico.db-wal");
+    assert!(std::fs::metadata(&wal).unwrap().len() > 0);
+    let checkpoints = tokio::spawn(db.clone().checkpoint_when_idle(Duration::from_millis(50)));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    checkpoints.abort();
+    assert_eq!(std::fs::metadata(&wal).unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn a_checkpoint_blocked_by_a_reader_is_tried_again() {
+    let (dir, db) = temp_db().await;
+    sqlx::query("CREATE TABLE t (x INTEGER)")
+        .execute(db.write())
+        .await
+        .unwrap();
+    let mut reading = db.read().begin().await.unwrap();
+    let _: i64 = sqlx::query_scalar("SELECT count(*) FROM t")
+        .fetch_one(&mut *reading)
+        .await
+        .unwrap();
+    for x in 0..100 {
+        sqlx::query("INSERT INTO t VALUES (?)")
+            .bind(x)
+            .execute(db.write())
+            .await
+            .unwrap();
+    }
+    let checkpoints = tokio::spawn(db.clone().checkpoint_when_idle(Duration::from_millis(50)));
+    // The first checkpoint waits busy_timeout (5 s) for the reader, then gives up.
+    tokio::time::sleep(Duration::from_millis(5500)).await;
+    reading.rollback().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    checkpoints.abort();
+    let wal = dir.path().join("melodico.db-wal");
+    assert_eq!(std::fs::metadata(&wal).unwrap().len(), 0);
+}
+
+/// Another process writes while a write transaction of melodico is open, as the `sqlite3` of
+/// web/tests/server.sh did during the first scan. With a deferred `BEGIN` it wrote between the
+/// read and the write of the transaction, which then failed with `SQLITE_BUSY_SNAPSHOT`.
+#[tokio::test]
+async fn another_process_waits_for_a_write_transaction() {
+    let (dir, db) = temp_db().await;
+    sqlx::query("CREATE TABLE t (x INTEGER)")
+        .execute(db.write())
+        .await
+        .unwrap();
+    let mut tx = db.begin_write().await.unwrap();
+    let _: i64 = sqlx::query_scalar("SELECT count(*) FROM t")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let options = SqliteConnectOptions::new()
+        .filename(dir.path().join(FILE))
+        .busy_timeout(Duration::from_secs(5));
+    let other = tokio::spawn(async move {
+        let mut conn = SqliteConnection::connect_with(&options).await?;
+        sqlx::query("INSERT INTO t VALUES (2)")
+            .execute(&mut conn)
+            .await?;
+        conn.close().await
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    sqlx::query("INSERT INTO t VALUES (1)")
+        .execute(&mut *tx)
+        .await
+        .expect("the transaction keeps the write lock");
+    tx.commit().await.unwrap();
+    other
+        .await
+        .unwrap()
+        .expect("the other process writes after");
+    let rows: Vec<i64> = sqlx::query_scalar("SELECT x FROM t ORDER BY rowid")
+        .fetch_all(db.read())
+        .await
+        .unwrap();
+    assert_eq!(rows, [1, 2]);
+}

@@ -1,0 +1,147 @@
+import { m } from '../paraglide/messages';
+import type { Station } from '../radio/catalog';
+import { logoOf } from '../radio/catalog';
+import { appRadio, type Radio } from '../radio/listen.svelte';
+import { artistsOf, coverOf } from './now';
+import type { Player } from './player.svelte';
+import type { QueueTrack } from './queue.svelte';
+
+/** What the system shows of `track` (lock screen, media keys, headset): covers of 256 and 512 px. */
+export function metadataOf(track: QueueTrack): MediaMetadataInit {
+  const artwork = ([256, 512] as const).flatMap((size) => {
+    const src = coverOf(track, size);
+    return src ? [{ src, sizes: `${size}x${size}`, type: 'image/webp' }] : [];
+  });
+  return { title: track.title, artist: artistsOf(track), album: track.album ?? '', artwork };
+}
+
+/** What the system shows of a station on air: the title on air, the station, its logo. */
+export function stationMetadata(station: Station, title: string | null): MediaMetadataInit {
+  return {
+    title: title ?? station.name,
+    artist: station.name,
+    album: m.radio_live(),
+    artwork: [{ src: logoOf(station.id) }]
+  };
+}
+
+/** The seconds a seek of the system moves when it does not say (the Media Session default). */
+const SEEK_OFFSET = 10;
+
+/**
+ * Connects `player` to the Media Session of the browser: the current track, the state and
+ * the position go to the system, its media keys and controls come back. While `radio` shows a
+ * station (`Radio.live`), they are the station's: no position, previous and next go round the
+ * favorites. Returns the stop.
+ */
+export function connectMediaSession(
+  player: Player,
+  session: MediaSession | undefined = globalThis.navigator?.mediaSession,
+  Metadata: typeof MediaMetadata | undefined = globalThis.MediaMetadata,
+  radio: Radio = appRadio()
+): () => void {
+  if (!session || !Metadata) return () => {};
+  const engine = player.engine;
+  const live = () => radio.live(!!player.queue.current);
+  // The action on the station on air, else on the music.
+  const either = (onRadio: (station: Station) => unknown, onMusic: () => unknown) => () => {
+    const station = live();
+    if (station) onRadio(station);
+    else onMusic();
+  };
+  const seek = (to: () => number) =>
+    either(
+      () => {},
+      () => player.seek(to())
+    );
+  const handlers: [MediaSessionAction, MediaSessionActionHandler][] = [
+    [
+      'play',
+      either(
+        (s) => radio.play(s),
+        () => player.resume()
+      )
+    ],
+    [
+      'pause',
+      either(
+        () => radio.stop(),
+        () => player.pause()
+      )
+    ],
+    [
+      'previoustrack',
+      either(
+        () => radio.step(-1),
+        () => player.previous()
+      )
+    ],
+    [
+      'nexttrack',
+      either(
+        () => radio.step(1),
+        () => player.next()
+      )
+    ],
+    ['seekto', (d) => d.seekTime !== undefined && seek(() => d.seekTime!)()],
+    ['seekbackward', (d) => seek(() => engine.position - (d.seekOffset ?? SEEK_OFFSET))()],
+    ['seekforward', (d) => seek(() => engine.position + (d.seekOffset ?? SEEK_OFFSET))()]
+  ];
+  const handle = (handler: (action: MediaSessionAction) => MediaSessionActionHandler | null) => {
+    for (const [action] of handlers) {
+      try {
+        session.setActionHandler(action, handler(action));
+      } catch {
+        // An action this browser does not know.
+      }
+    }
+  };
+  handle((action) => handlers.find(([a]) => a === action)![1]);
+  const state = (): MediaSessionPlaybackState =>
+    live()
+      ? radio.on
+        ? 'playing'
+        : 'paused'
+      : !engine.track
+        ? 'none'
+        : player.playing
+          ? 'playing'
+          : 'paused';
+  // WebKit sets the state to "playing" by itself once it admits the play of an element, a task or
+  // more after play(): a station stopped before that stays "playing". The stop empties the element,
+  // and `emptied` comes after that admission: the state is written again then.
+  radio.onemptied = () => (session.playbackState = state());
+  const stop = $effect.root(() => {
+    $effect(() => {
+      const [track, station] = [player.queue.current, live()];
+      session.metadata = station
+        ? new Metadata(stationMetadata(station, radio.title))
+        : track
+          ? new Metadata(metadataOf(track))
+          : null;
+    });
+    $effect(() => {
+      session.playbackState = state();
+    });
+    $effect(() => {
+      const [duration, position] = [engine.duration, engine.position];
+      if (live() || !engine.track || !(duration > 0) || !Number.isFinite(duration)) return;
+      try {
+        session.setPositionState?.({
+          duration,
+          position: Math.min(position, duration),
+          playbackRate: 1
+        });
+      } catch {
+        // A state the browser refuses: the system shows no position.
+      }
+    });
+  });
+  return () => {
+    stop();
+    radio.onemptied = undefined;
+    handle(() => null);
+    session.metadata = null;
+    session.playbackState = 'none';
+  };
+}

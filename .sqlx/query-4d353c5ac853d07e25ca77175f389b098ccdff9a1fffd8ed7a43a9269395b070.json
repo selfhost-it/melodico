@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT last_used_at, last_ip, last_client FROM app_keys WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "last_used_at",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "app_keys",
+            "name": "last_used_at"
+          }
+        }
+      },
+      {
+        "name": "last_ip",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "app_keys",
+            "name": "last_ip"
+          }
+        }
+      },
+      {
+        "name": "last_client",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "app_keys",
+            "name": "last_client"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "4d353c5ac853d07e25ca77175f389b098ccdff9a1fffd8ed7a43a9269395b070"
+}

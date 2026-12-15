@@ -1,0 +1,463 @@
+# Streaming
+
+How the tracks of the music library reach the player, and how users download them. This page covers
+the original files, transcoding with ffmpeg, the quality policy downloads
+ and the audio engine of the web player.
+
+## Original files
+
+`GET /api/tracks/{id}/stream` sends the file of the track as it is on disk. The route is declared in
+`crates/melodico-server/src/routes/library.rs`, the handler is
+`crates/melodico-server/src/library/stream.rs`, and the ranges, validators and media types are in
+`melodico_media::original`.
+
+Who may listen:
+
+- a signed-in user (401 `unauthorized` without one) with the music library (403
+  `forbidden_library` without it), as for the rest of the [library API](library-api.md);
+- a track that is unknown, missing for the scan, or whose file went before the scan saw it is
+  404 `not_found`;
+- a track the user disabled ("Disattiva") still plays when asked for: disabling acts on the queues.
+
+The [quality policy](#quality-policy) decides whether the track plays as this file or as a
+transcode ([Transcoding](#transcoding)). Every answer tells which in `X-Melodico-Stream`: `original`,
+`mp3_320`, `mp3_128` or `opus_128`; `X-Melodico-Duration` gives the duration of the whole track in
+seconds, as the scan read it (`540.000`).
+
+### Ranges
+
+The answer always carries `Accept-Ranges: bytes`, so the browser can seek.
+
+| Request | Answer |
+| --- | --- |
+| No `Range` | 200 with the whole file |
+| `Range: bytes=500-999`, `bytes=500-` or `bytes=-500` (the last 500 bytes) | 206 with `Content-Range: bytes <first>-<last>/<size>`; an end past the file stops at its last byte |
+| A range that starts past the file, or that is not a range (`bytes=9-3`, `bytes=abc`) | 416 `range_not_satisfiable` with `Content-Range: bytes */<size>` |
+| Several ranges, or a unit other than `bytes` | 200 with the whole file |
+| `If-Range` that is not the current `ETag` or `Last-Modified` | 200 with the whole file |
+| `If-None-Match` with the current `ETag` (or `*`) | 304 |
+
+`ETag` comes from the size and the time of the last change of the file, `Last-Modified` from that
+time; a file that changes on disk gets a new `ETag`. `Cache-Control: private, no-cache` keeps shared
+caches from storing it and makes the browser ask again each time (a 304 while the file is the same):
+the same URL can play as a transcode once the user's maximum quality changes.
+
+The file is read in chunks of 64 KiB as the client takes them: it never sits whole in memory. The
+stream has no API timeout; it ends when the client leaves or the server shuts down.
+
+### Media types
+
+The type comes from the container the scan found, not from the name of the file:
+
+| Container | `Content-Type` |
+| --- | --- |
+| FLAC | `audio/flac` |
+| MP3 | `audio/mpeg` |
+| MP4 (AAC, ALAC) | `audio/mp4` |
+| AAC (ADTS) | `audio/aac` |
+| Ogg (Vorbis, Opus) | `audio/ogg` |
+| WAV | `audio/wav` |
+| AIFF | `audio/aiff` |
+| WavPack | `audio/x-wavpack` |
+| Monkey's Audio | `audio/x-ape` |
+| Another | `application/octet-stream` |
+
+The metric `melodico_streams_active` counts the streams being sent, downloads included
+([metrics.md](metrics.md)).
+
+## Transcoding
+
+melodico transcodes with the external `ffmpeg` program; the code
+is in `melodico_media::transcode`.
+
+### ffmpeg
+
+At start melodico runs `ffmpeg -version` and `ffprobe -version` (the programs of `ffmpeg_path` and
+`ffprobe_path`, [configuration.md](configuration.md#ffmpeg_path)) and checks that `ffmpeg -encoders` lists
+`libmp3lame` and `libopus`. If a program is missing, fails, takes over 10 seconds or lacks an encoder,
+transcoding is off until the next start:
+
+- every track plays as its original file;
+- the log has a warning with the reason;
+- `GET /api/server/info` gives `transcoding: false`, so the UI can tell the admin.
+
+### Profiles
+
+The web player sends `GET /api/tracks/{id}/stream?quality=auto|original|320|128&opus=ogg|webm|none&offset=`:
+`quality` is the highest quality it wants (`auto`, the default, leaves the user's
+maximum), `opus` the container of Opus it plays, which it finds with `canPlayType` (`none`, the
+default, when it plays none). The server decides the profile with the [quality policy](#quality-policy):
+the query can only lower the user's maximum quality.
+
+| Profile | ffmpeg encoder and container | `Content-Type` |
+| --- | --- | --- |
+| `mp3_320` | `-c:a libmp3lame -b:a 320k -f mp3` | `audio/mpeg` |
+| `mp3_128` | `-c:a libmp3lame -b:a 128k -f mp3` | `audio/mpeg` |
+| `opus_128` with `opus=ogg` | `-c:a libopus -b:a 128k -f ogg` | `audio/ogg` |
+| `opus_128` with `opus=webm` (Safari) | `-c:a libopus -b:a 128k -f webm` | `audio/webm` |
+
+Another value of `quality` or `opus` is 400 `bad_request`. Without ffmpeg the original file plays
+if the user's maximum quality allows it, whatever the query asks; else the track is 503
+`transcode_unavailable`.
+
+Every transcode runs `ffmpeg -nostdin -hide_banner -loglevel error -i <file> -map 0:a:0 -vn
+-map_metadata -1` with the arguments of its profile, and writes to stdout: only the first audio
+stream, without tags, covers or video.
+
+A transcoded answer is 200 with `Accept-Ranges: none` and `Cache-Control: no-store`, without
+`Content-Length`: its size is known only at the end. `X-Melodico-Duration` gives the duration of the
+whole track, which the length of a transcode does not tell.
+
+### Seeking
+
+A transcode has no ranges: to seek, the player opens the stream again with `offset`, in seconds from
+the start of the track (`?quality=320&offset=61.5`). ffmpeg gets it as `-ss <offset>` before `-i`, so
+it seeks in the input and the audio starts there, within half a second. An offset that is negative,
+infinite or `NaN` is 422 `invalid_request`; one past the end gives an empty stream. An offset that
+is not a number at all (`offset=abc`) is 400 `bad_request`, like another value of `quality`, the
+original file included. The original file ignores a valid `offset`: there the player seeks with
+`Range`.
+
+The web player and the `timeOffset` of Subsonic (extension `transcodeOffset`) use
+this offset.
+
+### Processes
+
+- ffmpeg runs with `tokio::process`; its output goes to the client in chunks of up to 64 KiB, as the
+  client takes them, so a paused player holds ffmpeg back.
+- If the client takes nothing for 30 seconds, as a paused player or a stalled connection, ffmpeg is
+  killed, its slot freed and the stream ends with an error: a client cannot keep a slot without
+  reading. On resume the player opens the stream again with `offset`.
+- When the client leaves, the server drops the stream and ffmpeg is killed (`kill_on_drop`): no
+  process outlives its client by more than a second. The same happens when the server shuts down.
+- At most `transcode.max_concurrent` transcodes run at once (default: the number of cores). A request
+  beyond it waits up to 2 seconds for a slot, then gets 503 `transcode_busy` with `Retry-After: 5`.
+  One user runs half of the slots at most, and 2 at least (a track and the next one, which the web
+  player loads before the end): a request beyond that waits for one of them the same way.
+  A `HEAD` request of the web player gets the headers of the transcode without ffmpeg and without a
+  slot.
+- If ffmpeg sends nothing for 30 seconds, it is killed and the stream ends.
+- If ffmpeg fails, the stream ends early and the log has a warning with the start of its stderr.
+
+The metric `melodico_transcodes_active` counts the transcodes running; they also count in
+`melodico_streams_active` ([metrics.md](metrics.md)).
+
+## Quality policy
+
+One function, `melodico_media::policy::decide`, decides what a track plays as: its original
+file or a transcode profile ([Profiles](#profiles)). It combines the maximum quality of the user
+([permissions.md](permissions.md)) with what the client asks for and supports. The client can only
+lower the quality, never raise it above the user's maximum or above a lossy file.
+
+What the client sends:
+
+- the web player: `quality` (`auto`, `original`, `320` or `128`), whether it plays Opus
+  (`opus`), and the formats of the scan its browser cannot decode (`unplayable`, from
+  `canPlayType`: for example `alac,aiff,wavpack,ape` in Chrome and Firefox);
+- a Subsonic app (`/rest/stream`, [subsonic.md](subsonic.md#streams-and-downloads)): `maxBitRate` in
+  kbit/s (0: no limit) and `format` (`mp3`, `opus` or `raw`); an app plays Opus only when it asks
+  for `format=opus`, in Ogg.
+
+The rules, in order:
+
+1. `format=raw` sends the original file, and needs the maximum quality `original`; any other is
+   refused (`RawNeedsOriginal`).
+2. The limit is the lowest of the user's maximum (`320` or `128`; `original` has none), the
+   `quality` of the web player and `maxBitRate`.
+3. The original file plays when it fits the limit, is in the format asked for (`mp3` or
+   `opus`, if any) and the client can decode its format (not in `unplayable`). It fits when there is no limit, or when it is lossy with a known bit rate not
+   above the limit. A lossless file, or a lossy one of unknown bit rate, fits no limit.
+4. Else a transcode: `opus_128` when the client asks for `format=opus`; `mp3_320` when neither
+   the limit nor a lossy file is below 320; else `mp3_128` when the client asks for `format=mp3`
+   or does not play Opus, `opus_128` when it does.
+5. Without ffmpeg a transcode is impossible: the original file plays if it fits the user's maximum
+   alone, whatever the client asks for (limit or format); else the track is refused
+   (`NoTranscoding`).
+
+`GET /api/tracks/{id}/stream` answers `NoTranscoding` with 503 `transcode_unavailable`;
+`RawNeedsOriginal` comes only from Subsonic, as error 50.
+
+Every case, as `crates/melodico-media/src/policy/tests.rs` tests it, in the same order. FLAC and ALAC are
+lossless; the other files are lossy, with their bit rate in kbit/s; "Vorbis ?" has an unknown bit
+rate. "Web" is the web player, with `quality` and its Opus container; "App" is a Subsonic app.
+
+| # | File | User's maximum | Client asks | ffmpeg | Plays |
+| --- | --- | --- | --- | --- | --- |
+| 1 | FLAC | original | nothing, no Opus | yes | original |
+| 2 | FLAC | original | web `original`, Ogg | yes | original |
+| 3 | FLAC | original | web `320`, Ogg | yes | `mp3_320` |
+| 4 | FLAC | original | web `128`, Ogg | yes | `opus_128` (Ogg) |
+| 5 | FLAC | original | web `128`, no Opus | yes | `mp3_128` |
+| 6 | MP3 256 | original | web `320`, no Opus | yes | original |
+| 7 | FLAC | original | app `format=mp3` | yes | `mp3_320` |
+| 8 | MP3 320 | original | app `format=mp3` | yes | original |
+| 9 | AAC 256 | original | app `format=mp3` | yes | `mp3_128` |
+| 10 | FLAC | original | app `format=opus` | yes | `opus_128` (Ogg) |
+| 11 | Opus 96 | original | app `format=opus` | yes | original |
+| 12 | FLAC | original | app `maxBitRate=320` | yes | `mp3_320` |
+| 13 | MP3 256 | original | app `maxBitRate=192` | yes | `mp3_128` |
+| 14 | AAC 256 | original | app `maxBitRate=256` | yes | original |
+| 15 | FLAC | original | app `maxBitRate=0` | yes | original |
+| 16 | FLAC | original | app `maxBitRate=128&format=raw` | yes | original |
+| 17 | FLAC | original | web `128`, Ogg | no | original |
+| 18 | FLAC | 320 | nothing, no Opus | yes | `mp3_320` |
+| 19 | Vorbis ? | 320 | nothing, no Opus | yes | `mp3_320` |
+| 20 | MP3 320 | 320 | nothing, no Opus | yes | original |
+| 21 | AAC 256 | 320 | web `auto`, Ogg | yes | original |
+| 22 | FLAC | 320 | web `original`, Ogg | yes | `mp3_320` |
+| 23 | FLAC | 320 | web `128`, WebM | yes | `opus_128` (WebM) |
+| 24 | FLAC | 320 | app `maxBitRate=1000` | yes | `mp3_320` |
+| 25 | FLAC | 320 | app `format=opus` | yes | `opus_128` (Ogg) |
+| 26 | FLAC | 320 | app `format=raw` | yes | refused: `RawNeedsOriginal` |
+| 27 | MP3 256 | 320 | nothing, no Opus | no | original |
+| 28 | FLAC | 320 | nothing, no Opus | no | refused: `NoTranscoding` |
+| 29 | MP3 256 | 320 | web `128`, Ogg | no | original |
+| 30 | AAC 256 | 320 | app `maxBitRate=128&format=mp3` | no | original |
+| 31 | FLAC | 128 | web `auto`, WebM | yes | `opus_128` (WebM) |
+| 32 | FLAC | 128 | web `auto`, Ogg | yes | `opus_128` (Ogg) |
+| 33 | FLAC | 128 | web `auto`, no Opus | yes | `mp3_128` |
+| 34 | MP3 320 | 128 | web `auto`, Ogg | yes | `opus_128` (Ogg) |
+| 35 | MP3 128 | 128 | web `auto`, Ogg | yes | original |
+| 36 | AAC 96 | 128 | nothing, no Opus | yes | original |
+| 37 | FLAC | 128 | web `320`, no Opus | yes | `mp3_128` |
+| 38 | FLAC | 128 | app `maxBitRate=320` | yes | `mp3_128` |
+| 39 | FLAC | 128 | app `format=mp3` | yes | `mp3_128` |
+| 40 | MP3 128 | 128 | app `format=opus` | yes | `opus_128` (Ogg) |
+| 41 | AAC 96 | 128 | nothing, no Opus | no | original |
+| 42 | FLAC | 128 | nothing, no Opus | no | refused: `NoTranscoding` |
+| 43 | MP3 320 | 128 | app `maxBitRate=64` | no | refused: `NoTranscoding` |
+| 44 | FLAC | 128 | app `format=raw` | yes | refused: `RawNeedsOriginal` |
+| 45 | ALAC | original | web `auto`, Ogg, cannot decode ALAC | yes | `mp3_320` |
+| 46 | MP3 256 | original | web `auto`, no Opus, cannot decode MP3 | yes | `mp3_128` |
+| 47 | ALAC | 128 | web `auto`, Ogg, cannot decode ALAC | yes | `opus_128` (Ogg) |
+| 48 | ALAC | original | web `auto`, Ogg, cannot decode ALAC | no | original |
+
+A further test checks, for every file and maximum, that no `quality` of the web player gives more
+than asking for nothing.
+
+## Web player
+
+The audio engine of the web player is `AudioEngine` in `web/src/lib/player/engine.svelte.ts`:
+a TypeScript class whose state is Svelte runes, on two `HTMLAudioElement`s (`slot.ts`: an element and
+what it holds).
+
+- It asks for `GET /api/tracks/{id}/stream?quality=auto&opus=…`: the user's maximum quality, and the
+  container of Opus the browser plays, which `canPlayType` finds (`ogg`, else `webm`, else `none`),
+  and `unplayable`: the formats of the scan (`flac`, `alac`, `aac`, `mp3`, `opus`, `vorbis`, `wav`,
+  `aiff`, `wavpack`, `ape`; PCM is named by its container) for which `canPlayType` answers
+  nothing, so the server transcodes them. Chrome and Firefox play neither ALAC, AIFF,
+  WavPack nor APE.
+- States: `idle`, `loading`, `playing`, `paused`, `buffering` (the element waits for data) and
+  `error`. The position moves in steps of a quarter second, at each `timeupdate`; the duration comes
+  from the metadata of the track (`duration_ms`).
+- The next track (`next`, which the queue sets) starts loading in the second element about 15 s before
+  the end of the current one. On `ended` the elements swap and the next one plays at once: the gap
+  between tracks stays under 300 ms on local files ("quasi gapless", not a perfect gapless).
+  `onadvance` tells the queue the engine moved on, so it sets the following `next`.
+- Seek: the engine asks once per track what the stream is, with `HEAD` on the same URL and
+  its `X-Melodico-Stream`; the server answers a `HEAD` of a transcode without starting ffmpeg, so it
+  needs no slot. The original file seeks in the element, with `Range` requests, once the element has
+  the metadata (before them WebKit drops the move and starts at 0); opened again at a position (a
+  restored queue, a second attempt), it starts there with a media fragment (`#t=30.000`). A
+  transcode has no ranges, so the element opens the stream again with `offset` (seconds, three
+  decimals), playing or paused as it is when the answer comes; the position is then `offset` plus the time of the element.
+  Without an answer to `HEAD`, a stream of unknown length (`duration` Infinity) counts as a
+  transcode. Until the answer comes, `timeupdate` leaves the position where the seek put it: the
+  element still has its old time, and Chromium can fire the `timeupdate` of a pause that late, so
+  the next arrow key would seek from the old time. Only the last seek counts, and a new
+  track drops it, so a slow `HEAD` holds back no other track.
+- A network error gets one more attempt, at the same position (a transcode with `offset`); a second one, or an error of another
+  kind (a format the browser cannot decode, a refused stream), shows the toast "Brano non riproducibile"
+  and plays the next track (`onfailed` lets the queue choose it).
+- The volume, from 0 to 1, stays in the browser (`localStorage`, key `melodico.volume`).
+- The player of the signed-in app (`appPlayer` in `web/src/lib/player/app.ts`) has both of the next
+  two.
+- Plays: `PlayCounter` (`web/src/lib/player/plays.ts`), given to the engine as `plays`,
+  adds up the time actually listened: only steps of the position of at most 2 seconds count, so a
+  seek adds nothing and a pause stops the count. At half of the track or 4 minutes (only 4 minutes
+  for a track of unknown duration, `duration_ms` 0) it sends `POST /api/plays` for that play
+  ([library-api.md](library-api.md#plays)); playing the track again is a new play. The count goes on:
+  on a pause, at the end of the queue, when the page closes or hides, and when the next play starts,
+  it sends the same play again with the time listened so far, and the server keeps the longest.
+A play that fails for the network, a server error, 408 or 429 waits in memory
+  and goes again 30 seconds later, in order; one the server refuses is dropped. Signing out sends
+  at once the plays waiting to go again and waits for their answer, then drops those that failed
+  again, so none goes after the session has ended or under the session of the next user of the tab.
+- Now playing: `NowPlayingReporter` (`web/src/lib/player/now-playing.ts`), given to the
+  engine through `onchange`, sends `PUT /api/me/now-playing` at each change of the track or of the
+  state (`loading` and `buffering` count as `playing`, `idle` and `error` as `stopped`), and
+  every 30 seconds while a track plays or waits paused ([library-api.md](library-api.md#now-playing)).
+  It reports where a call of the engine ended, not its steps (a new track still `paused`, then
+  `loading`), and sends the updates one after the other, each once the one before has its answer
+  or after 10 seconds, so the server applies them in order. Signing out stops the player and
+  waits for its last update before the session ends: the other devices see the user stop
+  listening, and no update gets a 401. A server that does not answer holds the sign-out 10 seconds
+  at most: the session still ends.
+- A browser that refuses to start without a gesture of the user leaves the engine `paused`. Safari
+  lets an element play without a gesture only once it played with one, so the first `play` (or
+  `resume`) also starts and stops the second element: it can then play the next track by itself.
+
+`/dev/player?tracks=ID,ID` (development only) plays tracks of the server through the queue;
+`web/tests/player.spec.ts` drives it on Chromium, Firefox and WebKit against the test server. With
+`?sync` the page also keeps its queue on the server (`web/tests/queue.spec.ts`).
+
+## Queue
+
+The queue of the web player is `Queue` in `web/src/lib/player/queue.svelte.ts`, and `Player`
+(`player.svelte.ts`) connects it to the engine: after each change the engine gets the track to
+preload as `next`.
+
+- Play now (an album, a playlist, an artist or tracks, from an index) replaces the queue. "Dopo questo
+  brano" puts tracks right after the current one, "Aggiungi alla coda" at the end, each with its toast
+  ("Dopo questo brano: …", "Aggiunto alla coda: …"). Entries can be removed, moved and cleared; a
+  track can be in the queue twice.
+- A track the user disabled stays in a list played now but is skipped; "Dopo questo brano" and
+  "Aggiungi alla coda" leave it out. The event `userdata.changed` disables or enables it again in an
+  open queue.
+- Shuffle keeps the current track first and mixes the others after it (Fisher-Yates); turning it off
+  gives back the order the queue had, with the changes made meanwhile.
+- Repeat: `off`, `all` (after the last track the first), `one` (the track again at its end; Next
+  still moves on).
+- A track that fails moves on as Next does, so "ripeti uno" does not play it again; once every playable
+  track of the queue failed in a row, the player stops there.
+- Play now with no playable track at or after the chosen one leaves the queue and the music as they are.
+- Shift+Enter in the search palette plays the result (`web/src/lib/player/app.ts`).
+
+The server keeps the queue of each user, so another browser or device finds it again:
+
+- `GET /api/me/queue` answers `tracks` (as `GET /api/tracks` shows them to the user, in order),
+  `current_index`, `position_ms`, `updated_at` and `changed_by`; an empty queue if never saved. A track
+  gone from the library is left out; if it was the current one, the next is current, from its start.
+- `PUT /api/me/queue` replaces it with `track_ids`, `current_index` and `position_ms` (204);
+  `POST` does the same for `navigator.sendBeacon`. A `current_index` outside the tracks or a negative
+  position is a 422. Shuffle and repeat stay in the page: the server keeps the play order.
+- The page (`sync.ts`) saves 2 s after the last change, at once on a pause, and with `sendBeacon`
+  when it closes or goes to the background. It saves only what it changed, the position of a pause, or
+  the position of a track playing, so a page left open elsewhere does not overwrite a newer queue.
+- On opening, the saved queue comes back paused at its position: nothing loads until Play, but for
+  the `HEAD` that tells a transcode (the stream then opens at its offset). A current track disabled
+  since gives its place to the next playable one, from its start.
+- Signing out first saves what changed, or the position of a track playing, and waits for the
+  saves on their way, so none goes after the session has ended; a save that fails is
+  dropped, not sent again without a session. It then stops the music,
+  and the next user of the tab gets an empty player: nothing of the queue of one user is saved to
+  the queue of another.
+- The Subsonic `getPlayQueue` and `savePlayQueue` (and their `ByIndex` forms) share the same
+  queue, with `changed_by` the name of the app ([subsonic.md](subsonic.md#queue)).
+
+## Player island
+
+The player of the web app is the "island" on the right of the top bar of every page:
+`web/src/lib/player/island/`. It shows the queue of `appPlayer()` and is hidden while the queue
+is empty.
+
+- Compact (`Island.svelte`): the record with the cover, "brano · artista", the state (bars that move
+  while it plays), Play/Pause and a thin progress line. The button "Apri il player: …" opens the full
+  player over it.
+- Full (`Panel.svelte`): the cover with the record turning behind it, the state ("In riproduzione",
+  "In pausa", "Caricamento"), the title, artists and album as links, format and year ("FLAC 24/96 ·
+  2024", from the `quality` of the track, as the server writes the format of an album), the times and
+  the progress as 56 bars, in the accent up to the position, with the
+  slider over them, seen only with the keyboard focus, Shuffle, Previous, Play/Pause, Next, Repeat (off, all, one), Mute and the
+  volume (`Controls.svelte`). There is no lyrics view: the "Testo" button stays hidden.
+- "Prossimi" (`UpNext.svelte`): the next five playable tracks; a row plays its track, its buttons
+  move it past the previous or next row shown (the disabled tracks it hides stay where they are) and
+  remove it from the queue.
+- The "ambient" background takes the `ambient_color` of the album, mixed half with black so the muted
+  text keeps its contrast, when the preference `ambient` is on.
+- Keyboard: Escape and "Riduci il player" close the full player and give the focus back to the island;
+  a click outside or a navigation closes it too. Shuffle, Repeat and Mute tell their state with
+  `aria-pressed`, the sliders with `aria-valuetext` ("1:36 di 4:12", "70%").
+- The record stops in pause; with "riduci movimento" (`prefers-reduced-motion`) `app.css` turns
+  every animation off, the record included.
+
+`web/tests/island.spec.ts` checks it with axe in each state (no queue, compact and full, paused and
+playing) on Chromium, Firefox and WebKit.
+
+### Shortcuts and Media Session
+
+The keyboard shortcuts of the player (`shortcuts.ts` and `Shortcuts.svelte` in the top
+bar) work on every page, outside text fields and without Ctrl, Cmd or Alt:
+
+| Key | Action |
+| --- | --- |
+| Space | Play/Pause, unless the focus is on a control that Space presses |
+| ← / → | Back or forward 5 seconds |
+| Shift + ← / → | Previous or next track |
+| ↑ / ↓ | Volume up or down by 10% |
+| M | Mute |
+| ? | The "Scorciatoie" dialog, which lists them |
+
+A key the focused control uses itself (a slider moves with the arrows) is not a shortcut. The buttons
+name theirs with `aria-keyshortcuts`.
+
+`media-session.svelte.ts` gives the browser's Media Session the current track (title, artists,
+album, covers of 256 and 512 px), the state and the position (`setPositionState`), so the lock
+screen, the media keys and headsets show and drive the player: play, pause, previous and next track,
+seek to a point, back and forward (10 s unless the system says). An action the browser does not know
+is skipped. `web/tests/shortcuts.spec.ts` checks the shortcuts and the metadata.
+
+WebKit also sets the state itself: "playing" once it admits the play of an audio element, which
+comes a task or more after `play()`, and "paused" on a pause. A station stopped before its play was
+admitted would leave the system "playing" with nothing on air, so the radio tells the Media Session
+when the stop has emptied its element (`emptied`, which comes after the admission), and the state is
+written again. `web/tests/radio-live.spec.ts` stops a station as it starts.
+
+## Downloads
+
+Users with the permission `download_originals` ([permissions.md](permissions.md)) and the music
+library download the original files. The routes are declared in
+`crates/melodico-server/src/routes/library.rs`, the handlers are in
+`crates/melodico-server/src/library/download.rs`, and the names and the ZIP are in
+`melodico_media::download`. The Subsonic `download` uses the same code
+([subsonic.md](subsonic.md#streams-and-downloads)).
+
+| Request | Answer |
+| --- | --- |
+| `GET /api/tracks/{id}/download` | The original file, as `GET /api/tracks/{id}/stream` sends it (ranges included, so a download can resume), with `Content-Disposition: attachment` |
+| `GET /api/albums/{id}/download` | A ZIP of the tracks of the album that are not missing, disabled ones included: `application/zip`, `Content-Disposition: attachment` |
+
+Without a session the answer is 401 `unauthorized`; without the music library 403
+`forbidden_library`; without the permission 403 `forbidden_permission`. An unknown track, or an
+album that is unknown or has no track left, is 404 `not_found`.
+
+### Names
+
+| What | Name |
+| --- | --- |
+| A track | `NN - Title.ext`: the number on its disc with two digits at least, the title, the extension of the file |
+| A track without a number | `Title.ext` |
+| A track of an album of several discs, in the ZIP | `D-NN - Title.ext` |
+| The ZIP | `Artist - Album.zip`, or `Album.zip` without an album artist |
+| A track in the ZIP | `Artist - Album/NN - Title.ext` |
+
+Each name is cleaned so Windows, macOS and Linux all take it: `< > : " / \ | ? *` and control
+characters become `_`; dots and spaces at the ends go; a device name of Windows (`CON`, `PRN`,
+`AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`, with any extension) gets a leading `_`; a name
+stops at 200 bytes; an empty name becomes `_`. Two tracks of a ZIP with the same name, also
+ignoring case, become `NN - Title.ext` and `NN - Title (2).ext`. `Content-Disposition` gives the
+name in ASCII in `filename` (other characters as `_`) and whole in `filename*` (RFC 6266).
+
+### The ZIP
+
+The ZIP is written while it is sent, without temporary files: a task reads each file in chunks of
+64 KiB and writes it in the ZIP, and the answer sends what the task wrote. The task waits while the
+client is slow, so the memory stays that of a few chunks, whatever the size of the album
+(`crates/melodico-server/tests/download_memory.rs` sends 2 GiB and checks the peak RSS).
+
+- Files are stored, not compressed: audio does not compress, and a stored ZIP opens fast.
+- The ZIP is zip64, so a file or the whole ZIP can pass 4 GiB, and names are UTF-8. The writer is
+  the streaming writer of `async_zip` 0.0.19. The CRC and size of a file are known
+  only after its bytes: its local header has a zip64 extra field and the flag of a data descriptor,
+  and a 16-byte data descriptor follows its bytes with the CRC and `0xFFFFFFFF` in both 4-byte
+  sizes, not the 8-byte sizes of a zip64 descriptor (APPNOTE 4.3.9). The central directory holds the
+  real CRC and sizes, so a reader of the central directory (`unzip`, 7-Zip, Explorer) opens the ZIP;
+  a reader that reads the ZIP as a stream from its local headers (`bsdtar`, libarchive) finds no
+  valid end of each file.
+- Each entry has the modification time of its file, in the server's local time to 2 seconds, as
+  MS-DOS dates are; a file dated before 1980 keeps the ZIP default.
+- The size is not known in advance: the answer has no `Content-Length` and no ranges.
+- A file gone from the disk since the scan is left out. Any other error, and the shutdown of the
+  server, ends the answer with an error, so the client sees a failed download, never a cut ZIP that
+  looks whole.
+- The download has no API timeout; it ends when the client leaves or the server shuts down.

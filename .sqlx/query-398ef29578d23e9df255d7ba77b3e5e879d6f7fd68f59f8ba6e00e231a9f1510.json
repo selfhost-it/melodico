@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT tg.name AS \"name!\"\n           FROM track_genres tg JOIN tracks t ON t.id = tg.track_id\n           WHERE tg.genre_id = ? AND t.missing_since IS NULL AND tg.name != ''\n           GROUP BY tg.name\n           ORDER BY COUNT(*) DESC, tg.name\n           LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "name!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "track_genres",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "398ef29578d23e9df255d7ba77b3e5e879d6f7fd68f59f8ba6e00e231a9f1510"
+}

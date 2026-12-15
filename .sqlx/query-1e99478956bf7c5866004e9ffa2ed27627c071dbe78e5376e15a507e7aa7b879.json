@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE albums SET\n            override_values = ?1, deezer_album_id = ?2,\n            release_date = coalesce(json_extract(?1, '$.release_date'), release_date),\n            label = coalesce(json_extract(?1, '$.label'), label),\n            cover_source = coalesce(json_extract(?1, '$.cover_source'), cover_source),\n            cover_ref = CASE WHEN json_extract(?1, '$.cover_source') IS NULL\n                             THEN cover_ref ELSE json_extract(?1, '$.cover_ref') END,\n            cover_hash = CASE WHEN json_extract(?1, '$.cover_source') IS NULL\n                              THEN cover_hash ELSE json_extract(?1, '$.cover_hash') END,\n            dominant_color = CASE WHEN json_extract(?1, '$.cover_source') IS NULL\n                                  THEN dominant_color ELSE json_extract(?1, '$.dominant_color') END,\n            updated_at = unixepoch()\n         WHERE id = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "1e99478956bf7c5866004e9ffa2ed27627c071dbe78e5376e15a507e7aa7b879"
+}
