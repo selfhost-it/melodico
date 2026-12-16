@@ -2174,7 +2174,7 @@ dependencies = [
 
 [[package]]
 name = "melodico-core"
-version = "0.1.0-rc.10"
+version = "0.1.0-rc.11"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -2208,7 +2208,7 @@ dependencies = [
 
 [[package]]
 name = "melodico-media"
-version = "0.1.0-rc.10"
+version = "0.1.0-rc.11"
 dependencies = [
  "async_zip",
  "axum",
@@ -2232,7 +2232,7 @@ dependencies = [
 
 [[package]]
 name = "melodico-providers"
-version = "0.1.0-rc.10"
+version = "0.1.0-rc.11"
 dependencies = [
  "async-compression",
  "axum",
@@ -2255,7 +2255,7 @@ dependencies = [
 
 [[package]]
 name = "melodico-scanner"
-version = "0.1.0-rc.10"
+version = "0.1.0-rc.11"
 dependencies = [
  "hex",
  "jwalk",
@@ -2280,7 +2280,7 @@ dependencies = [
 
 [[package]]
 name = "melodico-server"
-version = "0.1.0-rc.10"
+version = "0.1.0-rc.11"
 dependencies = [
  "argon2",
  "async_zip",
@@ -4150,7 +4150,7 @@ dependencies = [
 
 [[package]]
 name = "synthlib"
-version = "0.1.0-rc.10"
+version = "0.1.0-rc.11"
 dependencies = [
  "lofty",
  "serde",

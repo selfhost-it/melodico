@@ -8,7 +8,7 @@ services:
   melodico:
     # The published image of this version, from Docker Hub without login.
     # To build it from the sources of this clone instead: docs/deployment/docker.md#build-from-the-sources.
-    image: slfhst/melodico:0.1.0-rc.10
+    image: slfhst/melodico:0.1.0-rc.11
     restart: unless-stopped
     # Leave this file as it is, so that git pull updates it. Your changes (another user:, the audiobooks,
     # Docker secrets) go in docker-compose.override.yml, git-ignored, which Compose reads with this file:

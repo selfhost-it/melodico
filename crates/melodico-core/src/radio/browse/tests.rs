@@ -71,6 +71,32 @@ async fn the_overview_counts_the_stations_by_continent() {
 }
 
 #[tokio::test]
+async fn the_overview_gives_the_countries_of_each_continent_with_all_their_stations() {
+    let (_dir, db) = db().await;
+    let overview = overview(&db).await.unwrap();
+    let countries: Vec<_> = overview.continents[0]
+        .countries
+        .iter()
+        .map(|c| (c.countrycode.as_str(), c.stations, c.lat, c.long))
+        .collect();
+    // The station of Italy without a place counts too; the country stands where most of them are.
+    assert_eq!(
+        countries,
+        [
+            ("IT", 3, Some(42.0), Some(12.1875)),
+            ("FR", 1, Some(48.8), Some(2.3))
+        ]
+    );
+    let brazil = &overview.continents[1].countries[0];
+    assert_eq!((brazil.countrycode.as_str(), brazil.stations), ("BR", 1));
+    assert_eq!(
+        (brazil.lat, brazil.long),
+        (None, None),
+        "no station with coordinates"
+    );
+}
+
+#[tokio::test]
 async fn the_places_of_a_continent_come_with_their_stations_and_coordinates() {
     let (_dir, db) = db().await;
     let europe = places(&db, &within("EU"), 10).await.unwrap();
@@ -113,6 +139,27 @@ async fn the_places_of_a_continent_come_with_their_stations_and_coordinates() {
         assert_eq!(one[0].place.as_deref(), shown);
         assert_eq!(one[0].continent, "EU");
     }
+}
+
+#[tokio::test]
+async fn the_stations_without_a_place_take_no_row_from_the_places_of_a_country() {
+    let (_dir, db) = db().await;
+    // Roma keeps one station, Italy alone has two.
+    add(
+        &db,
+        "UPDATE radio_stations SET place = NULL WHERE uuid = 'r2'; DELETE FROM radio_places;",
+    )
+    .await;
+    let italy = Filter {
+        country: Some("IT"),
+        ..Filter::default()
+    };
+    let first = places(&db, &italy, 1).await.unwrap();
+    assert_eq!(first[0].place.as_deref(), Some("Roma"));
+    assert_eq!(places(&db, &italy, 10).await.unwrap().len(), 2);
+    // Among countries, as in the search, the most stations come first, with a place or without.
+    let found = places(&db, &named("ital"), 1).await.unwrap();
+    assert_eq!((found[0].place.as_deref(), found[0].stations), (None, 2));
 }
 
 /// Stations of the Netherlands with coordinates far from it, as radio-browser has some: the places

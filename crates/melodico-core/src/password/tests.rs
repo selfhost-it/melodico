@@ -1,7 +1,13 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
 use argon2::{Algorithm, Argon2, Params, PasswordHasher, Version};
 
+use tokio::sync::Semaphore;
+
 use super::{
-    AT_ONCE, Verified, Weak, check, hash, hash_blocking, one_at_a_time, verify, verify_blocking,
+    AT_ONCE, HASHES_AT_ONCE, Verified, Weak, check, hash, hash_blocking, in_turn, verify,
+    verify_blocking,
 };
 
 #[test]
@@ -80,8 +86,8 @@ async fn hashing_and_verifying_run_on_blocking_threads() {
 }
 
 #[tokio::test]
-async fn a_hash_waits_while_every_core_hashes() {
-    let all = u32::try_from(AT_ONCE.available_permits()).unwrap();
+async fn a_hash_waits_while_two_hashes_run() {
+    let all = u32::try_from(HASHES_AT_ONCE).unwrap();
     let busy = AT_ONCE.acquire_many(all).await.unwrap();
     let waiting = tokio::spawn(verify_blocking("correct horse battery".to_owned(), None));
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
@@ -91,24 +97,48 @@ async fn a_hash_waits_while_every_core_hashes() {
 }
 
 #[tokio::test]
+async fn at_most_two_hashes_run_at_once() {
+    let (running, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let hashes: Vec<_> = (0..12)
+        .map(|_| {
+            let (running, most) = (running.clone(), most.clone());
+            tokio::spawn(async move {
+                in_turn(&AT_ONCE, move || {
+                    most.fetch_max(running.fetch_add(1, SeqCst) + 1, SeqCst);
+                    std::thread::sleep(std::time::Duration::from_millis(30));
+                    running.fetch_sub(1, SeqCst);
+                })
+                .await;
+            })
+        })
+        .collect();
+    for hash in hashes {
+        hash.await.unwrap();
+    }
+    let most = most.load(SeqCst);
+    assert!((1..=2).contains(&most), "{most} at once");
+}
+
+#[tokio::test]
 async fn a_cancelled_caller_leaves_the_turn_to_its_hash() {
-    let all = u32::try_from(AT_ONCE.available_permits()).unwrap();
-    let busy = AT_ONCE.acquire_many(all - 1).await.unwrap();
+    let turns = Arc::new(Semaphore::new(1));
     let (go, wait) = std::sync::mpsc::channel::<()>();
-    let caller = tokio::spawn(one_at_a_time(move || wait.recv().ok()));
-    while AT_ONCE.available_permits() > 0 {
+    let caller = tokio::spawn({
+        let turns = turns.clone();
+        async move { in_turn(&turns, move || wait.recv().ok()).await }
+    });
+    while turns.available_permits() > 0 {
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     }
     caller.abort();
     assert!(caller.await.unwrap_err().is_cancelled());
     assert_eq!(
-        AT_ONCE.available_permits(),
+        turns.available_permits(),
         0,
         "the work still holds its turn"
     );
     go.send(()).unwrap();
-    while AT_ONCE.available_permits() == 0 {
+    while turns.available_permits() == 0 {
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     }
-    drop(busy);
 }

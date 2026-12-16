@@ -6,11 +6,9 @@ mod migrate;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 
-use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::thread::available_parallelism;
 use std::time::Duration;
 
 use sqlx::migrate::Migrator;
@@ -23,6 +21,8 @@ pub use checkpoint::CHECKPOINT_PERIOD;
 
 /// The database file inside `data_dir`.
 pub const FILE: &str = "melodico.db";
+/// Read connections. Each keeps its own page cache, so their number bounds the memory of the reads.
+const READERS: u32 = 4;
 
 /// The database. Clones share the pools.
 #[derive(Clone, Debug)]
@@ -66,8 +66,13 @@ impl Db {
             .map_err(failed)?;
         migrate::run(&write, migrator, data_dir).await?;
         let read = SqlitePoolOptions::new()
-            .max_connections(readers())
-            .connect_with(options(&path).read_only(true))
+            .max_connections(READERS)
+            .connect_with(
+                options(&path)
+                    .read_only(true)
+                    // 2 MiB of page cache: the rest comes from the page cache of the kernel.
+                    .pragma("cache_size", "-2048"),
+            )
             .await
             .map_err(failed)?;
         Ok(Self {
@@ -108,7 +113,7 @@ impl Db {
     }
 }
 
-/// The pragmas of every connection.
+/// The pragmas of a connection: those of the writer.
 fn options(path: &Path) -> SqliteConnectOptions {
     SqliteConnectOptions::new()
         .filename(path)
@@ -120,14 +125,8 @@ fn options(path: &Path) -> SqliteConnectOptions {
         // server would count the database once per connection. Reads go through the
         // page cache of the kernel instead.
         .pragma("mmap_size", "0")
-        // 8 MiB of page cache per connection (negative: KiB).
+        // 8 MiB of page cache (negative: KiB); the read connections take less.
         .pragma("cache_size", "-8192")
-}
-
-/// Read connections: one per CPU core, at least 4.
-fn readers() -> u32 {
-    let cores = available_parallelism().map_or(4, NonZeroUsize::get);
-    u32::try_from(cores.max(4)).unwrap_or(u32::MAX)
 }
 
 #[cfg(test)]

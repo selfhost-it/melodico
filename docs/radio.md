@@ -33,7 +33,7 @@ The job `radio_catalog` updates the catalog:
 
 Steps:
 
-1. `GET /json/stations?hidebroken=true&limit=10000&offset=…`, page after page, until a page is shorter
+1. `GET /json/stations?hidebroken=true&limit=1000&offset=…`, page after page, until a page is shorter
    than the limit.
 2. Each page goes, as received, into `{data_dir}/radio/catalog-YYYYMMDD.json.zst` (UTC date): one JSON
    array compressed with zstd. Only the latest file is kept: the previous one goes once the new
@@ -46,8 +46,8 @@ Steps:
 Skipped stations: HLS streams (`hls = 1`, not played in the MVP), stations whose last check failed,
 stations without an id or a URL. A station listed twice keeps its first row.
 
-Memory stays near that of one page (about 10 MB of JSON): 50,000 stations raise the peak RSS by about
-60 MiB.
+Memory stays near that of one page (about 1 MB of JSON): 50,000 stations raise the peak RSS by about
+18 MiB. An answer over 8 MiB is refused, and the next server is asked.
 
 ## Tables
 
@@ -87,7 +87,7 @@ the server downloads it the first time someone looks at the station:
 
 - through the SSRF protection below, with 15 s at most;
 - only an answer with an `image/*` or `application/octet-stream` type, or none, of at most 1 MiB;
-- decoded as PNG, JPEG, GIF, WebP, ICO or BMP, at most 4096 pixels a side, and re-encoded as a PNG of at
+- decoded as PNG, JPEG, GIF, WebP, ICO or BMP, at most 2048 pixels a side, and re-encoded as a PNG of at
   most 128 pixels a side: nothing but the pixels reaches the browser. SVG logos are not taken.
 
 The PNG goes to `{data_dir}/cache/images/radio/<SHA-256 of the URL>.png` and is served with
@@ -98,8 +98,8 @@ first letter of the first two words) on a color of the radio palette, chosen by 
 `max-age=3600`. A logo that failed leaves a `.failed` file next to the cache and is not tried again for
 24 hours.
 
-At most 4 logos are decoded at once, whatever the number of requests: a decode can take 128 MiB (4096
-pixels a side, 16 bits a channel), so the decodes never hold much more than 512 MiB. Downloads are not
+At most 4 logos are decoded at once, whatever the number of requests: a decode takes at most 32 MiB
+(2048 pixels a side, 16 bits a channel), so the decodes never hold much more than 128 MiB. Downloads are not
 limited in number, as each holds at most 1 MiB: a slow or dead host delays only its own logo. Requests
 for the same logo wait for the first download and then read the cache. A download goes on to its end
 and caches its result even when its request is dropped (the client goes away, or the API times out), so
@@ -228,37 +228,47 @@ radio-browser.
 
 ## Radio page
 
-The page `/radio` browses the catalog on a map. The map is drawn in the
-browser with `d3-geo` (projection Natural Earth) from the countries of `world-atlas` 110m
-(TopoJSON, through `topojson-client`), bundled with the app: no CDN, no tile server. Antarctica is
-left out.
+The page `/radio` browses the catalog in one card: a map, a bar with the place chosen, and the stations of
+that place. The place has three levels, continent, country and place, and the map and the bar always show
+the same one. The map is drawn in the browser with `d3-geo` (projection Natural Earth) from the countries
+of `world-atlas` 110m (TopoJSON, through `topojson-client`), bundled with the app: no CDN, no tile server.
+Antarctica is left out.
 
-- **World.** One marker per continent with stations, at a fixed point (`web/src/lib/radio/geo.ts`).
-- **Continent.** One marker per place of the continent that has coordinates; the view frames them. A
-  place stands at the mean of its stations in the cell of 1 degree of latitude and longitude that holds
-  most of them, so a few stations with coordinates far away do not move it out of its country; the
-  country alone (its stations without a place) takes that cell among all the stations of the country.
-  Each update of the catalog works these out once ([`radio_places`](#tables)).
+- **Map.** The markers are the choices of the next level: the continents with stations, at fixed points
+  (`web/src/lib/radio/geo.ts`), then the countries of the continent, then the places of the country. The
+  view frames them, and the places of a country with room for the labels at its sides. A place stands at
+  the mean of its stations in the cell of 1 degree of latitude and longitude that holds most of them, so a
+  few stations with coordinates far away do not move it out of its country; a country takes that cell among
+  all its stations. Each update of the catalog works these out once ([`radio_places`](#tables)).
   A label that would cover the label of a place with more stations shows only at a closer zoom; the
   place chosen always shows. Close enough, such a label stands above or below its point, at most half
-  a degree away: a country alone and its main city are often at the same point. The closest zoom is
-  240 px a degree of latitude on any screen. Places without coordinates are in the list only, and
-  the list holds every place of the map.
-- **Place.** Its stations never heard, below the map, with chips of their genres (the first tag). A
-  country frames its places; a city comes to the middle, at the zoom of the map or of the continent,
+  a degree away: two regions can be at nearly the same point. The closest zoom is 240 px a degree of
+  latitude on any screen. Countries and places without coordinates are in the bar only, and the bar holds
+  every choice of the map. A place chosen comes to the middle, at the zoom of the map or of its country,
   whichever is closer.
+- **Place bar** (`web/src/lib/radio/PlaceBar.svelte`). Under the map, one selector per level: each lists the
+  places of its level with their stations, the most first, after "Tutti i continenti", "Tutti i paesi" or
+  "Tutti i luoghi". A choice clears the levels below it. The last selector lists the 60 places of the
+  country with the most stations, and the place chosen when it has fewer; "Tutti i luoghi" also holds the
+  stations without a place, which are no entry of their own. On the right, the total counts all the
+  stations of the place, heard or not: "363 stazioni in Italia". It is the title of the stations below.
+  With a new catalog the place chosen takes its new total; one that left the catalog gives way to its
+  country, and a country to its continent.
+- **Stations.** Those never heard in the place, the most voted first, with chips of their genres (the first
+  tag). The line above them counts them; the server sends 60 at most, and with that many the line says they
+  are the 60 most voted, or how many of those 60 have the genre chosen. A station that plays leaves the count
+  at once, and the list when it next loads: until then its row stays, with its stop button.
 - **Size.** The map is as wide as the page and at most 600 px high; on a wider page the drawing stands
   in the middle.
 - **Zoom and move** (`web/src/lib/radio/MapControls.svelte`). Over the map the wheel and the trackpad
   scroll the page, and a pinch zooms the page of the browser, as elsewhere. "Ingrandisci la mappa"
   zooms 1.5 times, around the place chosen or else the middle; "Riduci lo zoom" zooms back to the view
-  of the step of the path (world, continent, place), then goes up one step, so the map never shows less
-  than the path says. An arrow on each side moves the view by a third, and is off at the edge of the
-  drawing. "Torna alla vista del mondo" goes back to the world. A drag moves the map too; on a touch
-  screen a finger that goes up or down scrolls the page. On a map up to 640 px wide the buttons stand
-  below it, where they cover no place. "Sfoglia come elenco" gives the same choices as nested lists
-  (continents, then places).
-- **Search.** One field finds places (a button opens the place on the map) and stations.
+  of the place chosen, then goes up one level, so the map never shows less than the bar says. An arrow on
+  each side moves the view by a third, and is off at the edge of the drawing. "Torna alla vista del mondo"
+  goes back to the world. A drag moves the map too; on a touch screen a finger that goes up or down scrolls
+  the page. On a map up to 640 px wide the buttons stand below it, where they cover no place.
+- **Search.** One field finds places and stations. A button opens the place on the map and in the bar; the
+  stations of a country without a place open the country.
 - **Favorites.** "Le tue preferite" lists them in order; "Gestisci" opens a dialog to move them up
   and down, remove them, and add or change personal stations (an admin also publishes them). A new
   personal station joins the favorites. The listener role sees no favorites.
@@ -272,7 +282,8 @@ left out.
   page works on the old catalog meanwhile, and loads the stations again when `job.finished` says the
   update is done. A failed update (radio-browser out of reach, too few stations) shows an error next to
   the button and leaves the catalog as it was.
-- **Sorprendimi.** Plays `GET /api/radio/surprise` and opens its continent on the map.
+- **Sorprendimi.** Plays `GET /api/radio/surprise` and opens its place on the map and in the bar, or its
+  country when the station has no place.
 - **Listening.** A station plays in an audio element of its own (`web/src/lib/radio/listen.svelte.ts`),
   outside the play queue: a station pauses the music, and the music stops the station. A stream that
   fails shows a toast; the server's error code (`hls_not_supported`, `station_unavailable`) tells why a
@@ -296,8 +307,8 @@ API (every route requires the Radio library):
 
 | Route | What it does |
 | --- | --- |
-| `GET /api/radio/overview` | `{"stations", "countries", "continents": [{"code", "stations"}]}`, the continents with the most stations first |
-| `GET /api/radio/places?continent=&country=&place=` | The 60 places with the most stations, of the continent and of the country when given; `place` gives that place alone, empty for the stations of the country without one: `continent`, `countrycode`, `place` (null for the stations of the country without a place), `lat`, `long` (the mean of its stations in the cell of 1 degree that holds most of them, among all the stations of the country for the country alone; null without coordinates), `stations` |
+| `GET /api/radio/overview` | `{"stations", "countries", "continents": [{"code", "stations", "countries": [{"countrycode", "lat", "long", "stations"}]}]}`, the continents and their countries with the most stations first; a country counts all its stations, with a place or without, and `lat` and `long` are null without coordinates |
+| `GET /api/radio/places?continent=&country=&place=` | The 60 places with the most stations, of the continent and of the country when given; in a country the stations without a place take a row only after every place with a name; `place` gives that place alone, empty for the stations of the country without one: `continent`, `countrycode`, `place` (null for the stations of the country without a place), `lat`, `long` (the mean of its stations in the cell of 1 degree that holds most of them, among all the stations of the country for the country alone; null without coordinates), `stations` |
 | `GET /api/radio/stations?continent=&country=&place=&fresh=` | 60 stations of the catalog, the most voted first, with the fields of a favorite; `place` empty means the stations of the country without one; `fresh=true` keeps those the user never started |
 | `GET /api/radio/search?q=` | `{"places", "stations"}`: 12 places whose name or country (in English) holds `q`, and 12 stations whose name does, in any case |
 | `GET /api/radio/surprise` | `{"station", "continent"}`: a random station of the catalog that worked at its last check and that the user never started; 404 `not_found` once every one has been heard |

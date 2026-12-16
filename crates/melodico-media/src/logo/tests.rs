@@ -8,7 +8,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::http::header;
 use axum::routing::get;
-use image::{ImageFormat, ImageReader, Rgb, RgbImage};
+use image::{ImageBuffer, ImageFormat, ImageReader, Rgb, RgbImage, Rgba};
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
 
@@ -111,6 +111,17 @@ fn a_logo_is_reencoded_as_a_small_png() {
     assert_eq!(size(&reencode(&png(16, 16)).unwrap()), (16, 16));
     assert!(reencode(b"<svg></svg>").is_err());
     assert!(reencode(&png(5000, 10)).is_err());
+}
+
+#[test]
+fn a_logo_of_2048_pixels_a_side_is_the_largest_decoded() {
+    assert!(reencode(&png(2049, 1)).is_err());
+    // 16 bits a channel: the most memory a logo of this size takes.
+    let mut largest = Cursor::new(Vec::new());
+    ImageBuffer::<Rgba<u16>, Vec<u16>>::new(2048, 2048)
+        .write_to(&mut largest, ImageFormat::Png)
+        .unwrap();
+    assert_eq!(size(&reencode(largest.get_ref()).unwrap()), (128, 128));
 }
 
 #[test]

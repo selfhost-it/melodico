@@ -116,8 +116,8 @@ impl Writer {
                 r#"INSERT INTO tracks (album_id, folder_id, path, file_size, file_mtime, fingerprint,
                                      disc_no, track_no, title, sort_title, duration_ms, bitrate,
                                      sample_rate, bit_depth, channels, codec, container,
-                                     is_lossless, is_hires, year, has_embedded_cover, file_tags)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                     is_lossless, is_hires, year, file_tags)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  RETURNING id AS "id!""#,
                 album,
                 folder,
@@ -139,7 +139,6 @@ impl Writer {
                 lossless,
                 hires,
                 tags.year,
-                read.has_cover,
                 file_tags
             )
             .fetch_one(&mut *db)
@@ -161,7 +160,7 @@ impl Writer {
                 duration_ms = ?, bitrate = ?, sample_rate = ?, bit_depth = ?, channels = ?,
                 codec = ?, container = ?, is_lossless = ?, is_hires = ?,
                 year = coalesce(json_extract(override_values, '$.year'), ?),
-                has_embedded_cover = ?, file_tags = ?, updated_at = unixepoch(), missing_since = NULL
+                has_embedded_cover = 0, file_tags = ?, updated_at = unixepoch(), missing_since = NULL
              WHERE id = ?",
             album,
             folder,
@@ -183,7 +182,6 @@ impl Writer {
             lossless,
             hires,
             tags.year,
-            read.has_cover,
             file_tags,
             id
         )

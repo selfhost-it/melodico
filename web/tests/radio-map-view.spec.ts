@@ -14,7 +14,7 @@ async function open(page: Page, name: string): Promise<{ map: Locator; fresh: Lo
   await page.goto('/radio');
   const map = page.getByRole('region', { name: 'Mappa delle radio' });
   await expect(map.getByRole('button', { name: EUROPE })).toBeVisible();
-  const fresh = page.getByRole('region', { name: 'Nuove stazioni da scoprire' });
+  const fresh = page.getByRole('region', { name: '6 stazioni nel mondo' });
   await expect(fresh.getByRole('listitem')).toHaveCount(6);
   return { map, fresh };
 }
@@ -101,7 +101,7 @@ test.describe('on a large screen', () => {
     const { map, fresh } = await open(page, `radio-large-${browserName}`);
     // The section also holds the buttons: the size to check is the one of the drawing.
     const { width, height } = (await map.locator('.view').boundingBox())!;
-    expect(height).toBeLessThanOrEqual(600);
+    expect(Math.round(height)).toBeLessThanOrEqual(600);
     expect(width).toBeGreaterThan(2000);
     const [x, y] = await onLand(map);
     await map.hover();

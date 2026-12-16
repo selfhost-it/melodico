@@ -3,7 +3,7 @@ import { mute, newUser, saveQueue, signInAs, titles } from './accounts';
 import { checkA11y, expect, test } from './fixtures';
 import { icecast, tone } from './icecast';
 import { trackId } from './library';
-import { catalog, personalStation } from './radio';
+import { catalog, chosen, personalStation } from './radio';
 
 // The full player of the radio, opened from the island of a station on air (docs/radio.md, "Player").
 test.use({ locale: 'it-IT' });
@@ -126,8 +126,8 @@ test('on a phone a listener sees where the station is, then finds it on the map'
   await page.route('**/api/radio/stations/*/stream', (route) =>
     route.fulfill({ body: audio, contentType: 'audio/mpeg' })
   );
-  // Roma is not among the places of Europe with the most stations.
-  await page.route(/\/api\/radio\/places\?continent=EU/, async (route) => {
+  // Roma is not among the places of Italy with the most stations.
+  await page.route(/\/api\/radio\/places\?country=IT$/, async (route) => {
     const response = await route.fetch();
     const places = (await response.json()) as { place: string | null }[];
     await route.fulfill({ response, json: places.filter((p) => p.place !== 'Roma') });
@@ -148,9 +148,7 @@ test('on a phone a listener sees where the station is, then finds it on the map'
   await full.getByRole('link', { name: 'Mostra Roma Jazz sulla mappa' }).click();
   await expect(page).toHaveURL('/radio?country=IT&place=Roma');
   await expect(full).toHaveCount(0);
-  await expect(page.getByRole('navigation', { name: 'Percorso sulla mappa' })).toContainText(
-    'Roma, Italia'
-  );
+  await chosen(page, ['Europa', 'Italia', 'Roma']);
   const map = page.getByRole('region', { name: 'Mappa delle radio' });
   await expect(map).toBeInViewport();
   await expect(map.getByRole('button', { name: 'Roma: 2 stazioni' })).toHaveAttribute(

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE tracks SET\n                album_id = ?, folder_id = ?, path = ?, file_size = ?, file_mtime = ?,\n                fingerprint = ?,\n                disc_no = coalesce(json_extract(override_values, '$.disc_no'), ?),\n                track_no = coalesce(json_extract(override_values, '$.track_no'), ?),\n                title = coalesce(json_extract(override_values, '$.title'), ?),\n                sort_title = coalesce(json_extract(override_values, '$.sort_title'), ?),\n                duration_ms = ?, bitrate = ?, sample_rate = ?, bit_depth = ?, channels = ?,\n                codec = ?, container = ?, is_lossless = ?, is_hires = ?,\n                year = coalesce(json_extract(override_values, '$.year'), ?),\n                has_embedded_cover = 0, file_tags = ?, updated_at = unixepoch(), missing_since = NULL\n             WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 22
+    },
+    "nullable": []
+  },
+  "hash": "0ebbd6a765f8164d6fd53f4d390736f769baba3b5279725e0d1e8821f6db8c27"
+}

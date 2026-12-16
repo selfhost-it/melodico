@@ -3,6 +3,25 @@
 Every release of melodico: what changed for the people who install and use it. Versions follow
 [SemVer](https://semver.org).
 
+## [0.1.0-rc.11] - 2026-12-16
+
+### Features
+
+- Radio: the map, the place and the stations of that place are in one card. Under the map a bar has a list for
+  the continent, the country and the place, with the number of stations of each; a choice in the bar moves the
+  map, and a click on the map changes the bar. The bar takes the place of "Sfoglia come elenco".
+- Radio: countries are a step of their own on the map, between the continents and the places.
+- Radio: "Sorprendimi" and the pin of the player open the place of the station on the map and in the bar, and the
+  search opens the places it finds, also when the place is a small one.
+
+### Fixes
+
+- Less memory: in our test with 1,600 tracks, about 60 MiB at rest instead of 90, and about half the peak when many
+  requests come at once. The first scan of a library and the update of the radio catalog need less too. On a
+  very large library the search can take about 10 ms longer, and the slowest answers about 40 ms longer when many
+  people use it at once.
+- A station logo larger than 2048 pixels a side is no longer loaded: the station shows its initials.
+
 ## [0.1.0-rc.10] - 2026-12-16
 
 ### Features

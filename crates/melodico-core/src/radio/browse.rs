@@ -2,12 +2,14 @@
 //! on the map with their stations, the search of a place or a station, and a station never heard
 //! ("Sorprendimi").
 
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 
 use super::Summary;
 use crate::db::Db;
 
-/// The catalog at a glance: its stations, its countries and the stations of each continent.
+/// The catalog at a glance: its stations, and the continents with their countries.
 #[derive(Clone, Debug, PartialEq, Serialize, utoipa::ToSchema)]
 #[schema(as = RadioOverview)]
 pub struct Overview {
@@ -22,6 +24,20 @@ pub struct Overview {
 pub struct Continent {
     /// `AF`, `AN`, `AS`, `EU`, `NA`, `OC` or `SA`.
     pub code: String,
+    pub stations: i64,
+    /// Its countries with stations, the most first.
+    pub countries: Vec<Country>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, utoipa::ToSchema)]
+#[schema(as = RadioCountry)]
+pub struct Country {
+    /// ISO 3166-1 alpha-2.
+    pub countrycode: String,
+    /// Where most of its stations are, as for a [`Place`]; none when no station has coordinates.
+    pub lat: Option<f64>,
+    pub long: Option<f64>,
+    /// All its stations, with a place or without.
     pub stations: i64,
 }
 
@@ -65,7 +81,7 @@ fn failed(e: &sqlx::Error) -> String {
     format!("radio catalog: {e}")
 }
 
-/// The stations and countries of the catalog, and the stations of each continent.
+/// The stations and countries of the catalog, and the continents with their countries.
 pub async fn overview(db: &Db) -> Result<Overview, String> {
     let totals = sqlx::query!(
         r#"SELECT count(*) AS "stations!: i64",
@@ -75,15 +91,38 @@ pub async fn overview(db: &Db) -> Result<Overview, String> {
     .fetch_one(db.read())
     .await
     .map_err(|e| failed(&e))?;
-    let continents = sqlx::query_as!(
-        Continent,
-        r#"SELECT c.continent AS "code!: String", count(*) AS "stations!: i64"
-           FROM radio_stations AS s JOIN radio_countries AS c ON c.countrycode = s.countrycode
-           GROUP BY c.continent ORDER BY 2 DESC, 1"#
+    let rows = sqlx::query!(
+        r#"WITH found AS (
+               SELECT countrycode, count(*) AS stations FROM radio_stations GROUP BY countrycode
+           )
+           SELECT c.continent AS "continent!: String", c.countrycode AS "countrycode!: String",
+                  l.lat AS "lat?: f64", l.long AS "long?: f64", f.stations AS "stations!: i64"
+           FROM found AS f
+           JOIN radio_countries AS c ON c.countrycode = f.countrycode
+           LEFT JOIN radio_places AS l ON l.countrycode = f.countrycode AND l.place IS NULL
+           ORDER BY f.stations DESC, f.countrycode"#
     )
     .fetch_all(db.read())
     .await
     .map_err(|e| failed(&e))?;
+    let mut by_code: BTreeMap<String, Vec<Country>> = BTreeMap::new();
+    for row in rows {
+        by_code.entry(row.continent).or_default().push(Country {
+            countrycode: row.countrycode,
+            lat: row.lat,
+            long: row.long,
+            stations: row.stations,
+        });
+    }
+    let mut continents: Vec<Continent> = by_code
+        .into_iter()
+        .map(|(code, countries)| Continent {
+            code,
+            stations: countries.iter().map(|c| c.stations).sum(),
+            countries,
+        })
+        .collect();
+    continents.sort_by_key(|c| std::cmp::Reverse(c.stations));
     Ok(Overview {
         stations: totals.stations,
         countries: totals.countries,
@@ -93,7 +132,8 @@ pub async fn overview(db: &Db) -> Result<Overview, String> {
 
 /// The `limit` places that `filter` takes, with the most stations first, at the coordinates the last
 /// update of the catalog gave them (`radio_places`). `name` is part of the name of the place or of the
-/// English name of its country; `fresh` changes nothing.
+/// English name of its country; `fresh` changes nothing. In one country the stations without a place
+/// take a row only when the places with a name leave one: the page lists these alone.
 pub async fn places(db: &Db, filter: &Filter<'_>, limit: i64) -> Result<Vec<Place>, String> {
     sqlx::query_as!(
         Place,
@@ -106,7 +146,8 @@ pub async fn places(db: &Db, filter: &Filter<'_>, limit: i64) -> Result<Vec<Plac
                  AND (?4 IS NULL OR s.countrycode = ?4)
                  AND (?5 IS NULL OR s.place = ?5 OR (?5 = '' AND s.place IS NULL))
                GROUP BY s.countrycode, s.place
-               ORDER BY 4 DESC, s.place IS NULL, s.place LIMIT ?3
+               ORDER BY ?4 IS NOT NULL AND s.place IS NULL, 4 DESC, s.place IS NULL, s.place
+               LIMIT ?3
            )
            SELECT p.continent AS "continent!: String", p.countrycode AS "countrycode!: String",
                   p.place AS "place?: String", l.lat AS "lat?: f64", l.long AS "long?: f64",

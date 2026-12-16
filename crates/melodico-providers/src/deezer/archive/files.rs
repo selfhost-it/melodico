@@ -1,11 +1,12 @@
 //! Reading and writing the files of the Deezer archive.
 
 use std::ffi::OsString;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::Value;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 use super::Error;
 
@@ -57,6 +58,17 @@ pub(super) async fn write_atomic(file: &Path, bytes: &[u8]) -> Result<(), Error>
 // shortcut: no full decode, a damaged middle passes; the image service decodes it.
 pub(super) fn is_jpeg(bytes: &[u8]) -> bool {
     bytes.starts_with(&[0xFF, 0xD8, 0xFF]) && bytes.ends_with(&[0xFF, 0xD9])
+}
+
+/// The first 3 and the last 2 bytes of `file`, all that [`is_jpeg`] checks: each request for an image
+/// checks its file, so it does not read all of it.
+pub(super) async fn ends(file: &Path) -> io::Result<[u8; 5]> {
+    let mut file = tokio::fs::File::open(file).await?;
+    let mut ends = [0; 5];
+    file.read_exact(&mut ends[..3]).await?;
+    file.seek(SeekFrom::End(-2)).await?;
+    file.read_exact(&mut ends[3..]).await?;
+    Ok(ends)
 }
 
 #[cfg(test)]

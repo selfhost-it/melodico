@@ -138,8 +138,8 @@ async fn rest(
     let method = method.strip_suffix(".view").unwrap_or(method);
     match answer(&state, ip, method, &params, &headers).await {
         Ok(Answer::File(response)) => response,
-        Ok(Answer::Payload(payload)) => respond(&Ok(payload), format),
-        Err(error) => respond(&Err(error), format),
+        Ok(Answer::Payload(payload)) => respond(Ok(payload), format),
+        Err(error) => respond(Err(error), format),
     }
 }
 

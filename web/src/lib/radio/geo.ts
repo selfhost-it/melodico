@@ -67,32 +67,51 @@ export function centre(p: [number, number], k: number): View {
   return clamp({ k, x: WIDTH / 2 - k * p[0], y: HEIGHT / 2 - k * p[1] });
 }
 
+/** A point of the drawing to frame, and the room its label takes on each side (`room`). */
+export type Framed = [x: number, y: number, room?: number];
+
 /**
- * The view that frames `points` of the drawing, with a margin, at the zoom `least` or closer; the
- * world when there are none.
+ * The room a label `px` wide takes on each side of its point, with a gap to the edge, in units of the
+ * box of a map `width` px wide. At most a third of the box: a very long name leaves space to the places.
  */
-export function frame(points: [number, number][], margin = 60, least = 1): View {
+export function room(px: number, width: number): number {
+  return Math.min(((px / 2 + 8) * WIDTH) / width, WIDTH / 3);
+}
+
+/**
+ * The view that frames `points` of the drawing, with a margin and with room for their labels, at the
+ * zoom `least` or closer; the world when there are none.
+ */
+export function frame(points: Framed[], margin = 60, least = 1): View {
   if (!points.length) return WORLD;
   const xs = points.map((p) => p[0]);
   const ys = points.map((p) => p[1]);
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const k = Math.min(WIDTH / (x1 - x0 + 2 * margin), HEIGHT / (y1 - y0 + 2 * margin));
-  return centre([(x0 + x1) / 2, (y0 + y1) / 2], Math.max(k, least));
+  let k = Math.min(WIDTH / (x1 - x0 + 2 * margin), HEIGHT / (y1 - y0 + 2 * margin));
+  // Labels keep their size at any zoom: each two points leave room for theirs beside them.
+  for (const [a, , left = 0] of points)
+    for (const [b, , right = 0] of points)
+      if (b > a) k = Math.min(k, (WIDTH - left - right) / (b - a));
+  k = Math.max(k, least);
+  const from = Math.min(...points.map(([x, , side = 0]) => x - side / k));
+  const to = Math.max(...points.map(([x, , side = 0]) => x + side / k));
+  return centre([(from + to) / 2, (y0 + y1) / 2], k);
 }
 
-/** What the map shows of a continent: a country chosen and its places, or a city at a zoom. */
-export type Pick = { country: [number, number][] } | { city: [number, number]; k: number };
-
 /**
- * The view of a step of the path on the map. `area`: the places of the continent, none for the
- * world. A country frames its places; a city comes to the middle at the zoom `k` or the
- * continent's, whichever is closer, as choosing a city keeps the scale.
+ * The view of the spot chosen: a continent frames its `countries` (none for the world), a country
+ * its `places`, never farther than the continent. A `city` comes to the middle at the zoom `k` or
+ * the country's, whichever is closer, as choosing a city keeps the scale.
  */
-export function focus(area: [number, number][], pick?: Pick): View {
-  const whole = frame(area);
-  if (pick && 'country' in pick && pick.country.length) return frame(pick.country, 30, whole.k);
-  if (pick && 'city' in pick) return centre(pick.city, Math.max(pick.k, whole.k));
-  return whole;
+export function focus(
+  countries: [number, number][],
+  places: Framed[] = [],
+  city?: [number, number],
+  k = 1
+): View {
+  const whole = frame(countries);
+  const near = places.length ? frame(places, 12, whole.k) : whole;
+  return city ? centre(city, Math.max(k, near.k)) : near;
 }
 
 /** `view` zoomed by `factor` around the point (`cx`, `cy`) of the box. */

@@ -17,9 +17,9 @@ use url::Url;
 
 use super::RadioBrowser;
 
-/// Stations per request: a page is about 10 MB of JSON, and the memory of an update stays near
+/// Stations per request: a page is about 1.2 MB of JSON, and the memory of an update stays near
 /// that of one page whatever the size of the catalog.
-pub const PAGE_SIZE: usize = 10_000;
+pub const PAGE_SIZE: usize = 1_000;
 
 /// The work of the job `radio_catalog`, with `servers` (`radio_browser.servers`) or those of
 /// the DNS.

@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::Params;
 use super::ids::Id;
 use super::items;
-use super::response::{Code, Error, Reply, payload};
+use super::response::{Code, Error, Reply, object, payload};
 use crate::AppState;
 
 /// `getIndexes`, or `getArtists` with `id3`: the main artists of an album, by letter. With
@@ -19,9 +19,11 @@ pub(super) async fn indexes(state: &AppState, user: i64, params: &Params, id3: b
     let articles = &state.site.ignored_articles;
     if id3 {
         let index = index(main_artists(state, user).await?, articles);
-        return Ok(payload(json!({
-            "artists": { "ignoredArticles": articles, "index": index },
-        })));
+        let artists = object([
+            ("ignoredArticles", articles.as_str().into()),
+            ("index", index.into()),
+        ]);
+        return Ok(object([("artists", artists.into())]));
     }
     let modified = catalog::last_modified(&state.db).await?;
     let since: Option<i64> = params.number("ifModifiedSince")?;
@@ -29,9 +31,12 @@ pub(super) async fn indexes(state: &AppState, user: i64, params: &Params, id3: b
         Some(since) if since >= modified => Vec::new(),
         _ => index(main_artists(state, user).await?, articles),
     };
-    Ok(payload(json!({
-        "indexes": { "lastModified": modified, "ignoredArticles": articles, "index": index },
-    })))
+    let indexes = object([
+        ("lastModified", modified.into()),
+        ("ignoredArticles", articles.as_str().into()),
+        ("index", index.into()),
+    ]);
+    Ok(object([("indexes", indexes.into())]))
 }
 
 async fn main_artists(state: &AppState, user: i64) -> Result<Vec<Artist>, Error> {

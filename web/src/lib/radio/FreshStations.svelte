@@ -2,20 +2,13 @@
   import { createQuery } from '@tanstack/svelte-query';
   import Chip from '../components/Chip.svelte';
   import { m } from '../paraglide/messages';
-  import {
-    continentName,
-    countryName,
-    fresh,
-    genreOf,
-    genres,
-    radioKey,
-    type Spot
-  } from './catalog';
+  import { LISTED, fresh, genreOf, genres, radioKey, type Spot } from './catalog';
+  import { appRadio } from './listen.svelte';
   import StationRow from './StationRow.svelte';
   import type { Snippet } from 'svelte';
   import type { Station } from './catalog';
 
-  /** "Nuove stazioni da scoprire": the stations never heard of the spot of the map, by genre. */
+  /** The stations never heard of the place chosen, by genre. Their title is the total of the bar. */
   let { spot, actions: actionsOf }: { spot: Spot; actions?: Snippet<[Station]> } = $props();
 
   const list = createQuery(() => ({
@@ -23,7 +16,7 @@
       ...radioKey,
       'fresh',
       spot.continent ?? null,
-      spot.place?.countrycode ?? null,
+      spot.country ?? null,
       spot.place?.place ?? null
     ],
     queryFn: () => fresh(spot)
@@ -35,24 +28,28 @@
   });
   const all = $derived(list.data ?? []);
   const shown = $derived(genre ? all.filter((s) => genreOf(s) === genre) : all);
-  const title = $derived(
-    spot.place
-      ? m.radio_fresh_in_place({ place: spot.place.place ?? countryName(spot.place.countrycode) })
-      : spot.continent
-        ? m.radio_fresh_in_continent({ continent: continentName(spot.continent) })
-        : m.radio_fresh_title()
-  );
+  // A station played from here keeps its row, with its stop button, until the list loads again.
+  const radio = appRadio();
+  const unheard = (stations: Station[]) => stations.filter((s) => !radio.heard.has(s.id)).length;
+  // A full answer is the top of a list that can be longer: its length counts nothing.
+  const info = $derived.by(() => {
+    const [count, top] = [unheard(shown), unheard(all)];
+    if (all.length < LISTED) return m.radio_never_heard({ count });
+    if (!genre) return m.radio_never_heard_top({ count: top });
+    return m.radio_never_heard_top_genre({ count, top });
+  });
 </script>
 
-<section class="fresh" aria-labelledby="radio-fresh">
-  <p class="eyebrow">{m.radio_fresh_eyebrow()}</p>
-  <h2 id="radio-fresh">{title}</h2>
+<section class="fresh" aria-labelledby="radio-total">
   {#if all.length}
-    <div class="chips" role="group" aria-label={m.radio_genres()}>
-      <Chip pressed={genre === null} onclick={() => (genre = null)}>{m.radio_genre_all()}</Chip>
-      {#each genres(all) as g (g)}
-        <Chip pressed={genre === g} onclick={() => (genre = g)}>{g}</Chip>
-      {/each}
+    <div class="head">
+      <p>{info}</p>
+      <div class="chips" role="group" aria-label={m.radio_genres()}>
+        <Chip pressed={genre === null} onclick={() => (genre = null)}>{m.radio_genre_all()}</Chip>
+        {#each genres(all) as g (g)}
+          <Chip pressed={genre === g} onclick={() => (genre = g)}>{g}</Chip>
+        {/each}
+      </div>
     </div>
     <ul>
       {#each shown as station (station.id)}
@@ -70,34 +67,34 @@
 
 <style>
   .fresh {
-    margin-top: var(--space-10);
+    padding: var(--space-4) var(--space-5) var(--space-5);
   }
 
-  .eyebrow {
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3) var(--space-4);
+    margin-bottom: var(--space-3);
+  }
+
+  p {
     margin: 0;
-    color: var(--text-muted);
-    font-size: var(--font-size-xs);
-    font-weight: 600;
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
-  }
-
-  h2 {
-    margin: var(--space-1) 0 var(--space-4);
-    font-size: var(--font-size-h3);
+    color: var(--text-2);
+    font-size: var(--font-size-base);
   }
 
   .chips {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
-    margin-bottom: var(--space-4);
   }
 
   ul {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
-    gap: var(--space-1) var(--space-4);
+    grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr));
+    gap: var(--space-3);
     margin: 0;
     padding: 0;
     list-style: none;

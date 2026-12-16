@@ -1,3 +1,4 @@
+import { SvelteSet } from 'svelte/reactivity';
 import { live } from '../api/events.svelte';
 import { toast } from '../components/toast.svelte';
 import { m } from '../paraglide/messages';
@@ -22,6 +23,8 @@ export class Radio {
   since = $state<number | null>(null);
   /** The full player of the radio is open: its station stays there, also stopped (`live`). */
   expanded = $state(false);
+  /** The stations that played since the app opened: a list loaded before still calls them never heard. */
+  readonly heard = new SvelteSet<string>();
   /** Called before a station starts: the music pauses. */
   onstart?: () => void;
   /** Called when the element of the station empties (`emptied`), as after a stop: the Media Session. */
@@ -114,6 +117,7 @@ export class Radio {
       if (this.state !== 'loading') return;
       this.state = 'playing';
       this.since = Date.now();
+      if (this.station) this.heard.add(this.station.id);
     });
     audio.addEventListener('emptied', () => this.onemptied?.());
     audio.addEventListener('error', () => {

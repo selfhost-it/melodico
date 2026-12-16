@@ -4,11 +4,11 @@
 
 use melodico_core::catalog;
 use melodico_core::search::Kind;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::Params;
 use super::items;
-use super::response::{Error, Reply, payload};
+use super::response::{Error, Reply, object};
 use crate::AppState;
 
 /// The most items of a kind a page gives: enough for the apps that copy the library in few pages.
@@ -59,7 +59,10 @@ pub(super) async fn search(state: &AppState, user: i64, params: &Params, id3: bo
     } else {
         "searchResult2"
     };
-    Ok(payload(
-        json!({ key: { "artist": artist, "album": album, "song": song } }),
-    ))
+    let found = object([
+        ("artist", artist.into()),
+        ("album", album.into()),
+        ("song", song.into()),
+    ]);
+    Ok(object([(key, found.into())]))
 }

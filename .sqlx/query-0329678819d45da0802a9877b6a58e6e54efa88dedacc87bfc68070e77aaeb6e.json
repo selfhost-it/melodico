@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT path FROM tracks\n               WHERE album_id = ? AND missing_since IS NULL\n               ORDER BY disc_no, track_no, path LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "path",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0329678819d45da0802a9877b6a58e6e54efa88dedacc87bfc68070e77aaeb6e"
+}

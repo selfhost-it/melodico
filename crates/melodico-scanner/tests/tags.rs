@@ -91,11 +91,6 @@ fn differences(read: &Read, written: &Written, seconds: u32) -> Vec<String> {
             t.compilation.to_string(),
             (written.compilation == Some(true)).to_string(),
         ),
-        (
-            "cover",
-            read.has_cover.to_string(),
-            written.cover.is_some().to_string(),
-        ),
     ];
     let mut found: Vec<String> = checks
         .into_iter()

@@ -7,7 +7,7 @@ mod embedded;
 mod update;
 
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::Path;
 
 use melodico_core::color::hex;
@@ -52,10 +52,21 @@ pub fn hash(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
-/// The cover of the album in `dir`, relative to `root`, whose first present track is `first`
-/// (its path, and whether it has an embedded picture): a folder image, else the embedded picture,
-/// else none.
-pub fn choose(root: &Path, dir: &str, first: Option<(&str, bool)>) -> Cover {
+/// The [`hash`] of the image at `path`, read in pieces: the image is never whole in memory.
+pub fn hash_file(path: &Path) -> io::Result<String> {
+    let mut file = fs::File::open(path)?;
+    let (mut hash, mut piece) = (Sha256::new(), vec![0; 64 << 10]);
+    loop {
+        match file.read(&mut piece)? {
+            0 => return Ok(hex::encode(hash.finalize())),
+            n => hash.update(&piece[..n]),
+        }
+    }
+}
+
+/// The cover of the album in `dir`, relative to `root`, whose first present track is at the path
+/// `first`: a folder image, else the picture embedded in that track, else none.
+pub fn choose(root: &Path, dir: &str, first: Option<&str>) -> Cover {
     if let Some(name) = folder_image(&root.join(dir)) {
         let reference = if dir.is_empty() {
             name
@@ -67,11 +78,12 @@ pub fn choose(root: &Path, dir: &str, first: Option<(&str, bool)>) -> Cover {
             return cover;
         }
     }
-    if let Some((path, true)) = first {
-        let read = embedded(&root.join(path)).ok_or_else(|| "no picture".to_owned());
-        if let Some(cover) = found("embedded", path, read) {
-            return cover;
-        }
+    // Most tracks without a picture are fine as they are: no warning.
+    if let Some(path) = first
+        && let Some(picture) = embedded(&root.join(path))
+        && let Some(cover) = found("embedded", path, Ok(picture))
+    {
+        return cover;
     }
     Cover::NONE
 }

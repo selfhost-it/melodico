@@ -46,8 +46,9 @@ empty values are left out, and they are saved as `tracks.file_tags` (JSON):
 | `compilation` | `TCMP`, `cpil` or `COMPILATION` set to 1 |
 | `musicbrainz` | Recording, track, release, release group, artist and album artist ids |
 
-`has_embedded_cover` is set when the file holds a picture: the front cover first, else any (MP4 pictures
-have no type; APE and WavPack pictures are read from their APE tag).
+The pictures of a file are not read with its tags, which would hold each of them in memory: only the choice
+of a cover reads one (see "Covers"). `tracks.has_embedded_cover` is no longer filled: it is 0 for the tracks
+read since, and nothing reads it.
 
 The audio properties come from lofty: duration, bitrate, sample rate, bit depth, channels, codec and
 container. When lofty gives no duration, sample rate or channels, symphonia reads the container (FLAC,
@@ -117,7 +118,8 @@ stopped before its covers, gets its cover at the next scan. The first of these i
    `.jpeg`, `.png` or `.webp`, in any case. With several, the first name of that list wins, then the
    first extension. Images in disc folders do not count;
 3. the picture embedded in the first track (by disc, track number, path): its front cover, else its
-   first picture;
+   first picture (MP4 pictures have no type; APE and WavPack pictures are read from their APE tag). The
+   file is opened whenever the folder has no image: the database does not say which files hold a picture;
 4. none: the web app shows a placeholder.
 
 The album keeps the source (`cover_source`: `deezer`, `folder`, `embedded` or `none`), the
@@ -236,9 +238,10 @@ count as found, and a music folder with nothing in it at all is `empty`.
 
 ## Batches
 
-The files are read on a pool of worker threads (`rayon`), two per core: they mostly wait for the disk,
-which on a NAS is slow. Each batch of 500 files (`BATCH`) is read in parallel, then written by the single
-writer connection in one transaction.
+The files are read on a pool of worker threads (`rayon`), two per core and at most 8: they mostly wait for
+the disk, which on a NAS is slow. Each batch of 500 files (`BATCH`) is read in parallel, then written by
+the single writer connection in one transaction. The covers are chosen on a pool of 3 threads of their own,
+as many as the images a scan may decode at once.
 
 New files are fingerprinted ahead of the writes only when some track is missing, since only then can a
 new file be a move. Otherwise, as in a first scan, the fingerprint is taken with the tags, and each file

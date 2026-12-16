@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO tracks (album_id, folder_id, path, file_size, file_mtime, fingerprint,\n                                     disc_no, track_no, title, sort_title, duration_ms, bitrate,\n                                     sample_rate, bit_depth, channels, codec, container,\n                                     is_lossless, is_hires, year, file_tags)\n                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n                 RETURNING id AS \"id!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 21
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "4d07c7809d17146539817ad484a41742e5be61aa534cc4dd00f8b03db7b7755e"
+}

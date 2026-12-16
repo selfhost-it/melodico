@@ -1299,10 +1299,8 @@
   "radio_no_access_description": "Chiedi all’amministratore del server di attivarla.",
   "radio_no_access_home": "Vai alla Home",
   "radio_explore_title": "Esplora la mappa",
-  "radio_explore_description": "Scegli un continente, poi una città, per trovare nuove stazioni.",
+  "radio_explore_description": "Scegli un luogo sulla mappa o nella barra sotto. Le stazioni di quel luogo sono subito dopo.",
   "radio_map": "Mappa delle radio",
-  "radio_crumbs": "Percorso sulla mappa",
-  "radio_world": "Mondo",
   "radio_world_view": "Torna alla vista del mondo",
   "radio_zoom_group": "Zoom della mappa",
   "radio_zoom_in": "Ingrandisci la mappa",
@@ -1313,7 +1311,7 @@
   "radio_pan_up": "Sposta la vista in alto",
   "radio_pan_down": "Sposta la vista in basso",
   "radio_map_keys": "Zoom con i pulsanti + e −, spostamento con le frecce. Rotellina e trackpad scorrono la pagina.",
-  "radio_marker_continent": [
+  "radio_marker_open": [
     {
       "declarations": [
         "input name",
@@ -1344,8 +1342,33 @@
     }
   ],
   "radio_hint_continent": "Scegli un continente",
-  "radio_hint_place": "Scegli una città",
-  "radio_hint_stations": [
+  "radio_hint_country": "Scegli un paese",
+  "radio_hint_place": "Scegli un luogo",
+  "radio_bar": "Luogo scelto",
+  "radio_continent": "Continente",
+  "radio_country": "Paese",
+  "radio_place": "Luogo",
+  "radio_all_continents": "Tutti i continenti",
+  "radio_all_countries": "Tutti i paesi",
+  "radio_all_places": "Tutti i luoghi",
+  "radio_in_world": "nel mondo",
+  "radio_in_place": "in questo luogo",
+  "radio_total": [
+    {
+      "declarations": [
+        "input count",
+        "input where",
+        "local countPlural = count: plural",
+        "local countText = count: number useGrouping=always"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{countText} stazione {where}",
+        "countPlural=other": "{countText} stazioni {where}"
+      }
+    }
+  ],
+  "radio_never_heard": [
     {
       "declarations": [
         "input count",
@@ -1354,17 +1377,13 @@
       ],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "{countText} stazione in questa città",
-        "countPlural=other": "{countText} stazioni in questa città"
+        "countPlural=one": "{countText} stazione che non hai mai ascoltato",
+        "countPlural=other": "{countText} stazioni che non hai mai ascoltato"
       }
     }
   ],
-  "radio_browse_list": "Sfoglia come elenco",
-  "radio_places_of": "Luoghi di {continent}",
-  "radio_fresh_eyebrow": "Da scoprire · mai ascoltate",
-  "radio_fresh_title": "Nuove stazioni da scoprire",
-  "radio_fresh_in_place": "Nuove stazioni a {place}",
-  "radio_fresh_in_continent": "Nuove stazioni in {continent}",
+  "radio_never_heard_top": "Le {count} stazioni più votate tra quelle che non hai mai ascoltato",
+  "radio_never_heard_top_genre": "{count} delle {top} stazioni più votate tra quelle che non hai mai ascoltato",
   "radio_fresh_empty": "Hai già ascoltato tutte le stazioni di questo posto.",
   "radio_genres": "Filtra per genere",
   "radio_genre_all": "Tutti",

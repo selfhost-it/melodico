@@ -13,7 +13,7 @@ melodico keeps library data, per-user data and the settings edited in the UI in 
   (`BEGIN IMMEDIATE`), waiting up to `busy_timeout` while another process, such as the `sqlite3` shell,
   writes. Open every write transaction with it: a deferred `BEGIN` reads first, and its first write fails
   with `SQLITE_BUSY_SNAPSHOT` ("database is locked") when another process wrote in between.
-- `db.read()`: read-only connections, one per CPU core and at least 4. In WAL mode the writer does not
+- `db.read()`: 4 read-only connections, whatever the number of CPU cores. In WAL mode the writer does not
   block them.
 
 Every connection sets these pragmas:
@@ -26,7 +26,7 @@ Every connection sets these pragmas:
 | `busy_timeout` | 5000 ms |
 | `temp_store` | `MEMORY` |
 | `mmap_size` | 0: no memory map (below) |
-| `cache_size` | 8 MiB per connection |
+| `cache_size` | 8 MiB for the writer, 2 MiB for each read connection |
 
 Without a memory map, reads copy pages from the page cache of the kernel into the cache of the
 connection. With one, each connection maps the pages it reads, and the resident memory (RSS) of the

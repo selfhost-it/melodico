@@ -42,12 +42,15 @@ for a user who sees the playlist ([playlists.md](playlists.md#covers)).
 ## Resizing
 
 - Lanczos3 with `fast_image_resize`.
-- WebP for the web app, lossless: the `image` crate has no lossy WebP encoder. JPEG (quality 85) for
-  the apps.
+- WebP for the web app, lossless: the `image` crate has no lossy WebP encoder. It is in RGB, or in RGBA
+  when the source can have transparency. JPEG (quality 85) for the apps.
 - A source of more than 50 million pixels is refused before it is decoded: its size is read from its
   header. The size of a source file is at most 32 MiB.
 - At most 4 images are decoded at once in the whole process, so many requests at once do not take
   much memory. A scan takes at most 3 of them, so a request never waits behind a scan alone.
+- At most 4 images that the cache lacks are made at once, each from the load of its source to its file in
+  the cache; the other requests wait without a source in memory. An image in the cache never waits. The
+  hash of an artist picture or of an image of a Deezer search is computed before, in pieces of 64 KiB.
 
 ## Dominant color
 

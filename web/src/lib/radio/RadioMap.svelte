@@ -3,8 +3,9 @@
   import { m } from '../paraglide/messages';
   import {
     continentName,
-    placeName,
+    countryName,
     samePlace,
+    total,
     type Overview,
     type Place,
     type Spot
@@ -21,28 +22,31 @@
     land,
     place,
     project,
-    zoom
+    room,
+    zoom,
+    type Framed
   } from './geo';
   import { LABEL_HEIGHT, labelWidth, readable } from './labels';
   import MapControls from './MapControls.svelte';
-  import MapPath from './MapPath.svelte';
   import { untrack, type Snippet } from 'svelte';
 
   /**
-   * The map of the radio: the continents, then the places of one,
-   * each a button with its stations. Buttons zoom and move it (MapControls), a drag too; the wheel and
-   * the trackpad scroll the page. The list below (PlaceList) opens the same places. Labels that would
-   * cover a label of more stations wait for a closer zoom, where they may stand next to their point.
+   * The map of the radio: the choices of the next level of the spot (continents, the countries of one,
+   * the places of one), each a button with its stations. Buttons zoom and move it (MapControls), a drag
+   * too; the wheel and the trackpad scroll the page. The bar below (PlaceBar) makes the same choices.
+   * Labels that would cover a label of more stations wait for a closer zoom, where they may stand next
+   * to their point.
    */
   let {
     overview,
+    /** The places of the country chosen, none while they load. */
     places,
     spot = $bindable(),
     corner
   }: { overview: Overview; places?: Place[]; spot: Spot; corner?: Snippet } = $props();
 
   let view = $state(WORLD);
-  /** The view of the step of the path, where zooming out ends before it goes up a step. */
+  /** The view of the spot, where zooming out ends before it goes up a level. */
   let framed = WORLD;
   /** The box of the drawing, in the middle of a map that may be wider. */
   let box = $state<HTMLElement>();
@@ -52,61 +56,83 @@
   /** The map on each side of the box, in percent of the box. */
   const side = $derived(boxWidth ? Math.max(mapWidth / boxWidth - 1, 0) * 50 : 0);
 
-  const continents = $derived(
-    overview.continents.flatMap((c) => {
-      const at = CONTINENTS[c.code] && project(...CONTINENTS[c.code]);
-      return at ? [{ ...c, at }] : [];
-    })
+  type Point = [number, number];
+  type Choice = { name: string; stations: number; at: Point | null; to: Spot; chosen: boolean };
+  type Located = { lat?: number | null; long?: number | null };
+  const point = (p: Located) => (p.lat != null && p.long != null ? project(p.long, p.lat) : null);
+  const points = (list: Located[]) => list.map(point).filter((p) => p !== null);
+
+  const countries = $derived(
+    overview.continents.find((c) => c.code === spot.continent)?.countries ?? []
   );
-  const spots = $derived(
-    spot.continent && places
-      ? places.flatMap((p) => {
-          const at = p.lat != null && p.long != null ? project(p.long, p.lat) : null;
-          return at ? [{ place: p, at }] : [];
-        })
-      : []
-  );
+  const choices: Choice[] = $derived.by(() => {
+    const { continent, country } = spot;
+    if (!continent)
+      return overview.continents.map((c) => ({
+        name: continentName(c.code),
+        stations: c.stations,
+        at: CONTINENTS[c.code] ? project(...CONTINENTS[c.code]) : null,
+        to: { continent: c.code },
+        chosen: false
+      }));
+    if (!country)
+      return countries.map((c) => ({
+        name: countryName(c.countrycode),
+        stations: c.stations,
+        at: point(c),
+        to: { continent, country: c.countrycode },
+        chosen: false
+      }));
+    return (places ?? []).map((p) => ({
+      name: p.place!,
+      stations: p.stations,
+      at: point(p),
+      to: { continent, country, place: p },
+      chosen: samePlace(p, spot.place)
+    }));
+  });
 
   // The markers that show, in px of the box for their labels.
   const marks = $derived(
     readable(
-      spots.flatMap((s) => {
-        const at = place(s.at, view, side);
-        if (!at) return [];
-        const count = formatNumber(s.place.stations);
+      choices.flatMap((c) => {
+        const pos = c.at && place(c.at, view, side);
+        if (!pos) return [];
+        const count = formatNumber(c.stations);
         return [
           {
-            ...s,
-            pos: at,
+            ...c,
+            pos,
             count,
-            x: (at.left / 100) * boxWidth,
-            y: (at.top / 100) * boxHeight,
-            width: labelWidth(shortName(s.place), count),
+            x: (pos.left / 100) * boxWidth,
+            y: (pos.top / 100) * boxHeight,
+            width: labelWidth(c.name, count),
             height: LABEL_HEIGHT,
-            stations: s.place.stations,
-            pinned: samePlace(s.place, spot.place)
+            pinned: c.chosen
           }
         ];
       }),
-      // A place is the mean of its stations in a cell of 1 degree: half of it is within its accuracy.
-      degree(view.k, boxWidth) / 2
+      // A continent has no point of its own: a row away it still stands on its land. A place is the
+      // mean of its stations in a cell of 1 degree: half of it is within its accuracy.
+      spot.continent ? degree(view.k, boxWidth) / 2 : LABEL_HEIGHT + 5
     )
   );
 
-  // A new continent frames its places, a country its own, a city comes to the middle.
+  // A continent frames its countries, a country its places, a city comes to the middle.
   $effect(() => {
-    const p = spot.place;
-    const chosen = p && spots.find((s) => samePlace(s.place, p));
-    const pick = !p
-      ? undefined
-      : p.place == null
-        ? { country: spots.filter((s) => s.place.countrycode === p.countrycode).map((s) => s.at) }
-        : chosen
-          ? { city: chosen.at, k: untrack(() => view.k) }
-          : undefined;
+    // The view waits for the places, to move once.
+    if (spot.country && !places) return;
+    // The width now, not on each resize: that would undo the zoom and the moves of the user.
+    const width = untrack(() => boxWidth);
+    const own = (places ?? []).flatMap((p): Framed[] => {
+      const at = point(p);
+      return at ? [[...at, room(labelWidth(p.place!, formatNumber(p.stations)), width)]] : [];
+    });
     framed = focus(
-      spots.map((s) => s.at),
-      pick
+      points(countries),
+      own.length ? own : points(countries.filter((c) => c.countrycode === spot.country)),
+      (spot.place && point(spot.place)) ?? undefined,
+      untrack(() => view.k)
     );
     view = framed;
   });
@@ -134,9 +160,6 @@
     );
   }
 
-  const world = () => (spot = {});
-  const open = (continent: string) => (spot = { continent });
-  const pick = (place: Place) => (spot = { continent: place.continent, place });
   const STEP = 1.5;
   /** Zooms around the place chosen while it shows, or else around the middle. */
   function zoomBy(factor: number) {
@@ -144,25 +167,22 @@
     view = zoom(view, factor, (left / 100) * WIDTH, (top / 100) * HEIGHT);
   }
   const zoomIn = () => zoomBy(Math.min(STEP, closest(boxWidth) / view.k));
-  // Back to the view of the step of the path, then up one step: place, continent, world.
+  // Back to the view of the spot, then up one level: place, country, continent, world.
   function zoomOut() {
     const times = view.k / framed.k;
     if (times > STEP * 1.001) zoomBy(1 / STEP);
     else if (times > 1.001) view = framed;
-    else if (spot.place) open(spot.continent!);
-    else world();
+    else if (spot.place) spot = { continent: spot.continent, country: spot.country };
+    else if (spot.country) spot = { continent: spot.continent };
+    else spot = {};
   }
-  const shortName = (p: Place) => p.place ?? placeName(p);
-  const hint = $derived(
-    spot.place
-      ? m.radio_hint_stations({ count: spot.place.stations })
-      : spot.continent
-        ? m.radio_hint_place()
-        : m.radio_hint_continent()
-  );
+  const hint = $derived.by(() => {
+    if (!spot.continent) return m.radio_hint_continent();
+    if (!spot.country) return m.radio_hint_country();
+    // No place left to choose.
+    return spot.place || places?.length === 0 ? total(overview, spot) : m.radio_hint_place();
+  });
 </script>
-
-<MapPath bind:spot />
 
 <section class="map" aria-label={m.radio_map()} aria-describedby="radio-map-keys">
   <div class="view" bind:clientWidth={mapWidth}>
@@ -181,43 +201,22 @@
     </svg>
 
     <div class="drawing" bind:this={box} bind:clientWidth={boxWidth} bind:clientHeight={boxHeight}>
-      {#if !spot.continent}
-        {#each continents as c (c.code)}
-          {@const at = place(c.at, view, side)}
-          {#if at}
-            <button
-              type="button"
-              class="marker"
-              style:left="{at.left}%"
-              style:top="{at.top}%"
-              aria-label={m.radio_marker_continent({
-                name: continentName(c.code),
-                count: c.stations
-              })}
-              onclick={() => open(c.code)}
-            >
-              {continentName(c.code)}
-              <span class="count num">{formatNumber(c.stations)}</span>
-            </button>
-          {/if}
-        {/each}
-      {:else}
-        {#each marks as s (s.place.countrycode + (s.place.place ?? ''))}
-          <button
-            type="button"
-            class="marker city"
-            class:selected={s.pinned}
-            aria-pressed={s.pinned}
-            style:left="{s.pos.left}%"
-            style:top="{(s.y / boxHeight) * 100}%"
-            aria-label={m.radio_marker_place({ name: shortName(s.place), count: s.place.stations })}
-            onclick={() => pick(s.place)}
-          >
-            {shortName(s.place)}
-            <span class="count num">{s.count}</span>
-          </button>
-        {/each}
-      {/if}
+      {#each marks as mark (mark.name)}
+        {@const texts = { name: mark.name, count: mark.stations }}
+        <button
+          type="button"
+          class="marker"
+          class:selected={mark.chosen}
+          aria-pressed={spot.country ? mark.chosen : undefined}
+          style:left="{mark.pos.left}%"
+          style:top="{(mark.y / boxHeight) * 100}%"
+          aria-label={spot.country ? m.radio_marker_place(texts) : m.radio_marker_open(texts)}
+          onclick={() => (spot = mark.to)}
+        >
+          {mark.name}
+          <span class="count num">{mark.count}</span>
+        </button>
+      {/each}
     </div>
     <div class="corner">{@render corner?.()}</div>
     <p class="hint" aria-live="polite">{hint}</p>
@@ -227,14 +226,13 @@
     max={closest(boxWidth)}
     world={!spot.continent}
     onworld={() => {
-      world();
+      spot = {};
       view = WORLD;
     }}
     onzoomin={zoomIn}
     onzoomout={zoomOut}
   />
 </section>
-<p id="radio-map-keys" class="keys">{m.radio_map_keys()}</p>
 
 <style>
   .map {
@@ -251,8 +249,6 @@
     aspect-ratio: 1000 / 470;
     max-height: 600px;
     overflow: hidden;
-    border: 1px solid var(--white-08);
-    border-radius: var(--radius-xl);
     background: var(--white-04);
   }
 
@@ -339,12 +335,6 @@
     border-radius: var(--radius-full);
     background: var(--surface-menu);
     color: var(--text-2);
-    font-size: var(--font-size-sm);
-  }
-
-  .keys {
-    margin: var(--space-3) 0 0;
-    color: var(--text-muted);
     font-size: var(--font-size-sm);
   }
 </style>

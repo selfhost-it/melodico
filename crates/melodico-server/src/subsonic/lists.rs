@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::Params;
 use super::ids::Id;
 use super::items;
-use super::response::{Code, Error, Reply, payload};
+use super::response::{Code, Error, Reply, object, payload};
 use crate::AppState;
 use crate::session::now;
 
@@ -34,6 +34,12 @@ fn not_found(id: Id) -> Error {
 async fn songs(state: &AppState, user: i64, ids: &[i64]) -> Result<Vec<Value>, Error> {
     let songs = catalog::songs(&state.db, user, ids).await?;
     Ok(songs.iter().map(items::song).collect())
+}
+
+/// The answer `key` with the songs `ids` as `user` sees them.
+async fn song_list(state: &AppState, user: i64, key: &str, ids: &[i64]) -> Reply {
+    let list = object([("song", songs(state, user, ids).await?.into())]);
+    Ok(object([(key, list.into())]))
 }
 
 /// The albums `ids`, of ID3 with `id3`, as `user` sees them.
@@ -101,7 +107,8 @@ pub(super) async fn album_list(state: &AppState, user: i64, params: &Params, id3
     let ids = catalog::album_list(&state.db, user, &list, size, offset).await?;
     let album = albums(state, user, &ids, id3).await?;
     let key = if id3 { "albumList2" } else { "albumList" };
-    Ok(payload(json!({ key: { "album": album } })))
+    let list = object([("album", album.into())]);
+    Ok(object([(key, list.into())]))
 }
 
 /// `getRandomSongs`: random songs, of a genre and of years when asked.
@@ -109,9 +116,7 @@ pub(super) async fn random_songs(state: &AppState, user: i64, params: &Params) -
     let years = (params.number("fromYear")?, params.number("toYear")?);
     let size = size(params, "size", 10)?;
     let ids = catalog::random_songs(&state.db, user, size, params.get("genre"), years).await?;
-    Ok(payload(
-        json!({ "randomSongs": { "song": songs(state, user, &ids).await? } }),
-    ))
+    song_list(state, user, "randomSongs", &ids).await
 }
 
 /// `getSongsByGenre`: the songs of a genre, page by page.
@@ -119,9 +124,7 @@ pub(super) async fn songs_by_genre(state: &AppState, user: i64, params: &Params)
     let genre = params.require("genre")?;
     let (count, offset) = (size(params, "count", 10)?, offset(params)?);
     let ids = catalog::genre_songs(&state.db, genre, count, offset).await?;
-    Ok(payload(
-        json!({ "songsByGenre": { "song": songs(state, user, &ids).await? } }),
-    ))
+    song_list(state, user, "songsByGenre", &ids).await
 }
 
 /// `getStarred` (folders), or `getStarred2` with `id3`: the favorites of the user.
@@ -138,9 +141,12 @@ pub(super) async fn starred(state: &AppState, user: i64, id3: bool) -> Reply {
     let ids = catalog::starred(db, user, "track").await?;
     let song = songs(state, user, &ids).await?;
     let key = if id3 { "starred2" } else { "starred" };
-    Ok(payload(
-        json!({ key: { "artist": artist, "album": album, "song": song } }),
-    ))
+    let list = object([
+        ("artist", artist.into()),
+        ("album", album.into()),
+        ("song", song.into()),
+    ]);
+    Ok(object([(key, list.into())]))
 }
 
 /// `getTopSongs`: the songs of an artist, by name, that the user played most.
@@ -148,9 +154,7 @@ pub(super) async fn top_songs(state: &AppState, user: i64, params: &Params) -> R
     let artist = params.require("artist")?;
     let count = size(params, "count", 50)?;
     let ids = catalog::top_songs(&state.db, user, artist, count).await?;
-    Ok(payload(
-        json!({ "topSongs": { "song": songs(state, user, &ids).await? } }),
-    ))
+    song_list(state, user, "topSongs", &ids).await
 }
 
 /// `getSimilarSongs`, or `getSimilarSongs2` with `id3`: the artist radio of a song, an album or an
@@ -185,7 +189,5 @@ pub(super) async fn similar_songs(
     let clock = Clock::new("UTC", now())?;
     let ids = catalog::similar_songs(db, user, seed, &clock, count).await?;
     let key = if id3 { "similarSongs2" } else { "similarSongs" };
-    Ok(payload(
-        json!({ key: { "song": songs(state, user, &ids).await? } }),
-    ))
+    song_list(state, user, key, &ids).await
 }

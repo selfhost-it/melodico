@@ -18,6 +18,12 @@
   animation: menu-in 0.16s var(--ease-out);
 }
 
+/* A select can list tens of entries: it scrolls, and stays in the window on a phone. */
+.menu[data-select-content] {
+  max-width: var(--bits-select-content-available-width);
+  max-height: min(420px, var(--bits-select-content-available-height));
+}
+
 @keyframes menu-in {
   from {
     opacity: 0;
@@ -60,12 +66,22 @@
 /* An entry with a second line, such as "Disattiva il brano". */
 .menu-text {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .menu-hint {
   display: block;
   color: var(--text-subtle);
   font-size: var(--font-size-sm);
+}
+
+/* What the entries of a select are: "Paese in Europa". */
+.menu-label {
+  margin: 4px 10px 6px;
+  color: var(--text-subtle);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
 }
 
 /* The head of a menu: what it acts on, as on the Tracks page. */

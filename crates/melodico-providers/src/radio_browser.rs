@@ -20,10 +20,10 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Longest wait for the next bytes of an answer: a server that stops sending passes the request
 /// to the next.
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
-/// Longest request: a page of 10,000 stations is about 12 MB.
+/// Longest request: a page of 1,000 stations is about 1.2 MB, also from a slow server.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(180);
-/// The largest answer read, in bytes: a page of 10,000 stations takes about 12 MB.
-const MAX_ANSWER: usize = 64 << 20;
+/// The largest answer read, in bytes: a page of 1,000 stations takes about 1.2 MB.
+const MAX_ANSWER: usize = 8 << 20;
 
 /// A client of radio-browser.
 pub struct RadioBrowser {

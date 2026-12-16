@@ -29,8 +29,8 @@ export function labelWidth(name: string, count: string): number {
 /**
  * The labels that can show without covering one another, in their order: the pinned first, then
  * those of the most stations, each only if it covers none taken before it, `gap` px apart. One that
- * would cover another may stand whole rows above or below its point, up to `slack` px away: a country
- * and its main city are at the same point, which no zoom takes apart.
+ * would cover another may stand whole rows above or below its point, up to `slack` px away: two
+ * regions can be at nearly the same point, which no zoom takes apart.
  */
 export function readable<T extends Label>(labels: T[], slack = 0, gap = 4): T[] {
   const order = labels

@@ -1,5 +1,6 @@
 //! The memory of an update stays near that of one page: a synthetic catalog of 50,000 stations,
-//! in pages of `PAGE_SIZE`, with the peak RSS of the process measured (Linux).
+//! in pages of `PAGE_SIZE` (1,000 stations, about 1 MB of JSON), with the peak RSS of the process
+//! measured (Linux).
 
 mod common;
 
@@ -12,10 +13,10 @@ use melodico_core::db::testing::temp_db;
 use melodico_providers::radio_browser::catalog::PAGE_SIZE;
 
 const STATIONS: usize = 50_000;
-/// The most the peak RSS may grow during the update.
-const LIMIT_MIB: u64 = 128;
+/// The most the peak RSS may grow during the update: about 1.5 times what it grows, 18 MiB.
+const LIMIT_MIB: u64 = 28;
 
-/// The peak RSS of the process so far, in KiB.
+/// The peak RSS of the process since it was last reset, in KiB.
 fn peak_kib() -> u64 {
     let status = std::fs::read_to_string("/proc/self/status").unwrap();
     let line = status
@@ -72,6 +73,8 @@ async fn an_update_of_50k_stations_stays_within_its_memory() {
         (StatusCode::OK, stations(offset.min(end), end))
     }))
     .await;
+    // The peak starts again from the memory in use now.
+    std::fs::write("/proc/self/clear_refs", "5").unwrap();
     let before = peak_kib();
     let (state, error) = run_job(&db, dir.path(), server, PAGE_SIZE).await;
     let grown = peak_kib() - before;

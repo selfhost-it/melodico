@@ -2,13 +2,20 @@
   import { createQuery } from '@tanstack/svelte-query';
   import { formatNumber } from '../i18n/format';
   import { m } from '../paraglide/messages';
-  import { placeName, radioKey, type Place } from './catalog';
+  import { countryOf, placeName, radioKey, type Overview, type Place } from './catalog';
   import { search } from './mine';
   import StationActions from './StationActions.svelte';
   import StationRow from './StationRow.svelte';
 
   /** What "Cerca un luogo o una stazione" finds: places, which open on the map, and stations. */
-  let { q, onplace }: { q: string; onplace: (place: Place) => void } = $props();
+  let {
+    q,
+    overview,
+    onplace
+  }: { q: string; overview?: Overview; onplace: (place: Place) => void } = $props();
+  /** Where `onplace` leads: a place without a name opens its country, with all its stations. */
+  const stations = (p: Place) =>
+    (!p.place && overview && countryOf(overview, p.countrycode)?.stations) || p.stations;
   const found = createQuery(() => ({
     queryKey: [...radioKey, 'search', q],
     queryFn: () => search(q)
@@ -23,7 +30,7 @@
         {#each found.data.places as p (p.countrycode + (p.place ?? ''))}
           <li>
             <button type="button" class="place" onclick={() => onplace(p)}>
-              {placeName(p)} <span class="num">{formatNumber(p.stations)}</span>
+              {placeName(p)} <span class="num">{formatNumber(stations(p))}</span>
             </button>
           </li>
         {/each}

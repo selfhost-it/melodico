@@ -4344,7 +4344,7 @@
         "tags": [
           "radio"
         ],
-        "summary": "`GET /api/radio/overview`: the stations and countries of the catalog, and the stations of each\ncontinent.",
+        "summary": "`GET /api/radio/overview`: the stations and countries of the catalog, and the continents with their\ncountries.",
         "operationId": "radio_overview",
         "responses": {
           "200": {
@@ -9090,16 +9090,57 @@
         "type": "object",
         "required": [
           "code",
-          "stations"
+          "stations",
+          "countries"
         ],
         "properties": {
           "code": {
             "type": "string",
             "description": "`AF`, `AN`, `AS`, `EU`, `NA`, `OC` or `SA`."
           },
+          "countries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RadioCountry"
+            },
+            "description": "Its countries with stations, the most first."
+          },
           "stations": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "RadioCountry": {
+        "type": "object",
+        "required": [
+          "countrycode",
+          "stations"
+        ],
+        "properties": {
+          "countrycode": {
+            "type": "string",
+            "description": "ISO 3166-1 alpha-2."
+          },
+          "lat": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Where most of its stations are, as for a [`Place`]; none when no station has coordinates."
+          },
+          "long": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "stations": {
+            "type": "integer",
+            "format": "int64",
+            "description": "All its stations, with a place or without."
           }
         }
       },
@@ -9148,7 +9189,7 @@
       },
       "RadioOverview": {
         "type": "object",
-        "description": "The catalog at a glance: its stations, its countries and the stations of each continent.",
+        "description": "The catalog at a glance: its stations, and the continents with their countries.",
         "required": [
           "stations",
           "countries",

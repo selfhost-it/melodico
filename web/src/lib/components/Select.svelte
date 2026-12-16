@@ -5,7 +5,8 @@
   /**
    * A single choice from a list, in the style of the "Ordina:" button of the Albums page: the label and
    * the value both show and both name the control; with `hideLabel` only the value shows, as on the
-   * pills of the rules editor.
+   * pills of the rules editor; with `menuLabel` the label heads the menu instead, as in the place bar
+   * of the radio. The `count` of an item shows on its right.
    */
   let {
     items,
@@ -13,13 +14,15 @@
     label,
     placeholder = '',
     hideLabel = false,
+    menuLabel = false,
     onchange
   }: {
-    items: { value: string; label: string }[];
+    items: { value: string; label: string; count?: string }[];
     value?: string;
     label: string;
     placeholder?: string;
     hideLabel?: boolean;
+    menuLabel?: boolean;
     onchange?: (value: string) => void;
   } = $props();
 
@@ -29,17 +32,25 @@
 
 <Select.Root type="single" bind:value {items} onValueChange={onchange}>
   <Select.Trigger class="btn btn-secondary select" aria-labelledby="{id}-label {id}-value">
-    <span id="{id}-label" class={hideLabel ? 'visually-hidden' : 'select-label'}>{label}</span>
+    <span id="{id}-label" class={hideLabel || menuLabel ? 'visually-hidden' : 'select-label'}>
+      {label}
+    </span>
     <span id="{id}-value">{selected}</span>
     <Icon name="chevron-down" size={16} />
   </Select.Trigger>
   <Select.Portal>
-    <Select.Content class="menu" sideOffset={8}>
+    <Select.Content class="menu" sideOffset={8} collisionPadding={8}>
       <Select.Viewport>
+        {#if menuLabel}<p class="menu-label" aria-hidden="true">{label}</p>{/if}
         {#each items as item (item.value)}
           <Select.Item class="menu-item" value={item.value} label={item.label}>
             {#snippet children({ selected })}
-              {item.label}
+              {#if item.count}
+                <span class="menu-text">{item.label}</span>
+                <span class="menu-hint num">{item.count}</span>
+              {:else}
+                {item.label}
+              {/if}
               {#if selected}<Icon name="check" size={16} />{/if}
             {/snippet}
           </Select.Item>

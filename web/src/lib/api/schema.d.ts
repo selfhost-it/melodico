@@ -1657,8 +1657,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * `GET /api/radio/overview`: the stations and countries of the catalog, and the stations of each
-         *     continent.
+         * `GET /api/radio/overview`: the stations and countries of the catalog, and the continents with their
+         *     countries.
          */
         get: operations["radio_overview"];
         put?: never;
@@ -3522,7 +3522,25 @@ export interface components {
         RadioContinent: {
             /** @description `AF`, `AN`, `AS`, `EU`, `NA`, `OC` or `SA`. */
             code: string;
+            /** @description Its countries with stations, the most first. */
+            countries: components["schemas"]["RadioCountry"][];
             /** Format: int64 */
+            stations: number;
+        };
+        RadioCountry: {
+            /** @description ISO 3166-1 alpha-2. */
+            countrycode: string;
+            /**
+             * Format: double
+             * @description Where most of its stations are, as for a [`Place`]; none when no station has coordinates.
+             */
+            lat?: number | null;
+            /** Format: double */
+            long?: number | null;
+            /**
+             * Format: int64
+             * @description All its stations, with a place or without.
+             */
             stations: number;
         };
         /** @description What the search finds. */
@@ -3538,7 +3556,7 @@ export interface components {
              */
             started_at: number;
         };
-        /** @description The catalog at a glance: its stations, its countries and the stations of each continent. */
+        /** @description The catalog at a glance: its stations, and the continents with their countries. */
         RadioOverview: {
             /** @description The continents with stations, the most first. */
             continents: components["schemas"]["RadioContinent"][];

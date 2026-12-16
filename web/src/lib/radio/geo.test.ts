@@ -14,8 +14,10 @@ import {
   pan,
   place,
   project,
+  room,
   zoom
 } from './geo';
+import { labelWidth } from './labels';
 
 describe('the map of the radio', () => {
   it('draws the land and the borders', () => {
@@ -63,7 +65,7 @@ describe('the map of the radio', () => {
     expect(centre([0, 0], 4)).toEqual({ k: 4, x: 0, y: 0 });
   });
 
-  it('frames each step of the path, never farther than the continent', () => {
+  it('frames each level of the place chosen, never farther than the level above', () => {
     const [milano, roma, paris, oslo, madrid] = [
       project(9.2, 45.5)!,
       project(12.5, 41.9)!,
@@ -76,16 +78,41 @@ describe('the map of the radio', () => {
     const continent = focus(europe);
     expect(continent.k).toBeGreaterThan(1);
     // Italy fills the map: its cities far apart, both in view.
-    const italy = focus(europe, { country: [milano, roma] });
+    const italy = focus(europe, [milano, roma]);
     expect(italy.k).toBeGreaterThan(continent.k * 2);
     const [m, r] = [place(milano, italy)!, place(roma, italy)!];
-    expect(r.top - m.top).toBeGreaterThan(10);
-    // A city keeps the zoom, or the continent's when that is closer.
-    expect(focus(europe, { city: paris, k: 1 }).k).toBe(continent.k);
-    const city = focus(europe, { city: paris, k: 9 });
-    expect(city.k).toBe(9);
-    const middle = place(paris, city)!;
+    expect(r.top - m.top).toBeGreaterThan(25);
+    // A country of one place comes close too, and one without coordinates stays at its continent.
+    expect(focus(europe, [paris]).k).toBeGreaterThan(continent.k);
+    expect(focus(europe, [])).toEqual(continent);
+    // A city keeps the zoom, or its country's when that is closer.
+    expect(focus(europe, [milano, roma], roma).k).toBe(italy.k);
+    const city = focus(europe, [milano, roma], roma, 40);
+    expect(city.k).toBe(40);
+    const middle = place(roma, city)!;
     expect([middle.left, middle.top].map(Math.round)).toEqual([50, 50]);
+  });
+
+  it('leaves room on a phone for the labels at the sides of a wide country', () => {
+    const PHONE = 358;
+    const oceania = [project(134, -25)!, project(174, -41)!, project(178, -18)!];
+    const australia = [
+      { at: project(121, -28)!, label: labelWidth('Western Australia', '120') },
+      { at: project(147, -33)!, label: labelWidth('New South Wales', '310') },
+      { at: project(152, -26)!, label: labelWidth('Queensland', '180') }
+    ];
+    const view = focus(
+      oceania,
+      australia.map(({ at, label }) => [...at, room(label, PHONE)])
+    );
+    expect(view.k).toBeGreaterThan(focus(oceania).k);
+    for (const { at, label } of australia) {
+      const x = (place(at, view)!.left / 100) * PHONE;
+      expect(x - label / 2).toBeGreaterThanOrEqual(0);
+      expect(x + label / 2).toBeLessThanOrEqual(PHONE);
+    }
+    // A name wider than the map takes a third of it at most, on each side.
+    expect(room(500, PHONE)).toBeCloseTo(WIDTH / 3);
   });
 
   it('zooms around a point, which stays where it is', () => {

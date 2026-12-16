@@ -28,14 +28,17 @@ pub const MAX_BYTES: usize = 1 << 20;
 /// The largest side of a logo, in pixels, once re-encoded.
 pub const SIZE: u32 = 128;
 /// The largest side of a logo as downloaded: a bigger image is refused before it is decoded.
-const MAX_SIDE: u32 = 4096;
+const MAX_SIDE: u32 = 2048;
+/// The most bytes a decode allocates: the pixels of the largest logo, 16 bits a channel in RGBA.
+const MAX_DECODED: u64 = 32 << 20;
 /// The longest download of a logo.
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// How long a logo that could not be had stays a placeholder before it is tried again.
 const RETRY_AFTER: Duration = Duration::from_hours(24);
-/// Logos decoded at once. A decode can take 128 MiB (4096 pixels a side, 16 bits a channel), so
-/// this bounds the memory of the logos whatever the number of requests. Downloads are not bounded:
-/// each holds at most [`MAX_BYTES`], and a slow host must not delay the logos of other hosts.
+/// Logos decoded at once. A decode takes at most [`MAX_DECODED`] bytes of pixels (2048 pixels a
+/// side, 16 bits a channel), so 4 take about 128 MiB whatever the number of requests. Downloads are
+/// not bounded: each holds at most [`MAX_BYTES`], and a slow host must not delay the logos of other
+/// hosts.
 const AT_ONCE: usize = 4;
 
 /// A logo to send.
@@ -183,7 +186,7 @@ pub async fn fetch(
     .map_err(|e| e.to_string())?
 }
 
-/// The image in `bytes` (PNG, JPEG, GIF, WebP, ICO or BMP, at most 4096 pixels a side) as a PNG of
+/// The image in `bytes` (PNG, JPEG, GIF, WebP, ICO or BMP, at most 2048 pixels a side) as a PNG of
 /// at most [`SIZE`] pixels a side. Re-encoding drops anything but the pixels.
 pub fn reencode(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let not_image = |e: image::ImageError| format!("not an image: {e}");
@@ -193,6 +196,7 @@ pub fn reencode(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let mut limits = Limits::default();
     limits.max_image_width = Some(MAX_SIDE);
     limits.max_image_height = Some(MAX_SIDE);
+    limits.max_alloc = Some(MAX_DECODED);
     reader.limits(limits);
     let image = reader.decode().map_err(not_image)?;
     let image = if image.width() > SIZE || image.height() > SIZE {

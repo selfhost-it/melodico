@@ -39,6 +39,11 @@ async fn the_radio_page_browses_the_catalog() {
     assert_eq!(overview["stations"], 2);
     assert_eq!(overview["countries"], 2);
     assert_eq!(overview["continents"][0]["code"], "EU");
+    let france = &overview["continents"][0]["countries"][0];
+    assert_eq!(
+        (&france["countrycode"], &france["stations"]),
+        (&"FR".into(), &1.into())
+    );
     let places = get("places?continent=EU").await;
     assert_eq!(places.as_array().unwrap().len(), 2);
     assert_eq!(places[0]["place"], "Paris");

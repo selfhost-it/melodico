@@ -12,7 +12,9 @@ use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
-pub use render::{MAX_PIXELS, background_permit, decode, dimensions, permit};
+use tokio::sync::Semaphore;
+
+pub use render::{BACKGROUND_DECODES, MAX_PIXELS, background_permit, decode, dimensions, permit};
 
 use cache::Cache;
 
@@ -73,9 +75,15 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// Images the cache lacks, made at once: each holds its source, up to 32 MiB, while it waits for a
+/// decode. As many as the decodes, so more would only wait there.
+const MISSES_AT_ONCE: usize = 4;
+
 /// The image service.
 pub struct Images {
     cache: Arc<Cache>,
+    /// [`MISSES_AT_ONCE`] permits to read a source and make an image of it.
+    misses: Arc<Semaphore>,
 }
 
 impl Images {
@@ -83,6 +91,7 @@ impl Images {
     pub fn new(data_dir: &Path, max_bytes: u64) -> Self {
         Self {
             cache: Arc::new(Cache::new(data_dir.join("cache/images"), max_bytes)),
+            misses: Arc::new(Semaphore::new(MISSES_AT_ONCE)),
         }
     }
 
@@ -106,9 +115,22 @@ impl Images {
         if !SIZES.contains(&size) {
             return Err(Error::Invalid(format!("size {size}")));
         }
+        let internal = |e: &dyn fmt::Display| Error::Internal(e.to_string());
         let cache = self.cache.clone();
         let name = format!("{hash}-{size}.{}", format.extension());
+        let cached = tokio::task::spawn_blocking({
+            let (cache, name) = (cache.clone(), name.clone());
+            move || cache.read(&name)
+        });
+        if let Some(bytes) = cached.await.map_err(|e| internal(&e))? {
+            return Ok(bytes);
+        }
+        // A request dropped while it waits here starts no work.
+        let turn = self.misses.clone().acquire_owned().await;
+        let turn = turn.map_err(|e| internal(&e))?;
         tokio::task::spawn_blocking(move || {
+            let _turn = turn;
+            // Another request may have made it meanwhile.
             if let Some(bytes) = cache.read(&name) {
                 return Ok(bytes);
             }
@@ -118,7 +140,7 @@ impl Images {
             Ok(bytes)
         })
         .await
-        .map_err(|e| Error::Internal(e.to_string()))?
+        .map_err(|e| internal(&e))?
     }
 
     /// The bytes the cache takes now.

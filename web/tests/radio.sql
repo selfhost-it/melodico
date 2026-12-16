@@ -20,4 +20,6 @@ VALUES
 -- stations in the cell of 1 degree that holds most of them.
 INSERT INTO radio_places (countrycode, place, lat, long)
 VALUES ('IT', 'Roma', 41.85, 12.45), ('IT', 'Milano', 45.5, 9.2), ('FR', 'Paris', 48.9, 2.3),
-  ('US', 'Boston', 42.4, -71.1), ('BR', 'Rio De Janeiro', -22.9, -43.2);
+  ('US', 'Boston', 42.4, -71.1), ('BR', 'Rio De Janeiro', -22.9, -43.2),
+  ('IT', NULL, 41.85, 12.45), ('FR', NULL, 48.9, 2.3), ('US', NULL, 42.4, -71.1),
+  ('BR', NULL, -22.9, -43.2);

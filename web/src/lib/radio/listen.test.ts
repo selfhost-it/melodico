@@ -37,8 +37,10 @@ describe('the radio', () => {
     expect(audio.src).toBe(streamOf('a'));
     expect(r.state).toBe('loading');
     expect(r.playing('a')).toBe(true);
+    expect([...r.heard]).toEqual([]);
     audio.emit('playing');
     expect(r.state).toBe('playing');
+    expect([...r.heard]).toEqual(['a']);
     r.toggle(station('a'));
     expect(r.state).toBe('idle');
     expect(audio.paused).toBe(true);

@@ -1,6 +1,6 @@
 use std::fs;
 
-use super::{folder_image, hash, read};
+use super::{folder_image, hash, hash_file, read};
 
 #[test]
 fn a_folder_image_is_cover_folder_or_front_in_any_case() {
@@ -31,6 +31,18 @@ fn the_hash_is_the_sha256_of_the_content() {
         hash(b"abc"),
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     );
+}
+
+#[test]
+fn the_hash_of_a_file_is_the_one_of_its_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cover.jpg");
+    // More than one piece, the last one not full.
+    let bytes: Vec<u8> = (0..=250).cycle().take(200_000).collect();
+    for bytes in [&bytes[..], b""] {
+        fs::write(&path, bytes).unwrap();
+        assert_eq!(hash_file(&path).unwrap(), hash(bytes));
+    }
 }
 
 #[test]

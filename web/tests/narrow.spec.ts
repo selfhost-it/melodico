@@ -75,7 +75,7 @@ test.describe('at 320 px', () => {
     await newUser(page, `griglie-radio-${browserName}`);
     await catalog(page);
     await page.goto('/radio');
-    const fresh = page.getByRole('region', { name: 'Nuove stazioni da scoprire' });
+    const fresh = page.getByRole('region', { name: '6 stazioni nel mondo' });
     await expect(fresh.getByRole('listitem').first()).toBeVisible();
     expect(await overflow(page)).toBeLessThanOrEqual(0);
     await page.getByRole('searchbox', { name: 'Cerca un luogo o una stazione' }).fill('rom');

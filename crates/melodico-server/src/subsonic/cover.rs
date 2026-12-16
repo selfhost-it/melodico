@@ -102,9 +102,9 @@ fn cover(state: &AppState, saved: Option<Saved>) -> Option<Source> {
 /// say): the one of the web app, [`artist_picture`].
 async fn picture(state: &AppState, id: i64) -> Result<Option<Source>, Error> {
     let picture = artist_picture(state, id).await.map_err(Error::internal)?;
-    Ok(picture.map(|(_, hash, bytes)| Source {
+    Ok(picture.map(|(_, hash, path)| Source {
         hash,
-        load: Box::new(move || Ok(bytes)),
+        load: Box::new(move || std::fs::read(path)),
     }))
 }
 

@@ -24,10 +24,10 @@ hmac = "0.13.0"
 hyper-util = { version = "0.1.21", features = ["server-auto", "server-graceful", "service", "tokio", "http1"] }
 ipnet = "2.12.3"
 jiff = "1.1.0"
-melodico-core = { version = "0.1.0-rc.10", path = "../melodico-core" }
-melodico-media = { version = "0.1.0-rc.10", path = "../melodico-media" }
-melodico-providers = { version = "0.1.0-rc.10", path = "../melodico-providers" }
-melodico-scanner = { version = "0.1.0-rc.10", path = "../melodico-scanner" }
+melodico-core = { version = "0.1.0-rc.11", path = "../melodico-core" }
+melodico-media = { version = "0.1.0-rc.11", path = "../melodico-media" }
+melodico-providers = { version = "0.1.0-rc.11", path = "../melodico-providers" }
+melodico-scanner = { version = "0.1.0-rc.11", path = "../melodico-scanner" }
 # Without its HTTP clients: the OIDC client sends its requests with reqwest 0.13 (src/oidc.rs).
 openidconnect = { version = "4.1.0", default-features = false }
 quick-xml = "0.42.0"
@@ -55,10 +55,10 @@ image = { version = "0.25.10", default-features = false, features = ["jpeg", "pn
 md-5 = "0.11.0"
 # Without preserve-order: it would change the order of the keys of serde_json everywhere in the tests.
 oas3 = { version = "0.22.0", default-features = false }
-melodico-media = { version = "0.1.0-rc.10", path = "../melodico-media", features = ["test-util"] }
+melodico-media = { version = "0.1.0-rc.11", path = "../melodico-media", features = ["test-util"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "cookies"] }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite"] }
-synthlib = { version = "0.1.0-rc.10", path = "../../tools/synthlib" }
+synthlib = { version = "0.1.0-rc.11", path = "../../tools/synthlib" }
 tempfile = "3"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "process", "test-util"] }
 tower = { version = "0.5.3", features = ["util"] }

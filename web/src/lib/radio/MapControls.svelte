@@ -145,8 +145,9 @@
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
-      gap: var(--space-2);
-      margin-top: var(--space-3);
+      /* One row on a phone 390 px wide. */
+      gap: 6px 0;
+      margin: var(--space-2);
     }
 
     .zoom,

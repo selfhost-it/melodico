@@ -6,14 +6,17 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
+use std::sync::OnceLock;
 
 use melodico_core::db::Db;
+use melodico_media::images;
 use rayon::prelude::*;
+use rayon::{ThreadPool, ThreadPoolBuilder};
 use sqlx::SqliteConnection;
 
 use super::{Cover, choose, folder_image};
 use crate::progress::Observer;
-use crate::scan::{ScanError, blocking};
+use crate::scan::{ScanError, blocking, blocking_in};
 use crate::scope::Scope;
 
 /// Albums whose cover is chosen between two checks of the observer.
@@ -65,15 +68,15 @@ pub async fn update(
     .await?;
     let mut work = Vec::with_capacity(changed.len());
     for (album, now) in changed {
-        let first = sqlx::query!(
-            r#"SELECT path, has_embedded_cover AS "cover: bool" FROM tracks
+        let first = sqlx::query_scalar!(
+            "SELECT path FROM tracks
                WHERE album_id = ? AND missing_since IS NULL
-               ORDER BY disc_no, track_no, path LIMIT 1"#,
+               ORDER BY disc_no, track_no, path LIMIT 1",
             album.id
         )
         .fetch_optional(db.read())
         .await?;
-        work.push((album, now, first.map(|t| (t.path, t.cover))));
+        work.push((album, now, first));
     }
     let mut chosen: Vec<(Album, String, Cover)> = Vec::with_capacity(work.len());
     let mut left = Vec::new();
@@ -92,12 +95,11 @@ pub async fn update(
             break;
         }
         let root = root.clone();
-        let done: Vec<_> = blocking(move || {
+        let done: Vec<_> = blocking_in(cover_pool(), move || {
             chunk
                 .into_par_iter()
                 .map(|(album, now, first)| {
-                    let first = first.as_ref().map(|(path, cover)| (path.as_str(), *cover));
-                    let cover = choose(&root, &album.dir, first);
+                    let cover = choose(&root, &album.dir, first.as_deref());
                     (album, now, cover)
                 })
                 .collect()
@@ -117,6 +119,19 @@ pub async fn update(
     }
     tx.commit().await?;
     Ok(left.is_empty())
+}
+
+/// The threads that choose covers: as many as the images a scan decodes at once, so no thread holds
+/// the bytes of an image while it waits for its turn to decode it.
+fn cover_pool() -> &'static ThreadPool {
+    static POOL: OnceLock<ThreadPool> = OnceLock::new();
+    POOL.get_or_init(|| {
+        ThreadPoolBuilder::new()
+            .num_threads(images::BACKGROUND_DECODES)
+            .thread_name(|n| format!("cover-{n}"))
+            .build()
+            .expect("the cover threads start")
+    })
 }
 
 /// Saves the stamp of the folder image of the album `id`; none makes the next scan choose again.

@@ -13,6 +13,14 @@ use super::{RadioBrowser, USER_AGENT};
 /// A fake server that answers every request with `status` and the request's User-Agent and
 /// query, and counts the requests.
 async fn fake(status: StatusCode) -> (Url, Arc<AtomicUsize>) {
+    fake_with(move |request| (status, request)).await
+}
+
+/// A fake server that answers every request with `answer` of the request's User-Agent and query,
+/// and counts the requests.
+async fn fake_with(
+    answer: impl Fn(String) -> (StatusCode, String) + Clone + Send + Sync + 'static,
+) -> (Url, Arc<AtomicUsize>) {
     let hits = Arc::new(AtomicUsize::new(0));
     let counter = hits.clone();
     let app = Router::new().route(
@@ -20,12 +28,8 @@ async fn fake(status: StatusCode) -> (Url, Arc<AtomicUsize>) {
         get(move |headers: HeaderMap, uri: Uri| {
             counter.fetch_add(1, Ordering::SeqCst);
             let agent = headers["user-agent"].to_str().unwrap().to_owned();
-            async move {
-                (
-                    status,
-                    format!("{agent} {}", uri.query().unwrap_or_default()),
-                )
-            }
+            let answer = answer(format!("{agent} {}", uri.query().unwrap_or_default()));
+            async move { answer }
         }),
     );
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -90,6 +94,16 @@ async fn a_server_that_does_not_answer_passes_the_request_to_the_next() {
     stations(&client).await.unwrap();
     assert_eq!(failures.load(Ordering::SeqCst), 1);
     assert_eq!(answers.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn an_answer_over_the_limit_passes_the_request_to_the_next() {
+    let (huge, refused) = fake_with(|_| (StatusCode::OK, " ".repeat(9 << 20))).await;
+    let (working, answers) = fake(StatusCode::OK).await;
+    let client = RadioBrowser::new(vec![huge, working]).unwrap();
+    assert!(stations(&client).await.unwrap().ends_with("limit=2"));
+    assert_eq!(refused.load(Ordering::SeqCst), 1);
+    assert_eq!(answers.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]

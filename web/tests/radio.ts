@@ -23,52 +23,82 @@ export async function catalog(page: Page): Promise<void> {
   }).toPass();
 }
 
-// A dense Europe, as a real catalog has it: cities near each other, the Netherlands and Italy alone
-// in the cell of their main city.
-export const EUROPE: [string, string | null, number, number, number][] = [
-  ['NL', null, 52.25, 5, 677],
-  ['GB', 'London', 51.5, -0.1, 318],
-  ['DE', null, 51.1, 10.4, 400],
-  ['IT', null, 41.9, 12.5, 300],
-  ['FR', 'Paris', 48.86, 2.35, 254],
-  ['DE', 'Berlin', 52.5, 13.4, 221],
-  ['PT', null, 39.4, -8.2, 159],
-  ['IT', 'Milano', 45.46, 9.19, 142],
-  ['ES', 'Madrid', 40.4, -3.7, 136],
-  ['IT', 'Roma', 41.9, 12.5, 117],
-  ['NL', 'Amsterdam', 52.37, 4.9, 104],
-  ['DE', 'Köln', 50.94, 6.96, 90],
-  ['BE', 'Bruxelles', 50.85, 4.35, 80],
-  ['DE', 'Hamburg', 53.55, 10, 70],
-  ['NL', 'Rotterdam', 51.92, 4.48, 60],
-  ['PT', 'Lisboa', 38.72, -9.14, 60],
-  ['NO', 'Oslo', 59.9, 10.75, 58],
-  ['DE', 'Düsseldorf', 51.23, 6.78, 50],
-  ['NL', 'Den Haag', 52.08, 4.3, 40],
-  ['NL', 'Utrecht', 52.09, 5.12, 35]
-];
+/** The bar of the place chosen, under the map: one selector per level. */
+export const bar = (page: Page) => page.getByRole('group', { name: 'Luogo scelto' });
 
-/** The radio page with Europe open on the places above. */
+/** Waits for the selectors of the bar to show `names`, from the continent down. */
+export async function chosen(page: Page, names: string[]): Promise<void> {
+  await expect(bar(page).getByRole('combobox')).toHaveText(
+    names.map((name) => new RegExp(`${name}\\s*$`))
+  );
+}
+
+// A dense Europe, as a real catalog has it: countries near each other, and places at one point.
+export const COUNTRIES: [string, number, number, number][] = [
+  ['NL', 52.25, 5, 677],
+  ['DE', 51.1, 10.4, 621],
+  ['IT', 41.9, 12.5, 617],
+  ['GB', 51.5, -0.1, 318],
+  ['FR', 48.86, 2.35, 254],
+  ['PT', 39.4, -8.2, 159],
+  ['ES', 40.4, -3.7, 136],
+  ['CH', 47.4, 8.5, 90],
+  ['BE', 50.85, 4.35, 80],
+  ['AT', 48.2, 16.4, 70],
+  ['CZ', 50.1, 14.4, 60],
+  ['NO', 59.9, 10.75, 58],
+  ['LU', 49.6, 6.1, 12]
+];
+const PLACES: Record<string, [string, number, number, number][]> = {
+  NL: [
+    ['Noord-Holland', 52.37, 4.9, 204],
+    ['Amsterdam', 52.37, 4.9, 104],
+    ['Rotterdam', 51.92, 4.48, 60],
+    ['Den Haag', 52.08, 4.3, 40],
+    ['Utrecht', 52.09, 5.12, 35]
+  ],
+  IT: [
+    ['Milano', 45.46, 9.19, 142],
+    ['Roma', 41.9, 12.5, 117],
+    ['Lazio', 41.9, 12.5, 90]
+  ]
+};
+
+/** The radio page with Europe open on the countries above. */
 export async function europe(page: Page, name: string): Promise<Locator> {
   await newUser(page, name);
   await catalog(page);
-  await page.route(
-    (url) => url.pathname === '/api/radio/places' && url.searchParams.get('continent') === 'EU',
-    (route) =>
-      route.fulfill({
-        json: EUROPE.map(([countrycode, place, lat, long, stations]) => ({
-          continent: 'EU',
-          countrycode,
-          place,
-          lat,
-          long,
-          stations
-        }))
-      })
+  const countries = COUNTRIES.map(([countrycode, lat, long, stations]) => ({
+    countrycode,
+    lat,
+    long,
+    stations
+  }));
+  const stations = countries.reduce((sum, c) => sum + c.stations, 0);
+  await page.route('**/api/radio/overview', (route) =>
+    route.fulfill({
+      json: {
+        stations,
+        countries: countries.length,
+        continents: [{ code: 'EU', stations, countries }]
+      }
+    })
   );
+  await page.route(/\/api\/radio\/places\?country=/, (route) => {
+    const countrycode = new URL(route.request().url()).searchParams.get('country')!;
+    const places = (PLACES[countrycode] ?? []).map(([place, lat, long, stations]) => ({
+      continent: 'EU',
+      countrycode,
+      place,
+      lat,
+      long,
+      stations
+    }));
+    return route.fulfill({ json: places });
+  });
   await page.goto('/radio');
   const map = page.getByRole('region', { name: 'Mappa delle radio' });
-  await map.getByRole('button', { name: 'Europa: 4 stazioni. Apri' }).click();
+  await map.getByRole('button', { name: 'Europa: 3.152 stazioni. Apri' }).click();
   await expect(map.getByRole('button', { name: 'Paesi Bassi: 677 stazioni' })).toBeVisible();
   return map;
 }

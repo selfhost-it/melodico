@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "WITH chosen AS (\n               SELECT c.continent, s.countrycode, s.place, count(*) AS stations\n               FROM radio_stations AS s JOIN radio_countries AS c ON c.countrycode = s.countrycode\n               WHERE (?1 IS NULL OR c.continent = ?1)\n                 AND (?2 IS NULL OR instr(lower(s.place), lower(?2)) > 0\n                      OR instr(lower(s.country), lower(?2)) > 0)\n                 AND (?4 IS NULL OR s.countrycode = ?4)\n                 AND (?5 IS NULL OR s.place = ?5 OR (?5 = '' AND s.place IS NULL))\n               GROUP BY s.countrycode, s.place\n               ORDER BY 4 DESC, s.place IS NULL, s.place LIMIT ?3\n           )\n           SELECT p.continent AS \"continent!: String\", p.countrycode AS \"countrycode!: String\",\n                  p.place AS \"place?: String\", l.lat AS \"lat?: f64\", l.long AS \"long?: f64\",\n                  p.stations AS \"stations!: i64\"\n           FROM chosen AS p\n           LEFT JOIN radio_places AS l ON l.countrycode = p.countrycode AND l.place IS p.place\n           ORDER BY p.stations DESC, p.place IS NULL, p.place",
+  "query": "WITH chosen AS (\n               SELECT c.continent, s.countrycode, s.place, count(*) AS stations\n               FROM radio_stations AS s JOIN radio_countries AS c ON c.countrycode = s.countrycode\n               WHERE (?1 IS NULL OR c.continent = ?1)\n                 AND (?2 IS NULL OR instr(lower(s.place), lower(?2)) > 0\n                      OR instr(lower(s.country), lower(?2)) > 0)\n                 AND (?4 IS NULL OR s.countrycode = ?4)\n                 AND (?5 IS NULL OR s.place = ?5 OR (?5 = '' AND s.place IS NULL))\n               GROUP BY s.countrycode, s.place\n               ORDER BY ?4 IS NOT NULL AND s.place IS NULL, 4 DESC, s.place IS NULL, s.place\n               LIMIT ?3\n           )\n           SELECT p.continent AS \"continent!: String\", p.countrycode AS \"countrycode!: String\",\n                  p.place AS \"place?: String\", l.lat AS \"lat?: f64\", l.long AS \"long?: f64\",\n                  p.stations AS \"stations!: i64\"\n           FROM chosen AS p\n           LEFT JOIN radio_places AS l ON l.countrycode = p.countrycode AND l.place IS p.place\n           ORDER BY p.stations DESC, p.place IS NULL, p.place",
   "describe": {
     "columns": [
       {
@@ -77,5 +77,5 @@
       null
     ]
   },
-  "hash": "ce95e91a9d4918f4139e108b51fd17533afc7daf06e7b641e1d5ec1819aa6bfd"
+  "hash": "93c9d97c7d61b715bb188cc3655a70d66d477418993c1b41ffd38bac604015ea"
 }

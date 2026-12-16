@@ -110,9 +110,17 @@ pub fn payload(value: Value) -> Payload {
     }
 }
 
+/// The object of `fields`, moved: `json!` copies the values it is given.
+pub fn object<const N: usize>(fields: [(&str, Value); N]) -> Payload {
+    fields
+        .into_iter()
+        .map(|(name, value)| (name.to_owned(), value))
+        .collect()
+}
+
 /// The HTTP response of `reply` in `format`. Errors are answered with 200 as Subsonic says, but too
 /// many failed sign-ins with 429 and `Retry-After`, like the rest of melodico.
-pub fn respond(reply: &Reply, format: Format) -> Response {
+pub fn respond(reply: Reply, format: Format) -> Response {
     let retry = reply.as_ref().err().and_then(|error| error.retry_after);
     let body = render(reply, format);
     let content_type = match format {
@@ -131,16 +139,16 @@ pub fn respond(reply: &Reply, format: Format) -> Response {
 }
 
 /// The body of `reply` in `format`.
-pub fn render(reply: &Reply, format: Format) -> String {
+pub fn render(reply: Reply, format: Format) -> String {
     let root = envelope(reply);
     match format {
-        Format::Json => json!({ "subsonic-response": root }).to_string(),
+        Format::Json => Value::from(object([("subsonic-response", root.into())])).to_string(),
         Format::Xml => xml(&root),
     }
 }
 
 /// The fields of `subsonic-response`.
-fn envelope(reply: &Reply) -> Payload {
+fn envelope(reply: Reply) -> Payload {
     let mut root = payload(json!({
         "status": if reply.is_ok() { "ok" } else { "failed" },
         "version": VERSION,
@@ -149,7 +157,7 @@ fn envelope(reply: &Reply) -> Payload {
         "openSubsonic": true,
     }));
     match reply {
-        Ok(fields) => root.extend(fields.clone()),
+        Ok(fields) => root.extend(fields),
         Err(error) => {
             let error = json!({ "code": error.code as u16, "message": error.message });
             root.insert("error".to_owned(), error);

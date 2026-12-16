@@ -58,8 +58,8 @@ pub(crate) struct Found {
     stations: Vec<Summary>,
 }
 
-/// `GET /api/radio/overview`: the stations and countries of the catalog, and the stations of each
-/// continent.
+/// `GET /api/radio/overview`: the stations and countries of the catalog, and the continents with their
+/// countries.
 #[utoipa::path(
     get,
     path = "/api/radio/overview",

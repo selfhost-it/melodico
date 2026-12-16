@@ -12,7 +12,7 @@ use super::testing::temp_db;
 #[tokio::test]
 async fn every_connection_gets_the_pragmas() {
     let (_dir, db) = temp_db().await;
-    for pool in [db.read(), db.write()] {
+    for (pool, cache_size) in [(db.read(), -2048), (db.write(), -8192)] {
         let journal: String = sqlx::query_scalar("PRAGMA journal_mode")
             .fetch_one(pool)
             .await
@@ -24,7 +24,7 @@ async fn every_connection_gets_the_pragmas() {
             ("busy_timeout", 5000),
             ("temp_store", 2),
             ("mmap_size", 0),
-            ("cache_size", -8192),
+            ("cache_size", cache_size),
         ] {
             let value: i64 = sqlx::query_scalar(AssertSqlSafe(format!("PRAGMA {pragma}")))
                 .fetch_one(pool)

@@ -1,0 +1,69 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH found AS (\n               SELECT countrycode, count(*) AS stations FROM radio_stations GROUP BY countrycode\n           )\n           SELECT c.continent AS \"continent!: String\", c.countrycode AS \"countrycode!: String\",\n                  l.lat AS \"lat?: f64\", l.long AS \"long?: f64\", f.stations AS \"stations!: i64\"\n           FROM found AS f\n           JOIN radio_countries AS c ON c.countrycode = f.countrycode\n           LEFT JOIN radio_places AS l ON l.countrycode = f.countrycode AND l.place IS NULL\n           ORDER BY f.stations DESC, f.countrycode",
+  "describe": {
+    "columns": [
+      {
+        "name": "continent!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_countries",
+            "name": "continent"
+          }
+        }
+      },
+      {
+        "name": "countrycode!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_countries",
+            "name": "countrycode"
+          }
+        }
+      },
+      {
+        "name": "lat?: f64",
+        "ordinal": 2,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "radio_places",
+            "name": "lat"
+          }
+        }
+      },
+      {
+        "name": "long?: f64",
+        "ordinal": 3,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "radio_places",
+            "name": "long"
+          }
+        }
+      },
+      {
+        "name": "stations!: i64",
+        "ordinal": 4,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "24e51148dbd72d4177648c6fbc35df74c5ab38ca26868196d9a24538d2f21941"
+}

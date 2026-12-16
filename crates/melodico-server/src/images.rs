@@ -139,20 +139,23 @@ pub(crate) async fn artist(
     let picture = artist_picture(&state, id)
         .await
         .map_err(ApiError::internal)?;
-    let Some((reference, hash, bytes)) = picture else {
+    let Some((reference, hash, path)) = picture else {
         return Err(no_cover());
     };
     let immutable = params.v.as_deref() == Some(reference.as_str());
-    respond(&state, &hash, size, immutable, &headers, move || Ok(bytes)).await
+    respond(&state, &hash, size, immutable, &headers, move || {
+        std::fs::read(path)
+    })
+    .await
 }
 
-/// The picture of the artist `id`, its reference and its hash, if it has one (`artists.image_ref`):
-/// `deezer/artists/{image_ref}.jpg` in the Deezer archive, read and never downloaded. The apps
+/// The picture of the artist `id`, if it has one: its reference (`artists.image_ref`), its hash and
+/// its file, `deezer/artists/{image_ref}.jpg` in the Deezer archive, never downloaded. The apps
 /// (`crate::subsonic`) share it.
 pub(crate) async fn artist_picture(
     state: &AppState,
     id: i64,
-) -> Result<Option<(String, String, Vec<u8>)>, String> {
+) -> Result<Option<(String, String, PathBuf)>, String> {
     let image = artists::image_ref(&state.db, id)
         .await
         .map_err(|e| format!("{e:?}"))?;
@@ -162,11 +165,17 @@ pub(crate) async fn artist_picture(
         return Ok(None);
     };
     let path = state.data_dir.join(format!("deezer/artists/{image}.jpg"));
-    match tokio::fs::read(&path).await {
-        Ok(bytes) => Ok(Some((image, covers::hash(&bytes), bytes))),
+    match hash_file(path.clone()).await {
+        Ok(hash) => Ok(Some((image, hash, path))),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("{}: {e}", path.display())),
     }
+}
+
+/// [`covers::hash_file`] off the async threads. The image itself is read only in its turn, by the
+/// `load` of the image service.
+async fn hash_file(path: PathBuf) -> io::Result<String> {
+    tokio::task::spawn_blocking(move || covers::hash_file(&path)).await?
 }
 
 /// `GET /api/deezer/albums/{id}/cover?size=…`: the cover of an album that a Deezer search found,
@@ -195,16 +204,11 @@ pub(crate) async fn deezer_album(
     };
     let file = state.deezer.cover(&album).await.map_err(deezer_error)?;
     let file = file.ok_or_else(no_cover)?;
-    let bytes = tokio::fs::read(&file).await.map_err(ApiError::internal)?;
+    let hash = hash_file(file.clone()).await.map_err(ApiError::internal)?;
     // The archive never changes a saved cover.
-    respond(
-        &state,
-        &covers::hash(&bytes),
-        size,
-        true,
-        &headers,
-        move || Ok(bytes),
-    )
+    respond(&state, &hash, size, true, &headers, move || {
+        std::fs::read(file)
+    })
     .await
 }
 
@@ -231,11 +235,12 @@ pub(crate) async fn deezer_artist(
     let size = size(&params)?;
     let artist = state.deezer.saved_artist(id).await.ok_or_else(no_cover)?;
     let file = state.deezer.picture(&artist).await.map_err(deezer_error)?;
-    let bytes = tokio::fs::read(file.ok_or_else(no_cover)?)
-        .await
-        .map_err(ApiError::internal)?;
-    let hash = covers::hash(&bytes);
-    respond(&state, &hash, size, true, &headers, move || Ok(bytes)).await
+    let file = file.ok_or_else(no_cover)?;
+    let hash = hash_file(file.clone()).await.map_err(ApiError::internal)?;
+    respond(&state, &hash, size, true, &headers, move || {
+        std::fs::read(file)
+    })
+    .await
 }
 
 fn no_cover() -> ApiError {

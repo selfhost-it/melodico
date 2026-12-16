@@ -10,11 +10,13 @@
   import { toast } from '../../../lib/components/toast.svelte';
   import { m } from '../../../lib/paraglide/messages';
   import {
+    current,
     overview,
-    placeAt,
     places,
     radioKey,
     samePlace,
+    spotAt,
+    spotOf,
     type Place,
     type Spot
   } from '../../../lib/radio/catalog';
@@ -23,7 +25,7 @@
   import FreshStations from '../../../lib/radio/FreshStations.svelte';
   import { appRadio } from '../../../lib/radio/listen.svelte';
   import { surprise } from '../../../lib/radio/mine';
-  import PlaceList from '../../../lib/radio/PlaceList.svelte';
+  import PlaceBar from '../../../lib/radio/PlaceBar.svelte';
   import RadioMap from '../../../lib/radio/RadioMap.svelte';
   import SearchResults from '../../../lib/radio/SearchResults.svelte';
   import StationActions from '../../../lib/radio/StationActions.svelte';
@@ -31,8 +33,8 @@
   import PageState from '../../../lib/shell/PageState.svelte';
   import { meQuery } from '../../../lib/shell/session';
 
-  // The Radio page: the search, the favorites, the map of the catalog
-  // and its stations.
+  // The Radio page: the search, the favorites, and one card with the map of the catalog, the bar of the
+  // place chosen and its stations. The map and the bar share `spot`, and read it as `now`.
   let spot = $state<Spot>({});
   let text = $state('');
   let q = $state('');
@@ -48,17 +50,29 @@
     enabled: !!me.data && !denied
   }));
   const around = createQuery(() => ({
-    queryKey: [...radioKey, 'places', spot.continent ?? null],
-    queryFn: () => places(spot.continent!),
-    enabled: !!spot.continent
+    queryKey: [...radioKey, 'places', spot.country ?? null],
+    queryFn: () => places(spot.country!),
+    enabled: !!spot.country
   }));
-  // The places of the continent with the most stations, and the chosen one when it has fewer: the search
-  // and the player open any place.
-  const here = $derived.by(() => {
-    const list = spot.continent ? around.data : undefined;
-    const chosen = spot.place;
-    return list && chosen && !list.some((p) => samePlace(p, chosen)) ? [...list, chosen] : list;
+  // The stations without a place belong to the country alone.
+  const most = $derived((around.data ?? []).filter((p) => p.place));
+  const listed = $derived(most.find((p) => samePlace(p, spot.place)));
+  // The place chosen when it has fewer stations than those: the search and the player open any place.
+  const beyond = createQuery(() => {
+    const { country, place } = spot;
+    return {
+      queryKey: [...radioKey, 'places', country ?? null, place?.place ?? null],
+      queryFn: () => places(country!, place!.place!),
+      enabled: around.isSuccess && !!place && !listed
+    };
   });
+  // The place chosen with its stations of now: an update of the catalog can change or remove it.
+  const chosen = $derived(listed ?? (beyond.data ? beyond.data[0] : spot.place));
+  const here = $derived.by(() => {
+    if (!spot.country || around.isPending) return undefined;
+    return chosen && !listed ? [...most, chosen] : most;
+  });
+  const now = $derived(summary.data ? current(summary.data, spot, chosen) : spot);
 
   // The search waits for a pause in the typing.
   $effect(() => {
@@ -68,8 +82,18 @@
   });
 
   function open(place: Place) {
-    spot = { continent: place.continent, place };
+    spot = spotOf(place);
     text = q = '';
+  }
+
+  /** Looks a place up, then opens it: a late answer gives way to a newer lookup and to a choice. */
+  let lookup = 0;
+  async function find(country: string, place?: string | null): Promise<boolean> {
+    const [before, mine] = [spot, ++lookup];
+    const found = await spotAt(country, place ?? undefined).catch(() => {});
+    if (!found || spot !== before || lookup !== mine) return false;
+    spot = found;
+    return true;
   }
 
   // "Mostra sulla mappa" of the player links to a place here: `?country=IT&place=Roma`.
@@ -77,13 +101,9 @@
   let arriving = $state(false);
   async function follow(url: typeof page.url) {
     const country = url.searchParams.get('country');
-    if (!country) return;
-    const before = spot;
-    const place = await placeAt(country, url.searchParams.get('place') ?? '').catch(() => {});
-    // A late answer gives way to a newer link and to a choice made here meanwhile.
-    if (!place || url.href !== page.url.href || spot !== before) return;
-    open(place);
-    arriving = true;
+    // The page without a place, from the sidebar: the link before it counts no more.
+    if (!country) lookup++;
+    else if (await find(country, url.searchParams.get('place'))) arriving = true;
   }
   // On a reload or in a new tab the page mounts after the navigation, once the user is known.
   onMount(() => void follow(page.url));
@@ -99,9 +119,11 @@
   async function surprise_() {
     const found = await surprise();
     if (!found) return void toast(m.radio_surprise_none());
-    spot = found.continent ? { continent: found.continent } : {};
+    const { countrycode: country, name, place } = found.station;
+    spot = found.continent ? { continent: found.continent, country } : {};
     radio.play(found.station);
-    toast(m.radio_surprise_playing({ name: found.station.name }));
+    toast(m.radio_surprise_playing({ name }));
+    if (place) await find(country, place);
   }
 </script>
 
@@ -137,7 +159,7 @@
         />
       </div>
     </div>
-    {#if q}<SearchResults {q} onplace={open} />{/if}
+    {#if q}<SearchResults {q} overview={summary.data} onplace={open} />{/if}
     {#if me.data && me.data.role !== 'listener'}<Favorites />{/if}
     <PageState
       loading={summary.isPending}
@@ -153,16 +175,27 @@
         <section class="explore" bind:this={explore} aria-labelledby="radio-explore">
           <h2 id="radio-explore">{m.radio_explore_title()}</h2>
           <p>{m.radio_explore_description()}</p>
-          <RadioMap overview={summary.data} places={here} bind:spot>
-            {#snippet corner()}
-              <Button icon="shuffle" onclick={surprise_}>{m.radio_surprise()}</Button>
-            {/snippet}
-          </RadioMap>
-          <PlaceList overview={summary.data} places={here} bind:spot />
+          <div class="card">
+            <RadioMap
+              overview={summary.data}
+              places={here}
+              bind:spot={() => now, (next) => (spot = next)}
+            >
+              {#snippet corner()}
+                <Button icon="shuffle" onclick={surprise_}>{m.radio_surprise()}</Button>
+              {/snippet}
+            </RadioMap>
+            <PlaceBar
+              overview={summary.data}
+              places={here}
+              bind:spot={() => now, (next) => (spot = next)}
+            />
+            <FreshStations spot={now}>
+              {#snippet actions(station)}<StationActions {station} />{/snippet}
+            </FreshStations>
+          </div>
+          <p id="radio-map-keys" class="keys">{m.radio_map_keys()}</p>
         </section>
-        <FreshStations {spot}>
-          {#snippet actions(station)}<StationActions {station} />{/snippet}
-        </FreshStations>
       {/if}
     </PageState>
   {/if}
@@ -203,8 +236,20 @@
     font-size: var(--font-size-h3);
   }
 
-  .explore p {
+  .explore > p {
     margin: var(--space-1) 0 var(--space-4);
     color: var(--text-muted);
+  }
+
+  .card {
+    overflow: hidden;
+    border: 1px solid var(--white-08);
+    border-radius: var(--radius-island);
+    background: var(--surface-sidebar);
+  }
+
+  .explore > .keys {
+    margin: var(--space-3) 0 0;
+    font-size: var(--font-size-sm);
   }
 </style>

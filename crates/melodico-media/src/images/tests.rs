@@ -1,9 +1,10 @@
 use std::fs::{self, File};
 use std::io::Cursor;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, SystemTime};
 
-use image::{ImageFormat, Rgb, RgbImage};
+use image::{ColorType, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
 
 use super::cache::Cache;
 use super::render::{fit, render};
@@ -90,6 +91,25 @@ fn an_image_is_resized_and_encoded() {
 }
 
 #[test]
+fn a_webp_is_rgb_unless_its_source_has_transparency() {
+    let webp = render(&png(1024, 1024), 512, Format::WebP).unwrap();
+    let image = image::load_from_memory(&webp).unwrap();
+    assert_eq!(image.color(), ColorType::Rgb8);
+    assert_eq!((image.width(), image.height()), (512, 512));
+    let near = |pixel: &Rgb<u8>| (0..3).all(|c| pixel[c].abs_diff([200, 40, 40][c]) <= 1);
+    assert!(image.to_rgb8().pixels().all(near));
+
+    let mut source = RgbaImage::from_pixel(64, 64, Rgba([200, 40, 40, 255]));
+    source.put_pixel(3, 5, Rgba([0, 0, 0, 0]));
+    let mut out = Cursor::new(Vec::new());
+    source.write_to(&mut out, ImageFormat::Png).unwrap();
+    let webp = render(out.get_ref(), 64, Format::WebP).unwrap();
+    let image = image::load_from_memory(&webp).unwrap();
+    assert_eq!(image.color(), ColorType::Rgba8);
+    assert_eq!(image.to_rgba8(), source);
+}
+
+#[test]
 fn the_dimensions_come_from_the_header() {
     // A header without its pixels: nothing is decoded.
     assert_eq!(
@@ -144,6 +164,67 @@ async fn an_image_is_made_once_then_read_from_the_cache() {
         .await
         .unwrap();
     assert_eq!(cached, made);
+}
+
+#[tokio::test]
+async fn at_most_4_sources_are_read_at_once() {
+    let data = tempfile::tempdir().unwrap();
+    let images = Arc::new(Images::new(data.path(), 1 << 20));
+    let (running, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let requests: Vec<_> = (0..50)
+        .map(|n| {
+            let (images, running, most) = (images.clone(), running.clone(), most.clone());
+            tokio::spawn(async move {
+                let load = move || {
+                    most.fetch_max(running.fetch_add(1, SeqCst) + 1, SeqCst);
+                    std::thread::sleep(Duration::from_millis(20));
+                    running.fetch_sub(1, SeqCst);
+                    Ok(png(10, 10))
+                };
+                images
+                    .get(&format!("{n:02x}"), 64, Format::WebP, load)
+                    .await
+            })
+        })
+        .collect();
+    for request in requests {
+        request.await.unwrap().unwrap();
+    }
+    let most = most.load(SeqCst);
+    assert!((1..=4).contains(&most), "{most} at once");
+}
+
+#[tokio::test]
+async fn a_cached_image_does_not_wait_for_the_sources_being_read() {
+    let data = tempfile::tempdir().unwrap();
+    let images = Arc::new(Images::new(data.path(), 1 << 20));
+    let get = |hash: &'static str, wait: Option<mpsc::Receiver<()>>| {
+        let images = images.clone();
+        let (started, start) = tokio::sync::oneshot::channel();
+        let load = move || {
+            started.send(()).ok();
+            // Until the sender is dropped, also by a failed assertion.
+            wait.and_then(|wait| wait.recv().ok());
+            Ok(png(10, 10))
+        };
+        let made = tokio::spawn(async move { images.get(hash, 64, Format::WebP, load).await });
+        (made, start)
+    };
+    get("ab", None).0.await.unwrap().unwrap();
+    let (mut slow, mut gates) = (Vec::new(), Vec::new());
+    for hash in ["00", "01", "02", "03"] {
+        let (gate, wait) = mpsc::channel();
+        let (made, start) = get(hash, Some(wait));
+        start.await.unwrap();
+        slow.push(made);
+        gates.push(gate);
+    }
+    let cached = tokio::time::timeout(Duration::from_secs(1), get("ab", None).0).await;
+    cached.expect("the cache answers").unwrap().unwrap();
+    drop(gates);
+    for made in slow {
+        made.await.unwrap().unwrap();
+    }
 }
 
 #[tokio::test]

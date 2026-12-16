@@ -12,7 +12,7 @@ use melodico_core::users;
 use serde_json::{Value, json};
 
 use super::ids::{Id, songs as song_ids};
-use super::response::{Code, Error, Payload, Reply, payload};
+use super::response::{Code, Error, Payload, Reply, object, payload};
 use super::{Params, items};
 use crate::AppState;
 use crate::auth::CurrentUser;
@@ -108,7 +108,7 @@ async fn with_songs(state: &AppState, user: i64, id: i64) -> Reply {
     let duration = songs.iter().map(|s| s.duration_ms).sum();
     let mut playlist = items::playlist(&page.summary, owner, count, duration);
     playlist["entry"] = songs.iter().map(items::song).collect::<Vec<_>>().into();
-    Ok(payload(json!({ "playlist": playlist })))
+    Ok(object([("playlist", playlist)]))
 }
 
 /// `getPlaylist`: a playlist and its songs; a smart playlist computed now.

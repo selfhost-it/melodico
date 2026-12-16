@@ -4,6 +4,7 @@
 
 mod files;
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -12,7 +13,7 @@ use url::Url;
 
 use super::models::{Album, Artist, Page, Track};
 use super::{Deezer, Error, check_status, enabled};
-use files::{is_jpeg, read_json, write_atomic};
+use files::{ends, is_jpeg, read_json, write_atomic};
 
 /// The largest image melodico downloads from Deezer.
 const MAX_IMAGE: usize = 10 << 20;
@@ -163,12 +164,12 @@ fn album_from(raw: &Value) -> Result<(Album, Vec<Track>), serde_json::Error> {
 
 /// Whether `file` holds a JPEG image.
 async fn saved_jpeg(file: &Path) -> bool {
-    match tokio::fs::read(file).await {
-        Ok(bytes) if is_jpeg(&bytes) => true,
-        Ok(_) => {
+    match ends(file).await {
+        Ok(ends) if is_jpeg(&ends) => true,
+        Err(e) if e.kind() == ErrorKind::NotFound => false,
+        _ => {
             tracing::warn!(file = %file.display(), "Deezer archive: damaged image, downloading it again");
             false
         }
-        Err(_) => false,
     }
 }

@@ -9,9 +9,9 @@ use std::path::Path;
 
 use lofty::ape::{ApeFile, ApeTag};
 use lofty::config::ParseOptions;
-use lofty::file::{FileType, TaggedFile};
-use lofty::picture::PictureType;
+use lofty::file::FileType;
 use lofty::prelude::*;
+use lofty::probe::Probe;
 use lofty::tag::Tag;
 use lofty::wavpack::WavPackFile;
 use serde::Serialize;
@@ -119,8 +119,6 @@ pub struct Read {
     pub audio: Audio,
     /// The title shown: the tag, else one from the file name.
     pub title: String,
-    /// An embedded picture: the front cover, else any.
-    pub has_cover: bool,
 }
 
 /// Reads the tags and properties of `path`. A file without a duration is an error, and so is a
@@ -137,7 +135,14 @@ pub(crate) fn guarded<T>(work: impl FnOnce() -> Result<T, String>) -> Result<T, 
 }
 
 fn read_file(path: &Path) -> Result<Read, String> {
-    let file = lofty::read_from_path(path).map_err(|e| e.to_string())?;
+    // Without the pictures: only the choice of a cover needs one, and reads it then.
+    let file = Probe::open(path)
+        .and_then(|probe| {
+            probe
+                .options(ParseOptions::new().read_cover_art(false))
+                .read()
+        })
+        .map_err(|e| e.to_string())?;
     let tag = file.primary_tag().or_else(|| file.first_tag());
     let tags = tag.map_or_default(normalize);
     let mut audio = audio(file.file_type(), file.properties());
@@ -150,14 +155,8 @@ fn read_file(path: &Path) -> Result<Read, String> {
     if audio.duration_ms <= 0 {
         return Err("no duration".to_owned());
     }
-    let has_cover = has_cover(path, &file, tag);
     let title = tags.title.clone().unwrap_or_else(|| title_from_name(path));
-    Ok(Read {
-        tags,
-        audio,
-        title,
-        has_cover,
-    })
+    Ok(Read { tags, audio, title })
 }
 
 fn normalize(tag: &Tag) -> Tags {
@@ -241,20 +240,6 @@ pub fn year(date: &str) -> Option<i32> {
         .then(|| digits.parse().ok())
         .flatten()
         .filter(|y| *y > 0)
-}
-
-/// An embedded picture. MP4 pictures have no type; lofty's generic tag leaves out the pictures of
-/// APE tags, so APE and `WavPack` files are read again.
-fn has_cover(path: &Path, file: &TaggedFile, tag: Option<&Tag>) -> bool {
-    if tag.is_some_and(|t| {
-        t.get_picture_type(PictureType::CoverFront).is_some() || !t.pictures().is_empty()
-    }) {
-        return true;
-    }
-    ape_tag(path, file.file_type()).is_some_and(|ape| {
-        ape.into_iter()
-            .any(|item| item.key().starts_with("Cover Art ("))
-    })
 }
 
 /// The APE tag of an APE or `WavPack` file, read again: lofty's generic tag leaves out its pictures.

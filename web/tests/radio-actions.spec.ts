@@ -1,7 +1,7 @@
 import { mute, newUser } from './accounts';
 import { checkA11y, expect, test } from './fixtures';
 import { icecast, tone } from './icecast';
-import { catalog } from './radio';
+import { bar, catalog, chosen } from './radio';
 
 // The search, the favorites, the personal stations and "Sorprendimi" of the radio page.
 // The stations of the catalog (tests/radio.sql) lead nowhere: their streams are answered here with a
@@ -22,10 +22,8 @@ test('the search opens a place and the favorites keep their order', async ({
   await checkA11y(page);
   await results.getByRole('button', { name: 'Roma, Italia 2' }).click();
   await expect(search).toHaveValue('');
-  await expect(page.getByRole('navigation', { name: 'Percorso sulla mappa' })).toContainText(
-    'Roma, Italia'
-  );
-  const roma = page.getByRole('region', { name: 'Nuove stazioni a Roma' });
+  await chosen(page, ['Europa', 'Italia', 'Roma']);
+  const roma = page.getByRole('region', { name: '2 stazioni in questo luogo' });
   await roma.getByRole('button', { name: 'Aggiungi ai preferiti Roma Jazz' }).click();
   // The heart takes its new name once the favorites reload, which can come before this check.
   await expect(roma.getByRole('button', { name: 'Togli dai preferiti Roma Jazz' })).toHaveAttribute(
@@ -76,10 +74,14 @@ test('a station plays and stops, and "Sorprendimi" plays one never heard', async
   );
   await mute(page, browserName === 'firefox');
   await page.goto('/radio');
-  const fresh = page.getByRole('region', { name: 'Nuove stazioni da scoprire' });
+  const fresh = page.getByRole('region', { name: '6 stazioni nel mondo' });
+  await expect(fresh.getByText('6 stazioni che non hai mai ascoltato')).toBeVisible();
   await fresh.getByRole('button', { name: 'Ascolta Seine Info' }).click();
   const stop = fresh.getByRole('button', { name: 'Ferma Seine Info' });
   await expect(stop).toBeVisible();
+  // The line no longer counts the station, whose row stays with its stop button.
+  await expect(fresh.getByText('5 stazioni che non hai mai ascoltato')).toBeVisible();
+  await expect(fresh.getByRole('listitem')).toHaveCount(6);
   await checkA11y(page);
   await stop.click();
   await expect(fresh.getByRole('button', { name: 'Ascolta Seine Info' })).toBeVisible();
@@ -89,8 +91,9 @@ test('a station plays and stops, and "Sorprendimi" plays one never heard', async
   await expect(toast).toBeVisible();
   const name = (await toast.textContent())!.replace('In onda: ', '');
   await expect(page.getByRole('button', { name: `Ferma ${name}` }).first()).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Percorso sulla mappa' })).not.toHaveText(
-    'Mondo'
+  // Every station of the catalog has a place: the bar shows it.
+  await expect(bar(page).getByRole('combobox', { name: /^Luogo/ })).not.toHaveText(
+    /Tutti i luoghi/
   );
   await checkA11y(page);
 });

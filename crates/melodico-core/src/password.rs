@@ -4,7 +4,6 @@
 //! measures the time it takes.
 
 use std::fmt;
-use std::num::NonZeroUsize;
 use std::sync::{Arc, LazyLock};
 
 use argon2::{Algorithm, Argon2, Params, PasswordHasher, PasswordVerifier, Version};
@@ -98,17 +97,19 @@ pub fn verify(password: &str, hash: Option<&str>) -> Verified {
     }
 }
 
-/// The hashes computed at once, one per core: each takes [`M_COST`] KiB and a core, so a burst of
-/// sign-ins waits its turn instead of filling the memory.
-static AT_ONCE: LazyLock<Arc<Semaphore>> = LazyLock::new(|| {
-    Arc::new(Semaphore::new(
-        std::thread::available_parallelism().map_or(1, NonZeroUsize::get),
-    ))
-});
+/// The hashes computed at once: each takes 19 MiB ([`M_COST`]) and a core, so a burst of sign-ins
+/// waits its turn instead of filling the memory. The last of 12 waits for about 6 hashes in a row,
+/// of 14 ms each.
+const HASHES_AT_ONCE: usize = 2;
+static AT_ONCE: LazyLock<Arc<Semaphore>> =
+    LazyLock::new(|| Arc::new(Semaphore::new(HASHES_AT_ONCE)));
 
-/// `work` on a blocking thread, once one of [`AT_ONCE`] is free.
-async fn one_at_a_time<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
-    let turn = Arc::clone(&AT_ONCE)
+/// `work` on a blocking thread, once one of `turns` is free.
+async fn in_turn<T: Send + 'static>(
+    turns: &Arc<Semaphore>,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> T {
+    let turn = Arc::clone(turns)
         .acquire_owned()
         .await
         .expect("never closed");
@@ -121,14 +122,14 @@ async fn one_at_a_time<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'sta
     .expect("hashing does not panic")
 }
 
-/// [`hash`] on a blocking thread, a few at a time.
+/// [`hash`] on a blocking thread, at most [`HASHES_AT_ONCE`] at a time.
 pub async fn hash_blocking(password: String) -> String {
-    one_at_a_time(move || hash(&password)).await
+    in_turn(&AT_ONCE, move || hash(&password)).await
 }
 
-/// [`verify`] on a blocking thread, a few at a time.
+/// [`verify`] on a blocking thread, at most [`HASHES_AT_ONCE`] at a time.
 pub async fn verify_blocking(password: String, hash: Option<String>) -> Verified {
-    one_at_a_time(move || verify(&password, hash.as_deref())).await
+    in_turn(&AT_ONCE, move || verify(&password, hash.as_deref())).await
 }
 
 #[cfg(test)]

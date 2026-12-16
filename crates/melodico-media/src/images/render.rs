@@ -18,6 +18,8 @@ pub const MAX_PIXELS: u64 = 50_000_000;
 /// [`MAX_DECODED`] bytes, and its conversion to 8-bit RGB as much again at most, so this bounds the
 /// memory of the images whatever the number of requests.
 const AT_ONCE: usize = 4;
+/// Decodes the scans hold at once at most: a request always finds one that no scan holds.
+pub const BACKGROUND_DECODES: usize = AT_ONCE - 1;
 /// The most bytes of a decoded image: [`MAX_PIXELS`] in 8-bit RGBA. A source of 16 bits a channel
 /// is refused above half of [`MAX_PIXELS`].
 const MAX_DECODED: u64 = MAX_PIXELS * 4;
@@ -36,10 +38,9 @@ pub fn permit() -> Permit {
     acquire(AT_ONCE)
 }
 
-/// A [`permit`] for a scan: it waits while [`AT_ONCE`] - 1 images are being decoded, so a
-/// request always finds a decode that no scan holds.
+/// A [`permit`] for a scan: it waits while [`BACKGROUND_DECODES`] images are being decoded.
 pub fn background_permit() -> Permit {
-    acquire(AT_ONCE - 1)
+    acquire(BACKGROUND_DECODES)
 }
 
 fn acquire(limit: usize) -> Permit {
@@ -96,12 +97,13 @@ pub(super) fn render(bytes: &[u8], size: u32, format: Format) -> Result<Vec<u8>,
     let (width, height) = (image.width(), image.height());
     let (to_width, to_height) = fit(width, height, size);
     let (pixels, pixel_type, color) = match format {
-        Format::WebP => (
+        Format::WebP if image.color().has_alpha() => (
             image.into_rgba8().into_raw(),
             PixelType::U8x4,
             ExtendedColorType::Rgba8,
         ),
-        Format::Jpeg => (
+        // An opaque source, as every JPEG, is decoded in RGB already: no copy of its pixels.
+        Format::WebP | Format::Jpeg => (
             image.into_rgb8().into_raw(),
             PixelType::U8x3,
             ExtendedColorType::Rgb8,

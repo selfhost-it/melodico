@@ -26,9 +26,12 @@ async fn the_edge_library_scans_and_two_broken_files_do_not_stop_it() {
     );
     let tracks = i64::try_from(found - 2).unwrap();
     assert_eq!(lib.count("SELECT COUNT(*) FROM tracks").await, tracks);
-    // Every format of "Ogni formato", "Rosso" and "Giallo".
-    let covers = "SELECT COUNT(*) FROM tracks WHERE has_embedded_cover";
-    assert_eq!(lib.count(covers).await, 14);
+    // "Ogni formato" and "Giallo"; "Rosso" has embedded pictures too, but its cover.jpg wins.
+    let covers = "SELECT COUNT(*) FROM albums WHERE cover_source = 'embedded'";
+    assert_eq!(lib.count(covers).await, 2);
+    // The scan no longer looks for pictures while it reads the tags.
+    let marked = "SELECT COUNT(*) FROM tracks WHERE has_embedded_cover";
+    assert_eq!(lib.count(marked).await, 0);
     let title: String =
         sqlx::query_scalar("SELECT title FROM tracks WHERE path = 'Senza tag/02. Vento.mp3'")
             .fetch_one(lib.db.read())

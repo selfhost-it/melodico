@@ -5,10 +5,11 @@ import { getLocale } from '../paraglide/runtime';
 
 export type Station = components['schemas']['RadioStation'];
 export type Place = components['schemas']['RadioPlace'];
+export type Country = components['schemas']['RadioCountry'];
 export type Overview = components['schemas']['RadioOverview'];
 
-/** Where the radio page is: the world, a continent, or a place of one. */
-export type Spot = { continent?: string; place?: Place };
+/** Where the radio page is: the world, a continent, a country of it, or a place of that with a name. */
+export type Spot = { continent?: string; country?: string; place?: Place };
 
 /** The query key of the radio: the favorites and the lists below it. */
 export const radioKey = keys.radio;
@@ -22,28 +23,103 @@ export async function overview(): Promise<Overview> {
   return data ?? fail(error);
 }
 
-export async function places(continent: string): Promise<Place[]> {
+/** The places of `country` with the most stations; only the one named `place` when given. */
+export async function places(country: string, place?: string): Promise<Place[]> {
   const { data, error } = await api.GET('/api/radio/places', {
-    params: { query: { continent } }
+    params: { query: { country, place } }
   });
   return data ?? fail(error);
 }
 
-/** The place `place` of `country`, empty for the country alone; none when no station is there. */
-export async function placeAt(country: string, place: string): Promise<Place | undefined> {
-  const { data, error } = await api.GET('/api/radio/places', {
-    params: { query: { country, place } }
-  });
-  return data ? data[0] : fail(error);
+/** The spot of `place`: its country, when the place is the stations of the country without one. */
+export function spotOf(place: Place): Spot {
+  const { continent, countrycode: country } = place;
+  return place.place ? { continent, country, place } : { continent, country };
 }
 
-/** The stations never heard of `spot`, the most voted first. */
+/** The spot of the place `place` of `country`, or of the country alone; none without stations. */
+export async function spotAt(country: string, place?: string): Promise<Spot | undefined> {
+  const [found] = await places(country, place || undefined);
+  return found && spotOf(place ? found : { ...found, place: null });
+}
+
+/** The country `code` in the overview. */
+export function countryOf(overview: Overview, code: string): Country | undefined {
+  return overview.continents.flatMap((c) => c.countries).find((c) => c.countrycode === code);
+}
+
+/**
+ * `spot` in the catalog as it is now, with its `place` as now: a level that left the catalog with an
+ * update gives way to the one above.
+ */
+export function current(overview: Overview, spot: Spot, place?: Place): Spot {
+  const { continent, country } = spot;
+  const around = overview.continents.find((c) => c.code === continent);
+  if (!around) return {};
+  if (!country) return spot;
+  if (!countryOf(overview, country)) return { continent };
+  return spot.place ? { continent, country, place } : spot;
+}
+
+/** "363 stazioni in Italia": all the stations of `spot`, heard or not. */
+export function total(overview: Overview, spot: Spot): string {
+  const { continent, country, place } = spot;
+  if (place) return m.radio_total({ count: place.stations, where: m.radio_in_place() });
+  if (country) {
+    const count = countryOf(overview, country)?.stations ?? 0;
+    return m.radio_total({ count, where: within(countryName(country)) });
+  }
+  if (continent) {
+    const count = overview.continents.find((c) => c.code === continent)?.stations ?? 0;
+    return m.radio_total({ count, where: within(continentName(continent)) });
+  }
+  return m.radio_total({ count: overview.stations, where: m.radio_in_world() });
+}
+
+// What stands before the countries whose name takes an article, or in Italian "a" instead of "in", with
+// its space: "nell’" has none.
+const WITHIN: Record<string, [RegExp, string][]> = {
+  it: [
+    [/^(Stati|Emirati)/, 'negli '],
+    [/^(Paesi|Territori|Caraibi) /, 'nei '],
+    [/^(Regno|Territorio|Sahara) /, 'nel '],
+    [/^(Repubblica|Città|RAS)/, 'nella '],
+    [/^Isola /, 'nell’'],
+    [
+      /^(Isole|Figi|Filippine|Maldive|Seychelles|Bahamas|Comore|Samoa Americane|Svalbard|Terre)/,
+      'nelle '
+    ],
+    [/^(Anguilla|Antigua|Aruba)/, 'ad '],
+    [/^(San |Santa |Sant’|Saint|Sint |São )/, 'a '],
+    [/^(Cuba|Malta|Cipro|Singapore|Monaco|Taiwan|Haiti|Portorico|Capo Verde|Timor)/, 'a '],
+    [/^(Barbados|Bermuda|Curaçao|Gibilterra|Gibuti|Grenada|Guernsey|Jersey|Kiribati)/, 'a '],
+    [/^(Mauritius|Mayotte|Montserrat|Riunione|Samoa|Trinidad)/, 'a '],
+    [/^(Guam|Nauru|Niue|Palau|Tokelau|Tonga|Tuvalu|Vanuatu|Wallis)/, 'a ']
+  ],
+  en: [
+    [
+      /^(United|Isle|Philippines|Bahamas|Maldives|Comoros)|(Republic|Netherlands|Territor(y|ies))$/,
+      'in the '
+    ],
+    [/^(?!South Georgia).*Islands$/, 'in the ']
+  ]
+};
+
+/** "in Italia", "negli Stati Uniti": `name`, of a country or a continent, after its stations. */
+export function within(name: string): string {
+  const preposition = WITHIN[getLocale()].find(([names]) => names.test(name))?.[1] ?? 'in ';
+  return preposition + name;
+}
+
+/** The most stations the server lists at a time (`GET /api/radio/stations`). */
+export const LISTED = 60;
+
+/** The stations never heard of `spot`, the most voted first: at most `LISTED`. */
 export async function fresh(spot: Spot): Promise<Station[]> {
-  const where = spot.place
-    ? { country: spot.place.countrycode, place: spot.place.place ?? '' }
-    : { continent: spot.continent };
+  const { continent, country } = spot;
+  const place = spot.place?.place ?? undefined;
   const { data, error } = await api.GET('/api/radio/stations', {
-    params: { query: { ...where, fresh: true } }
+    params: { query: { continent, country, place, fresh: true } }
   });
   return data ?? fail(error);
 }

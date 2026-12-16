@@ -133,15 +133,18 @@ export async function serverInfo(page: Page, change: Record<string, unknown>): P
   });
 }
 
-/** Fails on the serious and critical axe violations of `page`. Call it in every test of a page. */
-export async function checkA11y(page: Page): Promise<void> {
+/**
+ * Fails on the serious and critical axe violations of `page`. Call it in every test of a page. `except`
+ * leaves out the rules that the test proves in another way.
+ */
+export async function checkA11y(page: Page, except: string[] = []): Promise<void> {
   // A fade-in lowers the contrast axe measures until it ends, and an element can fade in while axe
   // runs, such as the toast of a track the player cannot play. With reduced motion app.css
   // turns every animation off, so axe sees each element as it ends up.
   const reduced = await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   try {
-    const { violations } = await new AxeBuilder({ page }).analyze();
+    const { violations } = await new AxeBuilder({ page }).disableRules(except).analyze();
     expect(serious(violations).map((v) => `${v.id}: ${v.help} (${v.nodes.length})`)).toEqual([]);
   } finally {
     // Not null: WebKit keeps 'reduce' then.
