@@ -27,8 +27,24 @@ test.describe('a server waiting for its first admin', () => {
     await expect(
       page.getByRole('navigation', { name: 'Passi della configurazione' })
     ).toBeVisible();
-    await expect(page.getByText('docker compose logs melodico')).toBeVisible();
-    await expect(page.getByText('journalctl -u melodico')).toBeVisible();
+    const places = page.getByRole('list', { name: 'Dove trovi il codice' }).getByRole('listitem');
+    await expect(places).toHaveText([
+      /Docker.*\(deploy\/\):.*docker compose logs melodico \| grep 'Setup code'/,
+      /NixOS.*journalctl -u melodico \| grep 'Setup code'/,
+      /Portainer o un’altra interfaccia.*cerca «Setup code»\./
+    ]);
+    await expect(places.locator('svg')).toHaveCount(3);
+    await expect(page.getByText('prendi l’ultimo')).toBeVisible();
+    await expect(page.getByText('Dimostra che hai accesso al server')).toBeVisible();
+    // What to prepare, then where the code is, then its field.
+    const tops = [
+      page.getByText('Prima di iniziare, prepara'),
+      places.first(),
+      places.last(),
+      page.getByLabel('Codice di setup')
+    ].map(async (part) => (await part.boundingBox())!.y);
+    const order = await Promise.all(tops);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
     const host = new URL(page.url()).host;
     await expect(page.getByText(`Configurazione iniziale · ${host}`)).toBeVisible();
     await expect(page.getByText('Versione')).toBeVisible();
@@ -39,6 +55,9 @@ test.describe('a server waiting for its first admin', () => {
     await english(page);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Welcome to melodico');
     await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Where to find the code' })).toContainText(
+      'Portainer or another interface'
+    );
     await checkA11y(page);
   });
 
@@ -182,11 +201,13 @@ test.describe('someone else is first', () => {
 
   for (const [when, path] of [
     ['at the code', '**/api/setup/check'],
+    ['at the folders', '**/api/setup/folders'],
     ['at the admin', '**/api/setup']
   ]) {
     test(`${when}: the sign-in page opens, and stays`, async ({ page }) => {
       await race(page, path);
       await start(page);
+      if (path.endsWith('/folders')) await page.getByRole('button', { name: 'Sfoglia' }).click();
       if (path.endsWith('/setup')) {
         await page.getByRole('button', { name: 'Continua' }).click();
         await fillAdmin(page);

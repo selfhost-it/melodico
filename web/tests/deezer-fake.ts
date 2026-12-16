@@ -71,14 +71,28 @@ export async function fakeDeezer(page: Page, ...answers: (unknown[] | 502)[]): P
   return asked;
 }
 
-/** The page of "Due rive" with the panel opened from the keyboard. */
+/** Opens "Altre azioni" of the album page from the keyboard; returns its button. */
+export async function albumMenu(page: Page, title = 'Due rive'): Promise<Locator> {
+  const more = page.getByRole('button', { name: `Altre azioni per ${title}`, exact: true });
+  await more.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menu')).toBeVisible();
+  return more;
+}
+
+/** Picks the entry `name` of the open menu from the keyboard. */
+export async function pickEntry(page: Page, name: string): Promise<void> {
+  await page.getByRole('menuitem', { name, exact: true }).focus();
+  await page.keyboard.press('Enter');
+}
+
+/** The page of "Due rive" with the panel opened from the keyboard, by "Cerca metadati" of its menu. */
 export async function openPanel(page: Page): Promise<Locator> {
   await signIn(page);
   const id = await albumId(page, 'Due rive');
   await page.goto(`/albums/${id}`);
-  const open = page.getByRole('button', { name: 'Cerca metadati' });
-  await open.focus();
-  await page.keyboard.press('Enter');
+  await albumMenu(page);
+  await pickEntry(page, 'Cerca metadati');
   const panel = page.getByRole('dialog', { name: 'Metadati da Deezer' });
   await expect(panel).toBeVisible();
   await expect(panel.getByRole('searchbox', { name: 'Parole da cercare su Deezer' })).toBeFocused();

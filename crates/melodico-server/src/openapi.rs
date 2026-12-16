@@ -76,6 +76,7 @@ impl Modify for Errors {
         crate::oidc::flow::callback,
         crate::setup::status,
         crate::setup::check,
+        crate::setup::browse::browse,
         crate::setup::create,
         crate::password_resets::show,
         crate::password_resets::complete,

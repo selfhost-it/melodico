@@ -7,22 +7,26 @@
   import Button from '../components/Button.svelte';
   import Cover from '../components/Cover.svelte';
   import DropdownMenu from '../components/DropdownMenu.svelte';
+  import type { MenuItem } from '../components/menu';
+  import RestoreFiles from '../deezer/RestoreFiles.svelte';
   import { formatDuration } from '../i18n/format';
   import { artistName } from '../i18n/names';
   import { m } from '../paraglide/messages';
-  import { meQuery, prefsQuery } from '../shell/session';
+  import { meQuery, prefsQuery, serverQuery } from '../shell/session';
   import { coverUrl, formatAverage, formatOf, type Album } from './album';
 
   /**
    * The top of the album page: the cover over its "ambient" background, kind and genre,
    * title, artist, year, length and format, the ratings, and the actions. `actions` adds buttons
-   * after "Casuale"; `onshuffle` plays the album shuffled.
+   * after "Casuale"; `onshuffle` plays the album shuffled. "Altre azioni" ends with "Annulla
+   * importazione Deezer" on an album imported from Deezer, for a user who may edit the metadata.
    */
   let { album, onshuffle, actions }: { album: Album; onshuffle: () => void; actions?: Snippet } =
     $props();
 
   const me = meQuery();
   const prefs = prefsQuery();
+  const server = serverQuery();
   const target: Target = $derived({
     kind: 'album',
     id: album.id,
@@ -33,6 +37,20 @@
   const cover = $derived(coverUrl(album, 512));
   const genre = $derived(album.genres.find((g) => g.primary)?.name ?? album.genres[0]?.name);
   const seed = $derived(album.title);
+
+  let undoing = $state(false);
+  const imported = $derived(
+    album.deezer_id != null && !!me.data?.permissions.includes('edit_metadata')
+  );
+  const more = $derived.by(() => {
+    const shared = menu(target, me.data, server.data?.features);
+    const undo: MenuItem = {
+      label: m.deezer_undo(),
+      icon: 'reset',
+      onSelect: () => (undoing = true)
+    };
+    return imported ? { ...shared, items: [...shared.items, undo] } : shared;
+  });
 </script>
 
 <svelte:head><title>{m.page_title({ page: album.title })}</title></svelte:head>
@@ -95,8 +113,9 @@
         <Button size="lg" icon="shuffle" onclick={onshuffle}>{m.album_shuffle()}</Button>
         {@render actions?.()}
         <Favorite kind="album" id={album.id} title={album.title} favorite={album.favorite} />
-        <DropdownMenu label={m.action_more({ title: album.title })} {...menu(target, me.data)} />
+        <DropdownMenu label={m.action_more({ title: album.title })} {...more} />
       </div>
+      {#if imported}<RestoreFiles albumId={album.id} bind:open={undoing} />{/if}
     </div>
   </div>
 </section>
@@ -237,5 +256,27 @@
     align-items: center;
     gap: var(--space-3);
     margin-top: 6px;
+  }
+
+  /* On a phone the actions fit in two rows: smaller buttons, less room around them. */
+  @media (max-width: 600px) {
+    .body {
+      gap: 24px;
+      padding: 20px;
+    }
+
+    .actions {
+      gap: var(--space-2);
+    }
+
+    .actions :global(.btn-lg) {
+      min-height: var(--control-height);
+      padding: 0 var(--space-4);
+      font-size: var(--font-size-base);
+    }
+
+    .actions :global(.btn-icon.btn-lg) {
+      width: var(--control-height);
+    }
   }
 </style>

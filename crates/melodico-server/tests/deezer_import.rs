@@ -17,9 +17,9 @@ use wiremock::matchers::path;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const DIR: &str = "Synth Quartet/Night Lines";
-const FILES: [(&str, &str, u32); 2] = [
-    ("01 Aurora.flac", "Aurora", 2),
-    ("02 Ember.flac", "Ember", 3),
+const FILES: [(&str, &str, &str, u32); 2] = [
+    ("01 Aurora.flac", "Aurora", "Synth Quartet feat. Ada Nox", 2),
+    ("02 Ember.flac", "Ember", "Synth Quartet", 3),
 ];
 
 /// Deezer with "Night Lines (Remastered)" (id 2): its two tracks, the second with a guest, its
@@ -87,7 +87,7 @@ fn jpeg(color: [u8; 3]) -> Vec<u8> {
 async fn library(app: &TestApp) -> i64 {
     let dir = app.music_dir().join(DIR);
     std::fs::create_dir_all(&dir).unwrap();
-    for (n, (name, title, seconds)) in (1..).zip(FILES) {
+    for (n, (name, title, artist, seconds)) in (1..).zip(FILES) {
         let file = dir.join(name);
         let tone = Tone {
             frequency: 300 + 50 * n,
@@ -96,7 +96,7 @@ async fn library(app: &TestApp) -> i64 {
         encode(by_name("flac-16-44").unwrap(), tone, &file).unwrap();
         let tags = Tags {
             title: Some(title.to_owned()),
-            artist: Some("Synth Quartet".to_owned()),
+            artist: Some(artist.to_owned()),
             album: Some("Night Lines".to_owned()),
             track: Some(n),
             year: Some(2019),
@@ -118,7 +118,7 @@ fn hashes(app: &TestApp) -> Vec<Vec<u8>> {
     let dir = app.music_dir().join(DIR);
     FILES
         .iter()
-        .map(|(name, _, _)| Sha256::digest(std::fs::read(dir.join(name)).unwrap()).to_vec())
+        .map(|(name, ..)| Sha256::digest(std::fs::read(dir.join(name)).unwrap()).to_vec())
         .collect()
 }
 
@@ -228,6 +228,12 @@ async fn an_import_shows_deezer_and_a_restore_gives_back_the_files() {
     assert_eq!(
         [&ember["artists"][0]["name"], &ember["guests"][0]["name"]],
         [&json!("Synth Quartet"), &json!("Mira Sol")]
+    );
+    let aurora = &after["discs"][0]["tracks"][0];
+    assert_eq!(
+        [&aurora["artists"][0]["name"], &aurora["guests"][0]["name"]],
+        [&json!("Synth Quartet"), &json!("Ada Nox")],
+        "Deezer names no guest: the one of the tags stays"
     );
     let picture: Option<String> =
         sqlx::query_scalar("SELECT image_ref FROM artists WHERE name = 'Synth Quartet'")

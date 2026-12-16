@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { live } from '../api/events.svelte';
   import type { components } from '../api/schema';
+  import Icon from '../components/Icon.svelte';
   import ProgressBar from '../components/ProgressBar.svelte';
   import { m } from '../paraglide/messages';
   import { setupScan } from '../shell/scan';
@@ -42,6 +43,7 @@
 </script>
 
 <div class="finish">
+  <span class="done" aria-hidden="true"><Icon name="check" size={32} /></span>
   <div class="head">
     <h1 class="page-title" tabindex="-1">{m.setup_done_title()}</h1>
     <p>{m.setup_done_intro()}</p>
@@ -55,13 +57,15 @@
     {/each}
   </dl>
   <div class="scan">
-    <!-- Only the title speaks: the count changes with every file. -->
-    <p class="title" role="status">{title}</p>
-    {#if scan.state === 'running'}
-      <ProgressBar value={scan.percent} label={m.scan_progress()} />
-      {#if scan.files}
+    <div class="line">
+      <!-- Only the title speaks: the count changes with every file. -->
+      <p class="title" role="status">{title}</p>
+      {#if scan.state === 'running' && scan.files}
         <p class="count">{m.setup_scan_files({ done: scan.filesDone, total: scan.files })}</p>
       {/if}
+    </div>
+    {#if scan.state === 'running'}
+      <ProgressBar value={scan.percent} label={m.scan_progress()} />
       <p class="note">{m.setup_scan_note()}</p>
     {:else if scan.state === 'done'}
       <ProgressBar value={100} label={m.scan_progress()} />
@@ -77,24 +81,38 @@
     align-items: center;
     gap: 28px;
     width: 100%;
-    max-width: 620px;
+    max-width: 640px;
     margin: 0 auto;
+  }
+
+  .done {
+    display: grid;
+    width: 64px;
+    height: 64px;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .done :global(svg) {
+    stroke-width: 2.8;
   }
 
   .head {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
     text-align: center;
   }
 
   h1 {
     margin: 0;
     font-family: var(--font-display);
-    font-size: 4.5rem;
-    line-height: 0.95;
-    letter-spacing: -0.04em;
+    font-size: clamp(3rem, 15vw, 4rem);
+    line-height: 1;
+    letter-spacing: -0.03em;
   }
 
   .head p {
@@ -103,27 +121,27 @@
     font-size: 1.125rem;
   }
 
-  dl,
-  .scan {
+  dl {
     box-sizing: border-box;
     width: 100%;
     margin: 0;
-    padding: 20px 24px;
+    padding: 8px 22px;
     border: 1px solid var(--white-07);
     border-radius: 22px;
     background: var(--surface-raised);
-  }
-
-  dl {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
+    font-size: var(--font-size-base);
   }
 
   dl div {
     display: flex;
     justify-content: space-between;
-    gap: 16px;
+    gap: 20px;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--white-06);
+  }
+
+  dl div:last-child {
+    border-bottom: 0;
   }
 
   dt {
@@ -139,13 +157,21 @@
 
   .mono {
     font-family: var(--font-mono);
-    font-size: var(--font-size-base);
   }
 
   .scan {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
+    width: 100%;
+  }
+
+  .line {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 12px;
+    font-size: var(--font-size-base);
   }
 
   .scan p {
@@ -157,7 +183,7 @@
   }
 
   .count {
-    color: var(--text-2);
+    color: var(--text-muted);
     font-variant-numeric: tabular-nums;
   }
 

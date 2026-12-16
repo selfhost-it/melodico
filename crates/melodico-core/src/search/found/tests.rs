@@ -96,8 +96,16 @@ async fn each_kind_has_its_list_with_what_the_palette_shows() {
         id: 1,
         name: "Artist".into(),
         album_count: 1,
+        image: None,
     };
     assert_eq!(found.artists, [artist]);
+    // An artist with a picture gives its version, as the list of the artists does.
+    sqlx::raw_sql("UPDATE artists SET image_ref = 'abc' WHERE id = 1")
+        .execute(db.write())
+        .await
+        .unwrap();
+    let found = find(&db, 1, "ist", &[Kind::Artist], 10).await.unwrap();
+    assert_eq!(found.artists[0].image.as_deref(), Some("abc"));
     let guest = find(&db, 1, "gue", &Kind::ALL, 10).await.unwrap();
     assert_eq!(guest.artists.len(), 1, "a guest has a page too");
 }

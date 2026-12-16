@@ -34,6 +34,10 @@ On NixOS:
   answers (`/api/events`) and answers without a length (transcoded tracks, radio) to the browser as they
   arrive. Do not add `encode`: melodico already compresses what it can, and never audio.
 - **Headers.** Caddy sets `X-Forwarded-For` and replaces any that a client sends.
+- **Caching.** melodico sets `Cache-Control` itself: the files of the web app and the covers stay in the
+  browser cache for a year, under addresses that change with their content ([images.md](../images.md)),
+  and the page of the app is checked at every visit. Do not override it with a `header` directive: the
+  browser could keep an old version of the app.
 - **The port of melodico.** Keep port 4747 closed to the outside (the default of the NixOS module,
   `openFirewall = false`), or listen on `127.0.0.1:4747` (setting `listen`): then every client goes
   through the proxy.
@@ -95,6 +99,7 @@ Any reverse proxy works if it:
 - does not buffer the answers: the live events (`/api/events`) and the streams must reach the browser as
   they come. With nginx, `proxy_buffering off;` in the `location` of melodico;
 - sets `X-Forwarded-For`;
+- leaves `Cache-Control` and `ETag` as melodico sends them;
 - keeps a quiet connection open for at least 30 seconds: the event stream stays open as long as the page,
   and melodico sends a heartbeat on it every 25 seconds.
 

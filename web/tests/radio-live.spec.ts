@@ -3,24 +3,11 @@ import { mute, newUser, saveQueue, signInAs, titles } from './accounts';
 import { checkA11y, expect, test } from './fixtures';
 import { icecast } from './icecast';
 import { trackId } from './library';
+import { personalStation } from './radio';
 
 // The player while a station is on air: "In diretta", the title on air from the fake
 // Icecast server, the Media Session, previous and next among the favorites, then the music again.
 test.use({ locale: 'it-IT' });
-
-const origin = { 'sec-fetch-site': 'same-origin' };
-
-/** A personal station of the signed-in admin on `url`, at the end of its favorites. */
-async function station(page: Page, name: string, url: string): Promise<void> {
-  const made = await page.request.post('/api/radio/custom-stations', {
-    data: { name, url, homepage: '' },
-    headers: origin
-  });
-  expect(made.status()).toBe(201);
-  const { id } = (await made.json()) as { id: string };
-  const favorite = await page.request.put(`/api/radio/favorites/${id}`, { headers: origin });
-  expect(favorite.status()).toBe(204);
-}
 
 const session = (page: Page) =>
   page.evaluate(() => ({
@@ -40,8 +27,8 @@ test('a station plays live in the player, then the music comes back', async ({
     const ids = await Promise.all(titles.map((title) => trackId(page, title)));
     await signInAs(page, username);
     await saveQueue(page, ids);
-    await station(page, uno, one.url);
-    await station(page, due, two.url);
+    await personalStation(page, uno, one.url);
+    await personalStation(page, due, two.url);
     await mute(page, browserName === 'firefox');
     await page.goto('/radio');
     const top = page.getByRole('banner');

@@ -140,8 +140,9 @@ the host do not reach it (the bind is `rprivate`):
 ## Settings
 
 Set any key with its `MELODICO_*` variable in `melodico.env` ([configuration.md](../configuration.md)).
-The image already sets `MELODICO_DATA_DIR=/data`, `MELODICO_MUSIC_DIR=/music` and
-`MELODICO_LISTEN=0.0.0.0:4747`. The ones you usually set:
+The image already sets `MELODICO_DATA_DIR=/data`, `MELODICO_MUSIC_DIR=/music`,
+`MELODICO_LISTEN=0.0.0.0:4747` and `GLIBC_TUNABLES`, which lets glibc give freed memory back to the
+system ([configuration.md](../configuration.md#memory)). The ones you usually set:
 
 - `MELODICO_PUBLIC_URL`: the address users reach melodico at, `https://` behind the proxy. Leave it
   unset while you open melodico over plain HTTP: with `https://` the session cookie is `Secure`, and the

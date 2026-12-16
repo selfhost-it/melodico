@@ -85,6 +85,9 @@ MELODICO_DATA_DIR=~/melodico-data MELODICO_MUSIC_DIR=/path/to/music ./result/bin
 2. Copy the setup code from the log of melodico, the line `No admin yet. Setup code: XXXX-XXXX`.
 3. Create the first admin. melodico scans the music folder and opens the library.
 
+Started by hand, melodico gives freed memory back to the system with `GLIBC_TUNABLES`: see
+[docs/configuration.md](docs/configuration.md#memory).
+
 melodico reads the music folder and never writes there. Transcoding needs `ffmpeg` and `ffprobe` in the
 `PATH`; without them tracks play as their original files.
 
@@ -152,3 +155,8 @@ now.
 melodico is free software under the [GNU Affero General Public License, version 3 or later](LICENSE)
 (AGPL-3.0-or-later): if you run a modified melodico for others over a network, you must offer them its
 source code.
+
+The setup wizard names the platforms with their logos, in one color. The
+[NixOS logo](https://github.com/NixOS/branding), designed by Simon Frankau and revised by Tim Cuthbertson, is
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Docker and the Docker logo are trademarks of
+Docker, Inc.; melodico is not affiliated with Docker or NixOS.

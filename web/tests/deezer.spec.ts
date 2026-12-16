@@ -1,4 +1,12 @@
-import { deezerOn, fakeDeezer, fakeMatch, fakePreview, found, openPanel } from './deezer-fake';
+import {
+  albumMenu,
+  deezerOn,
+  fakeDeezer,
+  fakeMatch,
+  fakePreview,
+  found,
+  openPanel
+} from './deezer-fake';
 import { checkA11y, expect, signIn, test } from './fixtures';
 import { albumId } from './library';
 
@@ -102,7 +110,24 @@ test('no album found: the advice of the design, and no "Continua"', async ({ pag
   await checkA11y(page);
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Cerca metadati' })).toBeFocused();
+  await expect(
+    page.getByRole('button', { name: 'Altre azioni per Due rive', exact: true })
+  ).toBeFocused();
+});
+
+test('the album page has no button of its own for Deezer, and no undo before an import', async ({
+  page
+}) => {
+  await fakeDeezer(page, found);
+  await signIn(page);
+  const id = await albumId(page, 'Due rive');
+  await page.goto(`/albums/${id}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Due rive' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Cerca metadati' })).toHaveCount(0);
+  await albumMenu(page);
+  await expect(page.getByRole('menuitem', { name: 'Cerca metadati' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Annulla importazione Deezer' })).toHaveCount(0);
+  await checkA11y(page);
 });
 
 test.describe('Deezer unreachable', () => {
@@ -146,5 +171,7 @@ test('without Deezer on there is no "Cerca metadati"', async ({ page }) => {
   const id = await albumId(page, 'Due rive');
   await page.goto(`/albums/${id}`);
   await expect(page.getByRole('heading', { level: 1, name: 'Due rive' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Cerca metadati' })).toHaveCount(0);
+  await albumMenu(page);
+  await expect(page.getByRole('menuitem', { name: 'Vai all’artista' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Cerca metadati' })).toHaveCount(0);
 });

@@ -196,6 +196,8 @@ in
       unitConfig.RequiresMountsFor = library ++ [ cfg.dataDir ];
       # Transcoding; ffmpeg_path and ffprobe_path default to a bare name, looked up in PATH.
       path = [ pkgs.ffmpeg-headless ];
+      # Fixed malloc thresholds: glibc gives freed memory back to the system (docs/configuration.md#memory).
+      environment.GLIBC_TUNABLES = lib.mkDefault "glibc.malloc.mmap_threshold=1048576:glibc.malloc.trim_threshold=1048576";
       serviceConfig = {
         ExecStart = "${lib.getExe cfg.package} --config ${configFile} serve";
         User = cfg.user;

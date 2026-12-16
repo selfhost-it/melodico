@@ -25,6 +25,11 @@ test.describe('in Italian', () => {
     await expect(hero.getByRole('link', { name: 'Artisti vari' })).toBeVisible();
     await checkA11y(page);
     await page.goto('/artists');
+    // Sorted as "Various Artists", in a row that renders once it is near the screen.
+    await page
+      .getByRole('navigation', { name: 'Vai alla lettera' })
+      .getByRole('button', { name: 'V', exact: true })
+      .click();
     await expect(page.getByRole('link', { name: 'Artisti vari' }).first()).toBeVisible();
     await expect(page.getByText('Various Artists')).toHaveCount(0);
   });

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import { currentAlbum, nowOf } from '../albums/now';
   import type { components } from '../api/schema';
   import Cover from '../components/Cover.svelte';
   import { artistName } from '../i18n/names';
@@ -13,17 +14,19 @@
   type Resume = components['schemas']['Resume'];
 
   /**
-   * "Riprendi" (without audiobooks): the album of the saved queue, "Album · 27%",
-   * with a ring of that share around its cover. The button goes on where the player stopped, which
-   * holds the saved queue, else plays the album from that track.
+   * "Riprendi" (without audiobooks): the album of the saved queue, with the share of it played as a
+   * percentage and a bar. While the album plays the tile says "In ascolto" and its button pauses;
+   * paused, the button goes on from there. Else it goes on where the player stopped, which holds the
+   * saved queue, or plays the album from that track.
    * The audiobook comes with the audiobooks.
    */
   let { resume }: { resume?: Resume | null } = $props();
-  const ring = 2 * Math.PI * 25;
+  const at = $derived(resume ? nowOf(resume.id, currentAlbum()) : undefined);
 
   async function play(album: Resume) {
     const player = appPlayer();
-    if (player.engine.track?.id === album.track_id) return player.resume();
+    if (at === 'playing') return player.pause();
+    if (at === 'paused' || player.engine.track?.id === album.track_id) return player.resume();
     const tracks = await tracksOf({ kind: 'album', id: album.id, target: album.id });
     player.play(
       tracks,
@@ -35,41 +38,32 @@
   }
 </script>
 
-<Tile label={m.home_resume()} span={5}>
+<Tile label={at === 'playing' ? m.albums_now_playing() : m.home_resume()} span={5}>
+  {#snippet aside()}
+    {#if resume}<span class="percent num">{resume.percent}%</span>{/if}
+  {/snippet}
   {#if resume}
     <div class="row">
-      <div class="disc">
-        <svg width="60" height="60" viewBox="0 0 60 60" aria-hidden="true">
-          <circle cx="30" cy="30" r="25" class="track" />
-          <circle
-            cx="30"
-            cy="30"
-            r="25"
-            class="done"
-            stroke-dasharray="{(ring * resume.percent) / 100} {ring}"
-          />
-        </svg>
-        <span class="cover">
-          <Cover src={albumCover(resume.id, resume.cover_hash, 256)} seed={resume.title} />
-        </span>
-      </div>
+      <span class="art">
+        <Cover src={albumCover(resume.id, resume.cover_hash, 256)} seed={resume.title} />
+      </span>
       <div class="text">
-        <p class="kind">{m.home_resume_album({ percent: resume.percent })}</p>
-        <h3>
+        <h3 title={resume.title}>
           <a href={resolve('/(app)/albums/[id]', { id: String(resume.id) })}>{resume.title}</a>
         </h3>
-        <p class="sub">
-          {[
-            artistName(resume.artist),
-            m.home_resume_track({ number: resume.track_number, count: resume.track_count })
-          ]
-            .filter(Boolean)
-            .join(' · ')}
+        {#if resume.artist}<p>{artistName(resume.artist)}</p>{/if}
+        <p class="track">
+          {m.home_resume_track({ number: resume.track_number, count: resume.track_count })}
         </p>
+        <div class="bar" aria-hidden="true">
+          <div style:width="{resume.percent}%"></div>
+        </div>
       </div>
       <RoundPlay
-        label={m.home_resume_play({ title: resume.title })}
-        size={44}
+        label={at === 'playing'
+          ? m.action_pause({ title: resume.title })
+          : m.home_resume_play({ title: resume.title })}
+        icon={at === 'playing' ? 'pause' : 'play'}
         onclick={() => void play(resume)}
       />
     </div>
@@ -79,88 +73,91 @@
 </Tile>
 
 <style>
+  .percent {
+    color: var(--text-2);
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+  }
+
   .row {
     display: flex;
-    align-items: center;
-    gap: 14px;
+    align-items: flex-end;
+    gap: 20px;
+    margin-top: auto;
   }
 
-  .disc {
-    position: relative;
-    flex: 0 0 60px;
-    height: 60px;
+  .art {
+    flex: none;
+    width: 132px;
   }
 
-  .track,
-  .done {
-    fill: none;
-    stroke-width: 4;
-  }
-
-  .track {
-    stroke: var(--white-12);
-  }
-
-  .done {
-    stroke: var(--accent);
-    stroke-linecap: round;
-    transform: rotate(-90deg);
-    transform-origin: center;
-  }
-
-  .cover {
-    position: absolute;
-    inset: 9px;
-    overflow: hidden;
-    border-radius: 50%;
-  }
-
-  .cover :global(.cover) {
-    border-radius: 0;
-    box-shadow: none;
+  .art :global(.cover) {
+    border-radius: var(--radius-2xl);
+    box-shadow: var(--shadow-cover);
   }
 
   .text {
+    display: flex;
     flex: 1;
+    flex-direction: column;
+    gap: 6px;
     min-width: 0;
   }
 
-  .kind {
-    margin: 0;
-    color: var(--text-muted);
-    font-size: var(--font-size-xs);
-    font-weight: 600;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-  }
-
+  /* A long title takes three lines at most; its whole text is in the tooltip. */
   h3 {
-    margin: 2px 0 0;
+    display: -webkit-box;
+    margin: 0;
     overflow: hidden;
-    font-family: var(--font-ui);
-    font-size: var(--font-size-lg);
-    font-weight: 600;
-    letter-spacing: normal;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    font-size: var(--font-size-h3);
+    line-height: 1.1;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
   }
 
   h3 a:hover {
     text-decoration: underline;
   }
 
-  .sub,
-  .empty {
-    margin: 1px 0 0;
+  p {
+    margin: 0;
     overflow: hidden;
-    color: var(--text-muted);
-    font-size: var(--font-size-sm);
+    color: var(--text-2);
+    font-size: var(--font-size-md);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
+  .track {
+    color: var(--text-3);
+  }
+
+  .bar {
+    height: 4px;
+    margin-top: 6px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--white-18);
+  }
+
+  .bar div {
+    height: 100%;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+
   .empty {
-    white-space: normal;
+    color: var(--text-muted);
     font-size: var(--font-size-base);
+    white-space: normal;
+  }
+
+  /* The tile is narrower than 400 px, its padding included. */
+  @container tile (max-width: 350px) {
+    .art {
+      width: 96px;
+    }
   }
 </style>

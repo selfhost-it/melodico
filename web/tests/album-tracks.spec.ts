@@ -172,9 +172,48 @@ test('another album opens unfiltered, with the focus on its title', async ({
   await expect(page.getByText('No track with 4 stars or more.')).toHaveCount(0);
 });
 
-test('a listener sees the guests, and no rating or filter', async ({ page, browserName }) => {
+test('every track names its own artist, in a compilation too', async ({ page, browserName }) => {
+  await open(page, browserName, 'Inverno', 'user');
+  for (const [title, artist] of [
+    ['Neve', 'Lena Varo'],
+    ['Gelo', 'Lena Varo'],
+    ['Brina', 'Miro Sol'],
+    ['Vento', 'Ada Neri']
+  ])
+    await expect(row(page, title).getByRole('link')).toHaveText(artist);
+  await checkA11y(page);
+  await row(page, 'Brina').getByRole('link').click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Miro Sol' })).toBeVisible();
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('the artists sit between the title and the stars, cut short if long', async ({
+    page,
+    browserName
+  }) => {
+    await open(page, browserName, 'Ospiti', 'user');
+    const coro = row(page, 'Coro');
+    const artists = coro.getByRole('link', { name: 'Lena Varo with Miro Sol, Ada Neri' });
+    await expect(artists).toHaveCSS('text-overflow', 'ellipsis');
+    const title = (await coro.locator('.name').boundingBox())!;
+    const line = (await artists.boundingBox())!;
+    const stars = (await coro.getByRole('group', { name: 'Rating of Coro' }).boundingBox())!;
+    const actions = (await coro.locator('.actions').boundingBox())!;
+    expect(line.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
+    expect(stars.y).toBeGreaterThanOrEqual(line.y + line.height - 1);
+    expect(line.x + line.width).toBeLessThanOrEqual(actions.x);
+    await checkA11y(page);
+  });
+});
+
+test('a listener sees the artists and guests, and no rating or filter', async ({
+  page,
+  browserName
+}) => {
   const tracks = await open(page, browserName, 'Ospiti', 'listener');
-  await expect(row(page, 'Uno').getByText('with Miro Sol')).toBeVisible();
+  await expect(row(page, 'Uno').getByRole('link')).toHaveText('Lena Varo with Miro Sol');
   await expect(tracks.getByRole('group', { name: /^Rating of/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Only 4 stars and up' })).toHaveCount(0);
   await expect(tracks.getByText('Your rating')).toHaveCount(0);

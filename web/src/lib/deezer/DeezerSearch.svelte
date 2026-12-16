@@ -18,9 +18,10 @@
    * opening it searches Deezer for the album `albumId` with the default words of the server;
    * Enter in the field searches again. "Continua" goes to step 2, "Confronta",
    * then step 3, "Abbina i brani", unless every title matches; "Indietro" goes
-   * back a step. The import closes the panel and tells what it did.
+   * back a step. The import closes the panel and tells what it did. Without `button`, `show()`
+   * opens it (the menu of an album: lib/deezer/panel.ts).
    */
-  let { albumId, size = 'md' }: { albumId: number; size?: 'md' | 'lg' } = $props();
+  let { albumId, button = true }: { albumId: number; button?: boolean } = $props();
 
   let open = $state(false);
   let query = $state('');
@@ -100,6 +101,11 @@
     open = next;
   }
 
+  /** Opens the panel, as its button does. */
+  export function show() {
+    toggle(true);
+  }
+
   function submit(event: SubmitEvent) {
     event.preventDefault();
     void search(query);
@@ -109,13 +115,18 @@
   async function save() {
     const found = results?.[picked];
     if (!found || importing) return;
+    // The shared panel of the menus may hold another album by the time "Annulla" is clicked.
+    const id = albumId;
     importing = true;
     try {
       const body = { deezer_album_id: found.id, mode, use_cover: useCover, mapping };
-      const imported = await importAlbum(albumId, body);
+      const imported = await importAlbum(id, body);
       toggle(false);
       // "Importato": "Annulla" brings back the values of the files.
-      toast(importedMessage(imported), 10000, { label: m.deezer_cancel(), run: () => void undo() });
+      toast(importedMessage(imported), 10000, {
+        label: m.deezer_cancel(),
+        run: () => void undo(id)
+      });
     } catch (e) {
       refused(e);
     } finally {
@@ -123,10 +134,10 @@
     }
   }
 
-  async function undo() {
+  async function undo(id: number) {
     try {
-      await restoreAlbum(albumId);
-      toast(m.deezer_restored());
+      await restoreAlbum(id);
+      toast(m.deezer_undone());
     } catch (e) {
       refused(e);
     }
@@ -145,16 +156,18 @@
   }
 </script>
 
+{#snippet opener(props: Record<string, unknown>)}
+  <Button {...props} icon="search">{m.deezer_search_open()}</Button>
+{/snippet}
+
 <Dialog
   bind:open={() => open, toggle}
   title={m.deezer_title()}
   closeLabel={m.close()}
   initialFocus={() => field}
+  trigger={button ? opener : undefined}
   wide
 >
-  {#snippet trigger(props)}
-    <Button {...props} {size} icon="search">{m.deezer_search_open()}</Button>
-  {/snippet}
   {#snippet subhead()}
     <ol class="steps" aria-label={m.deezer_steps()}>
       {#each steps as label, i (label)}

@@ -160,7 +160,12 @@
               version={server.data?.version}
             />
           {:else if step === 2}
-            <Folders music={folders.music_dir} audiobooks={folders.audiobooks_dir} />
+            <Folders
+              {code}
+              music={folders.music_dir}
+              audiobooks={folders.audiobooks_dir}
+              onrefused={failed}
+            />
           {:else if step === 3}
             <Admin bind:admin />
           {:else}

@@ -31,6 +31,34 @@ test('the sidebar links the sections and marks the current one', async ({ page }
   await checkA11y(page);
 });
 
+test('the + of the playlists opens a menu to create a playlist or a smart one', async ({
+  page
+}) => {
+  await page.goto('/albums');
+  const add = sidebar(page).getByRole('button', { name: 'Nuova playlist' });
+  await expect(add).toHaveAttribute('title', 'Nuova playlist');
+  // From the keyboard: Enter opens the menu, the arrows move, Escape closes it.
+  await add.focus();
+  await page.keyboard.press('Enter');
+  const menu = page.getByRole('menu');
+  await expect(menu.getByRole('menuitem')).toHaveText([
+    /Crea una playlist\s*Scegli tu i brani/,
+    /Crea una playlist smart\s*Si riempie/
+  ]);
+  await expect(add).toHaveAttribute('data-state', 'open');
+  await checkA11y(page);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+
+  await add.focus();
+  await page.keyboard.press('Enter');
+  await expect(menu.getByRole('menuitem').first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/playlists\/new-smart$/);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+});
+
 test('the logo is melodico, 32 px high, in each of the four accents', async ({ page }) => {
   await page.goto('/');
   const logo = sidebar(page).getByRole('link', { name: 'melodico', exact: true });

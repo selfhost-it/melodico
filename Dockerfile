@@ -73,6 +73,9 @@ COPY --from=build /melodico /usr/local/bin/melodico
 ENV MELODICO_DATA_DIR=/data \
     MELODICO_MUSIC_DIR=/music \
     MELODICO_LISTEN=0.0.0.0:4747
+# Fixed malloc thresholds: glibc gives freed memory back to the system instead of keeping it in its arenas
+# (docs/configuration.md#memory).
+ENV GLIBC_TUNABLES=glibc.malloc.mmap_threshold=1048576:glibc.malloc.trim_threshold=1048576
 # Another UID and GID: `user:` in compose or `--user` in docker run; /data must belong to them.
 USER 1000:1000
 VOLUME /data

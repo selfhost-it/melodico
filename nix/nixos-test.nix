@@ -90,6 +90,10 @@ pkgs.testers.runNixOSTest {
         assert level is not None, "no exposure level"
         assert float(level.group(1)) < 3.0, f"exposure {level.group(1)}"
 
+    with subtest("glibc returns freed memory"):
+        pid = machine.succeed("systemctl show -p MainPID --value melodico").strip()
+        machine.succeed(f"grep -qzFx 'GLIBC_TUNABLES=glibc.malloc.mmap_threshold=1048576:glibc.malloc.trim_threshold=1048576' /proc/{pid}/environ")
+
     machine.succeed("systemctl stop melodico")
   '';
 }

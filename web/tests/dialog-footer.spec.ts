@@ -3,7 +3,7 @@ import { deezerOn, fakeDeezer, fakePreview, found, openPanel } from './deezer-fa
 import { checkA11y, expect, signIn, test } from './fixtures';
 
 // Dialogs with a long content: the title and the buttons stay in view, only the body between them
-// scrolls. "Cerca immagine" of Artists and the three steps of "Metadati da Deezer", by keyboard, against
+// scrolls. "Cerca artista" of Artists and the three steps of "Metadati da Deezer", by keyboard, against
 // a fake Deezer (tests/deezer-fake.ts). "Due rive" has no cover: its images answer 404.
 test.use({ locale: 'it-IT', expectedErrors: [/status of 404/] });
 
@@ -33,7 +33,7 @@ for (const [width, height] of [
   test.describe(`at ${width}x${height}`, () => {
     test.use({ viewport: { width, height } });
 
-    test('"Cerca immagine": the buttons stay in view over many artists', async ({ page }) => {
+    test('"Cerca artista": the buttons stay in view over many artists', async ({ page }) => {
       await deezerOn(page, true);
       const many = Array.from({ length: 10 }, (_, i) => ({
         id: 40 + i,
@@ -54,11 +54,11 @@ for (const [width, height] of [
       await signIn(page);
       await page.goto('/artists?view=grid');
       // The first artist without a picture: on a phone the grid renders only the first rows.
-      const open = page.getByRole('button', { name: /^Cerca immagine di / }).first();
-      const name = (await open.getAttribute('aria-label'))!.replace('Cerca immagine di ', '');
+      const open = page.getByRole('button', { name: /^Cerca artista: / }).first();
+      const name = (await open.getAttribute('aria-label'))!.replace('Cerca artista: ', '');
       await open.focus();
       await page.keyboard.press('Enter');
-      const dialog = page.getByRole('dialog', { name: `Immagine di ${name}` });
+      const dialog = page.getByRole('dialog', { name: `Cerca artista: ${name}` });
       const body = dialog.locator('.dialog-body');
       const field = dialog.getByRole('searchbox', { name: 'Nome da cercare su Deezer' });
       await expect(field).toBeFocused();
@@ -70,7 +70,7 @@ for (const [width, height] of [
       expect(await whole(page, search, body)).toBe(true);
       const use = dialog.getByRole('button', { name: 'Usa questa immagine' });
       for (const el of [
-        dialog.getByRole('heading', { name: `Immagine di ${name}` }),
+        dialog.getByRole('heading', { name: `Cerca artista: ${name}` }),
         dialog.getByRole('button', { name: 'Chiudi' }),
         dialog.getByRole('button', { name: 'Annulla' }),
         use
@@ -163,6 +163,10 @@ for (const [width, height] of [
       await page.keyboard.press('Enter');
       const again = panel.getByRole('button', { name: 'Abbina di nuovo in automatico' });
       await expect(again).toBeFocused();
+      // The rows come with the match answer, after the focus: wait for the last one.
+      await expect(
+        panel.getByRole('combobox', { name: /^Brano di Deezer per 24\.flac/ })
+      ).toBeVisible();
       expect(await scrolls(panel)).toBe(true);
       expect(await whole(page, again, body, 4)).toBe(true);
       const anyway = panel.getByRole('button', { name: 'Importa comunque' });

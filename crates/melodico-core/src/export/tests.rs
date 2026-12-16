@@ -12,7 +12,7 @@ use crate::users::{self, NewUser};
 
 /// The tables that hold no user data: server settings, job history, migrations, the sessions and the
 /// keys of the apps, which hold only secrets, the library read from the files, and the radio catalog.
-const NOT_USER_DATA: [&str; 25] = [
+const NOT_USER_DATA: [&str; 26] = [
     "_sqlx_migrations",
     "jobs",
     "sessions",
@@ -32,6 +32,7 @@ const NOT_USER_DATA: [&str; 25] = [
     "album_genres",
     "radio_countries",
     "radio_stations",
+    "radio_places",
     "search_items",
     "search_fts",
     "search_fts_data",

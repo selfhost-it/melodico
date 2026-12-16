@@ -1,0 +1,81 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH chosen AS (\n               SELECT c.continent, s.countrycode, s.place, count(*) AS stations\n               FROM radio_stations AS s JOIN radio_countries AS c ON c.countrycode = s.countrycode\n               WHERE (?1 IS NULL OR c.continent = ?1)\n                 AND (?2 IS NULL OR instr(lower(s.place), lower(?2)) > 0\n                      OR instr(lower(s.country), lower(?2)) > 0)\n                 AND (?4 IS NULL OR s.countrycode = ?4)\n                 AND (?5 IS NULL OR s.place = ?5 OR (?5 = '' AND s.place IS NULL))\n               GROUP BY s.countrycode, s.place\n               ORDER BY 4 DESC, s.place IS NULL, s.place LIMIT ?3\n           )\n           SELECT p.continent AS \"continent!: String\", p.countrycode AS \"countrycode!: String\",\n                  p.place AS \"place?: String\", l.lat AS \"lat?: f64\", l.long AS \"long?: f64\",\n                  p.stations AS \"stations!: i64\"\n           FROM chosen AS p\n           LEFT JOIN radio_places AS l ON l.countrycode = p.countrycode AND l.place IS p.place\n           ORDER BY p.stations DESC, p.place IS NULL, p.place",
+  "describe": {
+    "columns": [
+      {
+        "name": "continent!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_countries",
+            "name": "continent"
+          }
+        }
+      },
+      {
+        "name": "countrycode!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_stations",
+            "name": "countrycode"
+          }
+        }
+      },
+      {
+        "name": "place?: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "radio_stations",
+            "name": "place"
+          }
+        }
+      },
+      {
+        "name": "lat?: f64",
+        "ordinal": 3,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "radio_places",
+            "name": "lat"
+          }
+        }
+      },
+      {
+        "name": "long?: f64",
+        "ordinal": 4,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "radio_places",
+            "name": "long"
+          }
+        }
+      },
+      {
+        "name": "stations!: i64",
+        "ordinal": 5,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "ce95e91a9d4918f4139e108b51fd17533afc7daf06e7b641e1d5ec1819aa6bfd"
+}

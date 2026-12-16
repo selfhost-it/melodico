@@ -4,7 +4,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use melodico_core::db::Db;
 use melodico_core::db::testing::temp_db;
@@ -43,16 +43,17 @@ impl Lib {
         synthlib::tags::write(&path, tags, None).unwrap();
     }
 
-    /// Rewrites the tags of `path` and moves its time on, as an editor does.
+    /// Rewrites the tags of `path` and moves its time on, as an editor does. The new time counts from
+    /// the old one, so a scan sees a change even between two calls in the same second.
     pub fn retag(&self, path: &str, tags: &Tags) {
         let path = self.root.join(path);
+        let before = fs::metadata(&path).unwrap().modified().unwrap();
         synthlib::tags::write(&path, tags, None).unwrap();
-        let later = SystemTime::now() + Duration::from_secs(5);
         fs::File::options()
             .write(true)
             .open(&path)
             .unwrap()
-            .set_modified(later)
+            .set_modified(before + Duration::from_secs(5))
             .unwrap();
     }
 

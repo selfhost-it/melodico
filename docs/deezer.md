@@ -84,8 +84,11 @@ Step 1 of the import: `POST /api/albums/{id}/deezer/search` with `{"q": "..."}` 
   the archive ([images](images.md)).
 
 The panel "Metadati da Deezer" of the web app (`web/src/lib/deezer`)
-opens from "Cerca metadati" on the album page and in the "Metadati" panel of the Folders page, for users
-with `edit_metadata` while Deezer is on. Opening it is the user's action that searches with the default
+opens from "Cerca metadati" in the menu of an album ("Altre azioni" and the right click or long press, on
+the album page and in the grid and list of the Albums page) and in the "Metadati" panel of the Folders
+page, for users with `edit_metadata` while Deezer is on. The menus open one panel of the app
+(`panel.ts`, mounted in the layout of the signed-in pages); after an import the lists load again, so a
+card shows the new title and cover at once. Opening it is the user's action that searches with the default
 query. The keyboard does it all: Enter in the field searches,
 even while a search runs, the arrows choose a result, Enter continues, Esc closes. Words typed or pasted while
 a search runs stay in the field. It says that melodico is not affiliated with
@@ -211,7 +214,9 @@ keeps it.
 - **Tracks.** `mapping` holds the choice of the user from step 3: each file, at most once, with a
   track of the Deezer album, at most once, or null ("Non importare il titolo"). A file with a track takes
   its title, disc, number and artists: the artist of the track, then its `contributors`, the guests
-  named in the title moved to the guests as the scan does ([scan.md](scan.md#artists)). In `fill` mode a
+  named in the title moved to the guests as the scan does ([scan.md](scan.md#artists)). When Deezer
+  names no guest for the track (the track list of an album comes without `contributors`, so only the title
+  can name one), the file keeps the guests of its tags, after the artist of Deezer. In `fill` mode a
   file keeps each of these values its tags give. The other files keep theirs.
 - **Records.** `deezer_imports` keeps the import of each album (mode, `use_cover`, `mapping`, who and
   when) and `track_matches` the match of each file: its `method`, that of the engine when the user left
@@ -223,16 +228,16 @@ Errors: `404 not_found` for an album of the library or of Deezer that does not e
 file of the mapping that is not a present file of the album, a track that is not of the Deezer album,
 or either one twice; `502` and `409` as for the search.
 
-**Restore from files**: `POST /api/albums/{id}/deezer/restore` answers 204. The album and its
+**Undo Deezer import** ("Annulla importazione Deezer"): `POST /api/albums/{id}/deezer/restore` answers 204. The album and its
 tracks show the values of their files again, cover included, `override_values` empty; the records of
 the import go. The Deezer archive stays, and so do the Deezer id and the picture an artist got: they
 change no value of the files. An artist or a genre the import brought and nothing else uses is deleted,
-as by a scan. The album page shows the command, with a confirmation, to users with `edit_metadata`
-when the album is imported (`deezer_id`), even with Deezer off.
+as by a scan. The "Altre azioni" menu of the album page ends with the command, with a confirmation, for
+users with `edit_metadata` when the album is imported (`deezer_id`), even with Deezer off.
 
 ## Artist pictures
 
-"Cerca immagine": the card of an artist without a picture shows the command
+"Cerca artista" ("Search artist"): the card of an artist without a picture shows the command
 to users with `edit_metadata` when Deezer is on. It opens a dialog that searches Deezer at once for the
 name of the artist; other words search again.
 

@@ -80,7 +80,7 @@ fn invalid_path() -> ApiError {
     )
 }
 
-fn no_folder() -> ApiError {
+pub(crate) fn no_folder() -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "not_found", "no such folder")
 }
 
@@ -107,11 +107,11 @@ pub(crate) fn resolve(root: &Path, path: &str) -> Result<(PathBuf, PathBuf), Api
 }
 
 /// An entry on the disk: name, kind, bytes and time.
-type Listed = (String, Kind, i64, Option<i64>);
+pub(crate) type Listed = (String, Kind, i64, Option<i64>);
 
 /// The entries of the folder `dir` that stay in `root`, hidden names left out, with their size and
 /// time on the disk.
-fn read(dir: &Path, root: &Path) -> std::io::Result<Vec<Listed>> {
+pub(crate) fn read(dir: &Path, root: &Path) -> std::io::Result<Vec<Listed>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;

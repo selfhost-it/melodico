@@ -8,7 +8,7 @@
   import { getLocale, type Locale } from '../paraglide/runtime';
 
   /**
-   * Step 1 of the setup: what to have ready, the setup code of the log, the language of
+   * Step 1 of the setup: what to have ready, where the log has the setup code, the code, the language of
    * the page, the address and the version of the server. The language applies at once and is not
    * saved: the admin picks theirs in the profile.
    */
@@ -19,15 +19,25 @@
     version
   }: { code?: string; error?: string; address: string; version?: string } = $props();
 
-  // Where the log is: the Compose install of docs/deployment/docker.md (from its folder deploy/) and
-  // the systemd service. Commands, not translated.
-  const commands = ['docker compose logs melodico', 'journalctl -u melodico'];
   const codeFormat = 'XXXX-XXXX';
 
   const prepare: [IconName, () => string][] = [
     ['folder', m.setup_prepare_folders],
     ['key', m.setup_prepare_code],
     ['user', m.setup_prepare_admin]
+  ];
+  // One row for each way to install, of which the user has one: the Compose install of
+  // docs/deployment/docker.md, the systemd service of the NixOS module, a web interface for containers.
+  // Names and commands are not translated. "Setup code" is the text of the log (setup.rs of the server).
+  const places: { icon: IconName; name: () => string; how?: () => string; command?: string }[] = [
+    {
+      icon: 'docker',
+      name: () => 'Docker',
+      how: m.setup_where_docker,
+      command: "docker compose logs melodico | grep 'Setup code'"
+    },
+    { icon: 'nixos', name: () => 'NixOS', command: "journalctl -u melodico | grep 'Setup code'" },
+    { icon: 'desktop', name: m.setup_where_other, how: m.setup_where_other_how }
   ];
   const languages = $derived([
     { value: 'it', label: m.language_it() },
@@ -46,6 +56,20 @@
         <li><span class="icon"><Icon name={icon} size={18} /></span>{text()}</li>
       {/each}
     </ul>
+    <p class="label" id="setup-where">{m.setup_where()}</p>
+    <p class="which">{m.setup_where_which()}</p>
+    <ul aria-labelledby="setup-where">
+      {#each places as { icon, name, how, command } (icon)}
+        <li class="place">
+          <span class="icon logo"><Icon name={icon} size={18} /></span>
+          <div>
+            <p class="name">{name()}</p>
+            {#if how}<p class="how">{how()}</p>{/if}
+            {#if command}<code>{command}</code>{/if}
+          </div>
+        </li>
+      {/each}
+    </ul>
     <TextField
       label={m.setup_code()}
       bind:value={code}
@@ -55,12 +79,6 @@
       placeholder={codeFormat}
       {error}
     />
-    <div class="where">
-      <p>{m.setup_where()}</p>
-      <ul class="commands">
-        {#each commands as command (command)}<li><code>{command}</code></li>{/each}
-      </ul>
-    </div>
   </div>
   <div class="server">
     <Select
@@ -158,26 +176,56 @@
     color: var(--accent);
   }
 
-  .where {
+  #setup-where {
+    margin-top: var(--space-2);
+  }
+
+  .which {
+    margin: 0;
     color: var(--text-3);
+    font-size: var(--font-size-base);
   }
 
-  .where p {
-    margin: 0 0 var(--space-2);
+  .place {
+    align-items: flex-start;
   }
 
-  .commands {
-    gap: var(--space-2);
+  .place > div {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .logo {
+    color: var(--text);
+  }
+
+  .name,
+  .how {
+    margin: 0;
+  }
+
+  .name {
+    font-weight: 600;
+    /* As high as the icon, so the name sits beside its middle. */
+    line-height: 32px;
+  }
+
+  .how {
+    color: var(--text-muted);
+    font-size: var(--font-size-base);
   }
 
   code {
     display: block;
-    flex: 1;
+    margin-top: var(--space-2);
     padding: 10px 14px;
     border: 1px solid var(--white-12);
     border-radius: var(--radius-xl);
     background: var(--surface-field);
     font-family: var(--font-mono);
+    font-size: var(--font-size-base);
+    /* A command longer than a phone is wide wraps in its box. */
+    overflow-wrap: anywhere;
     user-select: all;
   }
 

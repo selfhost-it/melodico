@@ -142,7 +142,6 @@
   .box {
     flex: 1;
     min-width: 0;
-    height: max(480px, calc(100dvh - 160px));
   }
 
   .avatar {

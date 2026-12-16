@@ -9,14 +9,11 @@
   import Tracks from '../../../../lib/album/Tracks.svelte';
   import Button from '../../../../lib/components/Button.svelte';
   import { api, keys } from '../../../../lib/api';
-  import { searchable } from '../../../../lib/deezer/deezer';
-  import DeezerSearch from '../../../../lib/deezer/DeezerSearch.svelte';
-  import RestoreFiles from '../../../../lib/deezer/RestoreFiles.svelte';
   import { m } from '../../../../lib/paraglide/messages';
   import { appPlayer } from '../../../../lib/player/app';
   import Page from '../../../../lib/shell/Page.svelte';
   import PageState from '../../../../lib/shell/PageState.svelte';
-  import { meQuery, serverQuery } from '../../../../lib/shell/session';
+  import { meQuery } from '../../../../lib/shell/session';
 
   // The page of an album: its header, its tracks by disc and its details.
   const id = $derived(Number(page.params.id));
@@ -26,7 +23,6 @@
   }));
 
   const me = meQuery();
-  const server = serverQuery();
   /**
    * "Solo da 4 stelle in su": the tracks rated 4 or 5 only. SvelteKit keeps this component from one
    * album to the next, so the filter goes off again with the album.
@@ -83,12 +79,6 @@
               >
                 {m.album_filter_top()}
               </Button>
-            {/if}
-            {#if searchable(me.data, server.data?.features)}
-              <DeezerSearch albumId={id} size="lg" />
-            {/if}
-            {#if album.data.deezer_id != null && me.data?.permissions.includes('edit_metadata')}
-              <RestoreFiles albumId={id} size="lg" />
             {/if}
           {/snippet}
         </Header>

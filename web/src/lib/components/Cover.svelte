@@ -21,7 +21,8 @@
   style:background={placeholder(seed)}
 >
   {#if src && src !== failed}
-    <img {src} {alt} loading="lazy" decoding="async" onerror={() => (failed = src)} />
+    <!-- No decoding="async": a cover from the cache paints with the page, without a flash of the placeholder. -->
+    <img {src} {alt} loading="lazy" onerror={() => (failed = src)} />
   {/if}
 </div>
 

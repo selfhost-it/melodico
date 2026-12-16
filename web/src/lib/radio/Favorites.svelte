@@ -24,18 +24,18 @@
         <li class="card">
           <StationArt id={station.id} size={56} />
           <div class="text">
-            <span class="name">{station.name}</span>
+            <span class="name" title={station.name}>{station.name}</span>
             <span class="place">{placeName(station) || m.radio_personal()}</span>
           </div>
           <Button
+            variant="icon"
+            class={on ? 'play on' : 'play'}
             icon={on ? 'pause' : 'play'}
-            aria-label={on
+            label={on
               ? m.radio_stop({ name: station.name })
               : m.radio_listen({ name: station.name })}
             onclick={() => radio.toggle(station)}
-          >
-            {on ? m.radio_stop_short() : m.radio_listen_short()}
-          </Button>
+          />
         </li>
       {/each}
     </ul>
@@ -64,7 +64,7 @@
 
   ul {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
     gap: var(--space-4);
     margin: 0;
     padding: 0;
@@ -96,6 +96,19 @@
 
   .name {
     font-weight: 600;
+  }
+
+  /* A round play button with its icon only, filled with the accent while the station plays:
+     the name keeps the rest of the card. */
+  .card :global(.play) {
+    flex: none;
+    background: var(--white-12);
+    color: var(--text-strong);
+  }
+
+  .card :global(.play.on) {
+    background: var(--accent);
+    color: var(--on-accent);
   }
 
   .place,

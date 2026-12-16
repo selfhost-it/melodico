@@ -27,8 +27,11 @@ export function appPlayer(): Player {
       reporter.changed(engine);
       // A pause, the end of the queue, an error: the time listened goes to the server.
       if (['paused', 'idle', 'error'].includes(engine.state)) counter?.finish();
-      // The music starts: the radio stops.
-      if (engine.state === 'loading' || engine.state === 'playing') appRadio().stop();
+      // The music starts: the radio stops and gives the player back.
+      if (engine.state === 'loading' || engine.state === 'playing') {
+        appRadio().stop();
+        appRadio().expanded = false;
+      }
     }
   }));
 }

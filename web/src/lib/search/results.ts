@@ -1,4 +1,5 @@
 import type { components } from '../api/schema';
+import { artistImage } from '../artists/list';
 import { artistName } from '../i18n/names';
 import { playlistCoverUrl } from '../playlists/cover';
 
@@ -48,7 +49,8 @@ export function groups(found: Found): Group[] {
         target: a.id,
         title: artistName(a.name),
         detail: [],
-        albums: a.album_count
+        albums: a.album_count,
+        cover: a.image ? artistImage(a.id, 64, a.image) : undefined
       }))
     },
     {

@@ -22,11 +22,12 @@ const run = (): Run => ({
   goToArtist: vi.fn(),
   download: vi.fn(),
   setDisabled: vi.fn(),
-  playlists: vi.fn(() => ({ component: () => ({}), props: {} }) as unknown as Submenu)
+  playlists: vi.fn(() => ({ component: () => ({}), props: {} }) as unknown as Submenu),
+  searchMetadata: vi.fn()
 });
 
-const user: Can = { contribute: true, download: true };
-const listener: Can = { contribute: false, download: false };
+const user: Can = { contribute: true, download: true, metadata: false };
+const listener: Can = { contribute: false, download: false, metadata: false };
 
 /** The labels, with "—" for a separator. */
 const labels = (items: MenuItem[]) => items.map((i) => ('separator' in i ? '—' : i.label));
@@ -62,7 +63,11 @@ describe('menuOf', () => {
   });
 
   it('shows the download to a listener with the permission', () => {
-    const items = menuOf({ kind: 'track', track }, { contribute: false, download: true }, run());
+    const items = menuOf(
+      { kind: 'track', track },
+      { contribute: false, download: true, metadata: false },
+      run()
+    );
     expect(labels(items)).toContain('Scarica');
     expect(labels(items)).not.toContain('Disattiva il brano');
   });
@@ -109,6 +114,28 @@ describe('menuOf', () => {
     const artist = menuOf({ kind: 'artist', id: 5, name: 'Pittori' }, user, r);
     expect(labels(artist)).toEqual(['Riproduci dopo', 'Aggiungi alla coda']);
   });
+
+  it('gives an album "Cerca metadati" when the user may search Deezer, never a track', () => {
+    const r = run();
+    const editor: Can = { ...user, metadata: true };
+    const album = menuOf({ kind: 'album', id: 3, title: 'Blu', artist_id: 5 }, editor, r);
+    expect(labels(album)).toEqual([
+      'Riproduci dopo',
+      'Aggiungi alla coda',
+      'Aggiungi a playlist',
+      '—',
+      'Vai all’artista',
+      'Scarica',
+      'Cerca metadati'
+    ]);
+    pick(album, 'Cerca metadati').onSelect();
+    expect(r.searchMetadata).toHaveBeenCalledWith(3);
+    expect(labels(menuOf({ kind: 'track', track }, editor, r))).not.toContain('Cerca metadati');
+    expect(labels(menuOf({ kind: 'artist', id: 5, name: 'Pittori' }, editor, r))).toEqual([
+      'Riproduci dopo',
+      'Aggiungi alla coda'
+    ]);
+  });
 });
 
 describe('"Aggiungi a playlist"', () => {
@@ -117,6 +144,11 @@ describe('"Aggiungi a playlist"', () => {
     const items = menuOf({ kind: 'track', track }, user, r);
     const entry = items.find((i) => 'submenu' in i);
     expect(entry && 'submenu' in entry && entry.hint).toBe('Scegli una playlist');
+    // An album goes in whole: the hint says so.
+    const album = menuOf({ kind: 'album', id: 3, title: 'Blu' }, user, r).find(
+      (i) => 'submenu' in i
+    );
+    expect(album && 'submenu' in album && album.hint).toBe('Aggiunge tutti i brani');
     expect(r.playlists).toHaveBeenCalledWith({ kind: 'track', track });
     expect(labels(menuOf({ kind: 'track', track }, listener, run()))).not.toContain(
       'Aggiungi a playlist'

@@ -57,6 +57,12 @@ Memory stays near that of one page (about 10 MB of JSON): 50,000 stations raise 
 `lastcheckok` and `place`. Each update replaces the table whole, so no other table may reference it
 with a foreign key: refer to a station by its `uuid`.
 
+`radio_places` holds where each place stands on the map: `countrycode`, `place` (`NULL` for the
+country alone), `lat` and `long`. The same transaction that swaps in a new catalog fills it again: a
+place stands at the mean of its stations in the cell of 1 degree of latitude and longitude that holds
+most of them, and the country alone takes that cell among all the stations of the country. A place
+whose stations have no coordinates has no row.
+
 `place` is the city or region of the station on the map:
 
 - the `state` of radio-browser, normalized: spaces collapsed, and words capitalized when the text is
@@ -228,11 +234,30 @@ browser with `d3-geo` (projection Natural Earth) from the countries of `world-at
 left out.
 
 - **World.** One marker per continent with stations, at a fixed point (`web/src/lib/radio/geo.ts`).
-- **Continent.** One marker per place of the continent that has coordinates (the mean of those of its
-  stations); the view frames them. Places without coordinates are in the list only.
-- **Place.** Its stations never heard, below the map, with chips of their genres (the first tag).
-- Drag to pan, the wheel to zoom; "Torna alla vista del mondo" and "Riduci lo zoom" do it from the
-  keyboard. "Sfoglia come elenco" gives the same choices as nested lists (continents, then places).
+- **Continent.** One marker per place of the continent that has coordinates; the view frames them. A
+  place stands at the mean of its stations in the cell of 1 degree of latitude and longitude that holds
+  most of them, so a few stations with coordinates far away do not move it out of its country; the
+  country alone (its stations without a place) takes that cell among all the stations of the country.
+  Each update of the catalog works these out once ([`radio_places`](#tables)).
+  A label that would cover the label of a place with more stations shows only at a closer zoom; the
+  place chosen always shows. Close enough, such a label stands above or below its point, at most half
+  a degree away: a country alone and its main city are often at the same point. The closest zoom is
+  240 px a degree of latitude on any screen. Places without coordinates are in the list only, and
+  the list holds every place of the map.
+- **Place.** Its stations never heard, below the map, with chips of their genres (the first tag). A
+  country frames its places; a city comes to the middle, at the zoom of the map or of the continent,
+  whichever is closer.
+- **Size.** The map is as wide as the page and at most 600 px high; on a wider page the drawing stands
+  in the middle.
+- **Zoom and move** (`web/src/lib/radio/MapControls.svelte`). Over the map the wheel and the trackpad
+  scroll the page, and a pinch zooms the page of the browser, as elsewhere. "Ingrandisci la mappa"
+  zooms 1.5 times, around the place chosen or else the middle; "Riduci lo zoom" zooms back to the view
+  of the step of the path (world, continent, place), then goes up one step, so the map never shows less
+  than the path says. An arrow on each side moves the view by a third, and is off at the edge of the
+  drawing. "Torna alla vista del mondo" goes back to the world. A drag moves the map too; on a touch
+  screen a finger that goes up or down scrolls the page. On a map up to 640 px wide the buttons stand
+  below it, where they cover no place. "Sfoglia come elenco" gives the same choices as nested lists
+  (continents, then places).
 - **Search.** One field finds places (a button opens the place on the map) and stations.
 - **Favorites.** "Le tue preferite" lists them in order; "Gestisci" opens a dialog to move them up
   and down, remove them, and add or change personal stations (an admin also publishes them). A new
@@ -253,17 +278,26 @@ left out.
   fails shows a toast; the server's error code (`hls_not_supported`, `station_unavailable`) tells why a
   personal station is refused.
 - **Player.** While a station plays, the player island is the station's: "In diretta", its
-  logo, the title on air from the event `radio.title`, no progress and no seek. Previous and next
+  logo, the track on air from the event `radio.title`, no progress and no seek. Previous and next
   (buttons, Shift+arrows, media keys) go round the favorites; the volume is the player's. The Media
   Session shows the title on air, the station and its logo. A stopped station gives the island back
   to the music queue, which stayed where it was.
+- **Full player.** A click on the island (or Enter) opens the full player of the radio, in the frame of
+  the music's: the logo, or the initials, at the place and size of the cover; the song on air, or a
+  note when the stream tells none; since when the station plays; the favorite heart (not for a
+  listener), previous, stop and next, the volume; place and country, genre and format (radio-browser
+  gives one name for the place, for most stations the region, so no city stands beside it). "Artist -
+  Track", as most stations write the title, shows as two lines. A station stopped here stays until the
+  player closes. The pin opens the place of the station on the map (`/radio?country=IT&place=Roma`),
+  also when it is not among the places the map draws, and the last icon the site of the station in a
+  new tab; each shows only when the station has one.
 
 API (every route requires the Radio library):
 
 | Route | What it does |
 | --- | --- |
 | `GET /api/radio/overview` | `{"stations", "countries", "continents": [{"code", "stations"}]}`, the continents with the most stations first |
-| `GET /api/radio/places?continent=EU` | The 60 places of the continent with the most stations: `continent`, `countrycode`, `place` (null for the stations of the country without a place), `lat`, `long` (null without coordinates), `stations` |
+| `GET /api/radio/places?continent=&country=&place=` | The 60 places with the most stations, of the continent and of the country when given; `place` gives that place alone, empty for the stations of the country without one: `continent`, `countrycode`, `place` (null for the stations of the country without a place), `lat`, `long` (the mean of its stations in the cell of 1 degree that holds most of them, among all the stations of the country for the country alone; null without coordinates), `stations` |
 | `GET /api/radio/stations?continent=&country=&place=&fresh=` | 60 stations of the catalog, the most voted first, with the fields of a favorite; `place` empty means the stations of the country without one; `fresh=true` keeps those the user never started |
 | `GET /api/radio/search?q=` | `{"places", "stations"}`: 12 places whose name or country (in English) holds `q`, and 12 stations whose name does, in any case |
 | `GET /api/radio/surprise` | `{"station", "continent"}`: a random station of the catalog that worked at its last check and that the user never started; 404 `not_found` once every one has been heard |

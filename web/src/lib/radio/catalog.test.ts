@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { formatOf, genreOf, genres, placeName, samePlace, type Station } from './catalog';
+import {
+  formatOf,
+  genreOf,
+  genres,
+  placeName,
+  samePlace,
+  songOf,
+  whereOf,
+  type Station
+} from './catalog';
 
 const station = (tags: string, codec = 'AAC', bitrate = 128): Station => ({
   id: 'x',
@@ -18,6 +27,24 @@ describe('the stations of the radio', () => {
     expect(placeName({ countrycode: 'US', place: 'Boston' })).toBe('Boston, Stati Uniti');
     expect(placeName({ countrycode: 'IT', place: null })).toBe('Italia');
     expect(placeName({ countrycode: '', place: null })).toBe('');
+  });
+
+  it('writes where a station is', () => {
+    const at = (place: string | null, countrycode: string) =>
+      whereOf({ ...station(''), place, countrycode });
+    expect(at('Lazio', 'IT')).toBe('Lazio · Italia');
+    expect(at(null, 'IT')).toBe('Italia');
+    expect(at(null, '')).toBe('');
+  });
+
+  it('tells the artist from the track on air', () => {
+    expect(songOf('Nina Simone - Feeling Good')).toEqual({
+      artist: 'Nina Simone',
+      track: 'Feeling Good'
+    });
+    expect(songOf('A - B - C')).toEqual({ artist: 'A', track: 'B - C' });
+    expect(songOf('Morning show')).toEqual({ artist: '', track: 'Morning show' });
+    expect(songOf(' - Song')).toEqual({ artist: '', track: ' - Song' });
   });
 
   it('takes the first tag as the genre', () => {

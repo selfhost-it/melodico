@@ -6,6 +6,8 @@
   import { untrack } from 'svelte';
   import { toast } from '../../lib/components/toast.svelte';
   import Toaster from '../../lib/components/Toaster.svelte';
+  import DeezerSearch from '../../lib/deezer/DeezerSearch.svelte';
+  import { onSearchMetadata } from '../../lib/deezer/panel';
   import { m } from '../../lib/paraglide/messages';
   import Banners from '../../lib/shell/Banners.svelte';
   import { setLanguagePreference } from '../../lib/i18n/locale.svelte';
@@ -78,6 +80,16 @@
     );
   });
 
+  // "Metadati da Deezer" of the album that "Cerca metadati" in a menu names: one panel for every page.
+  let deezerAlbum = $state(0);
+  let deezer: DeezerSearch | undefined = $state();
+  $effect(() =>
+    onSearchMetadata((id) => {
+      deezerAlbum = id;
+      deezer?.show();
+    })
+  );
+
   function skip(event: MouseEvent) {
     event.preventDefault();
     document.getElementById('main')?.focus();
@@ -109,6 +121,7 @@
       </main>
     </div>
   </div>
+  <DeezerSearch albumId={deezerAlbum} button={false} bind:this={deezer} />
 {/if}
 <Toaster dismissLabel={m.close()} />
 
@@ -130,14 +143,14 @@
 
   .shell {
     display: flex;
-    min-height: 100vh;
+    min-height: 100dvh;
   }
 
   .side {
     position: sticky;
     top: 0;
     flex: none;
-    height: 100vh;
+    height: 100dvh;
     overflow-y: auto;
   }
 

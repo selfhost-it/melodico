@@ -82,6 +82,7 @@ pub fn table() -> Vec<Route> {
         route(M::GET, "/auth/oidc/callback", Public, oidc::callback),
         route(M::GET, "/setup/status", Public, setup::status),
         route(M::POST, "/setup/check", Public, setup::check),
+        route(M::POST, "/setup/folders", Public, setup::browse::browse),
         route(M::POST, "/setup", Public, setup::create),
         route(
             M::GET,

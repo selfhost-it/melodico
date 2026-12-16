@@ -4375,14 +4375,32 @@
         "tags": [
           "radio"
         ],
-        "summary": "`GET /api/radio/places?continent=EU`: the places of a continent with the most stations.",
+        "summary": "`GET /api/radio/places`: the places of a continent or a country with the most stations, or one\nplace.",
         "operationId": "radio_places",
         "parameters": [
           {
             "name": "continent",
             "in": "query",
             "description": "`AF`, `AN`, `AS`, `EU`, `NA`, `OC` or `SA`.",
-            "required": true,
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "country",
+            "in": "query",
+            "description": "ISO 3166-1 alpha-2.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "place",
+            "in": "query",
+            "description": "One place of the country; empty for the country alone.",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -4854,6 +4872,47 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SetupFolders"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/setup/folders": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "`POST /api/setup/folders`: the subfolders of a folder of the configuration, while the setup code\nwaits for the first admin. The code is checked as `POST /api/setup/check` does, with the same limits\nand errors. A path that leaves the folder of the configuration is 400 `invalid_path`, a folder that\nis not there 404 `not_found`, one the server cannot read 422 `folder_unreadable`.",
+        "operationId": "setup_folders",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupBrowse"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupSubfolders"
                 }
               }
             }
@@ -9135,7 +9194,7 @@
               "null"
             ],
             "format": "double",
-            "description": "The mean of the coordinates of its stations; none when no station has them."
+            "description": "The mean of the coordinates of its stations in the cell of 1 degree that holds most of them\n(for the country alone, most of the stations of the country); none when no station has them."
           },
           "long": {
             "type": [
@@ -9674,6 +9733,13 @@
             "type": "integer",
             "format": "int64"
           },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The version of the picture of the artist, for `v` in its URL; null without a picture."
+          },
           "name": {
             "type": "string"
           }
@@ -10007,6 +10073,27 @@
         },
         "additionalProperties": false
       },
+      "SetupBrowse": {
+        "type": "object",
+        "description": "The folder to browse, with the setup code.",
+        "required": [
+          "code",
+          "root",
+          "path"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Relative to the folder `root`, `/` between names; empty for the folder itself."
+          },
+          "root": {
+            "$ref": "#/components/schemas/SetupRoot"
+          }
+        }
+      },
       "SetupCode": {
         "type": "object",
         "description": "The body of a check of the setup code.",
@@ -10047,6 +10134,14 @@
           }
         }
       },
+      "SetupRoot": {
+        "type": "string",
+        "description": "A folder of the configuration.",
+        "enum": [
+          "music",
+          "audiobooks"
+        ]
+      },
       "SetupStatus": {
         "type": "object",
         "description": "The answer of `GET /api/setup/status`.",
@@ -10057,6 +10152,27 @@
           "needs_setup": {
             "type": "boolean",
             "description": "Always true: once the setup is done the answer is 409 `setup_done`."
+          }
+        }
+      },
+      "SetupSubfolders": {
+        "type": "object",
+        "description": "The subfolders of a folder.",
+        "required": [
+          "folders",
+          "more"
+        ],
+        "properties": {
+          "folders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Their names, in order. Hidden ones are left out, and so are links that leave the folder of the\nconfiguration."
+          },
+          "more": {
+            "type": "boolean",
+            "description": "True when there are more than the 500 of `folders`."
           }
         }
       },

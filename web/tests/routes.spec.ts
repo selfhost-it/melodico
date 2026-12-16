@@ -13,7 +13,12 @@ test('every route opens from its address, with its title', async ({ page, browse
     // The users and the profile as users of their own: the sessions of the shared admin, hundreds by
     // now, fill its own card on both pages and slow down axe.
     if (path === '/users') await newUser(page, `routes-admin-${browserName}`, 'admin');
-    if (path === '/profile') await newUser(page, `routes-${browserName}`);
+    if (path === '/profile') {
+      // Out of /users first: it loads the users again when anybody plays a track, with the session of a
+      // user who is not an admin by then (403).
+      await page.goto('about:blank');
+      await newUser(page, `routes-${browserName}`);
+    }
     await page.goto(path);
     const name = heading ?? title;
     await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();

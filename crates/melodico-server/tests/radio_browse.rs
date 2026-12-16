@@ -13,7 +13,9 @@ async fn stations(app: &TestApp) {
          ('r1', 'Roma Jazz', 'http://r1/', '', '', '', 'IT', 'Italy', '', '', 'jazz', 'MP3', 128, \
           41.9, 12.5, 9, 0, 1, 'Roma'), \
          ('p1', 'Paris Pop', 'http://p1/', '', '', '', 'FR', 'France', '', '', 'pop', 'MP3', 128, \
-          48.8, 2.3, 1, 0, 1, 'Paris')",
+          48.8, 2.3, 1, 0, 1, 'Paris'); \
+         INSERT INTO radio_places (countrycode, place, lat, long) VALUES \
+         ('IT', 'Roma', 41.9, 12.5), ('FR', 'Paris', 48.8, 2.3)",
     )
     .execute(app.db.write())
     .await
@@ -41,6 +43,9 @@ async fn the_radio_page_browses_the_catalog() {
     assert_eq!(places.as_array().unwrap().len(), 2);
     assert_eq!(places[0]["place"], "Paris");
     assert_eq!(places[0]["lat"], 48.8);
+    let one = get("places?country=IT&place=Roma").await;
+    assert_eq!(one.as_array().unwrap().len(), 1);
+    assert_eq!(one[0]["continent"], "EU");
     let roma = get("stations?country=IT&place=Roma&fresh=true").await;
     assert_eq!(roma[0]["name"], "Roma Jazz");
     assert_eq!(roma[0]["custom"], false);

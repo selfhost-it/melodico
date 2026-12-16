@@ -18,6 +18,10 @@ export function streamOf(id: string): string {
 export class Radio {
   station = $state<Station | null>(null);
   state = $state<RadioState>('idle');
+  /** When the station began to play, in ms; null while it does not. */
+  since = $state<number | null>(null);
+  /** The full player of the radio is open: its station stays there, also stopped (`live`). */
+  expanded = $state(false);
   /** Called before a station starts: the music pauses. */
   onstart?: () => void;
   /** Called when the element of the station empties (`emptied`), as after a stop: the Media Session. */
@@ -36,18 +40,20 @@ export class Radio {
     return this.state === 'loading' || this.state === 'playing';
   }
 
-  /** The title on air, from the event `radio.title`; null until the station tells one. */
+  /** The title on air, from the event `radio.title`; null until the station tells one, and once stopped. */
   get title(): string | null {
     const on = live.radio;
-    return on && on.station_id === this.station?.id && on.title ? on.title : null;
+    return this.on && on && on.station_id === this.station?.id && on.title ? on.title : null;
   }
 
   /**
    * The station the player shows: on air, or stopped with no music to go back to
-   * (`music`: the queue has a track). A stopped station gives the player back to the music.
+   * (`music`: the queue has a track). A stopped station gives the player back to the music, once its
+   * full player is closed.
    */
   live(music: boolean): Station | null {
-    return this.station && (this.state !== 'idle' || !music) ? this.station : null;
+    const shown = this.state !== 'idle' || !music || this.expanded;
+    return this.station && shown ? this.station : null;
   }
 
   /** `id` is the station on air. */
@@ -60,6 +66,7 @@ export class Radio {
     const audio = (this.#audio ??= this.#listen(this.#make()));
     this.station = station;
     this.state = 'loading';
+    this.since = null;
     live.radio = null;
     audio.volume = this.#volume;
     audio.src = streamOf(station.id);
@@ -98,17 +105,21 @@ export class Radio {
       this.#audio.load();
     }
     this.state = 'idle';
+    this.since = null;
   }
 
   #listen(audio: HTMLAudioElement): HTMLAudioElement {
     // A late event of a stream already stopped does not put it back on air.
     audio.addEventListener('playing', () => {
-      if (this.state === 'loading') this.state = 'playing';
+      if (this.state !== 'loading') return;
+      this.state = 'playing';
+      this.since = Date.now();
     });
     audio.addEventListener('emptied', () => this.onemptied?.());
     audio.addEventListener('error', () => {
       if (!audio.src || !this.on) return;
       this.state = 'error';
+      this.since = null;
       toast(m.radio_unavailable({ name: this.station?.name ?? '' }));
     });
     return audio;

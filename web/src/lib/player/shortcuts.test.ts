@@ -84,6 +84,11 @@ describe('run', () => {
     expect(p.engine.muted).toBe(true);
     run('mute', p);
     expect(p.engine.muted).toBe(false);
+    for (const key of ['louder', 'quieter'] as const) {
+      run('mute', p);
+      run(key, p);
+      expect(p.engine.muted).toBe(false);
+    }
     run('forward', p);
     expect(p.engine.position).toBe(5);
     run('back', p);

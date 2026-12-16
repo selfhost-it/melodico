@@ -1676,7 +1676,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** `GET /api/radio/places?continent=EU`: the places of a continent with the most stations. */
+        /**
+         * `GET /api/radio/places`: the places of a continent or a country with the most stations, or one
+         *     place.
+         */
         get: operations["radio_places"];
         put?: never;
         post?: never;
@@ -1875,6 +1878,28 @@ export interface paths {
          *     `POST /api/setup`; once the setup is done, 409 `setup_done`.
          */
         post: operations["setup_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/setup/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /api/setup/folders`: the subfolders of a folder of the configuration, while the setup code
+         *     waits for the first admin. The code is checked as `POST /api/setup/check` does, with the same limits
+         *     and errors. A path that leaves the folder of the configuration is 400 `invalid_path`, a folder that
+         *     is not there 404 `not_found`, one the server cannot read 422 `folder_unreadable`.
+         */
+        post: operations["setup_folders"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3532,7 +3557,8 @@ export interface components {
             countrycode: string;
             /**
              * Format: double
-             * @description The mean of the coordinates of its stations; none when no station has them.
+             * @description The mean of the coordinates of its stations in the cell of 1 degree that holds most of them
+             *     (for the country alone, most of the stations of the country); none when no station has them.
              */
             lat?: number | null;
             /** Format: double */
@@ -3725,6 +3751,8 @@ export interface components {
             album_count: number;
             /** Format: int64 */
             id: number;
+            /** @description The version of the picture of the artist, for `v` in its URL; null without a picture. */
+            image?: string | null;
             name: string;
         };
         SearchPlaylist: {
@@ -3818,6 +3846,13 @@ export interface components {
             library?: components["schemas"]["LibrarySettings"] | null;
             radio?: components["schemas"]["RadioSettings"] | null;
         };
+        /** @description The folder to browse, with the setup code. */
+        SetupBrowse: {
+            code: string;
+            /** @description Relative to the folder `root`, `/` between names; empty for the folder itself. */
+            path: string;
+            root: components["schemas"]["SetupRoot"];
+        };
         /** @description The body of a check of the setup code. */
         SetupCode: {
             code: string;
@@ -3827,10 +3862,25 @@ export interface components {
             audiobooks_dir?: components["schemas"]["ServerFolder"] | null;
             music_dir?: components["schemas"]["ServerFolder"] | null;
         };
+        /**
+         * @description A folder of the configuration.
+         * @enum {string}
+         */
+        SetupRoot: "music" | "audiobooks";
         /** @description The answer of `GET /api/setup/status`. */
         SetupStatus: {
             /** @description Always true: once the setup is done the answer is 409 `setup_done`. */
             needs_setup: boolean;
+        };
+        /** @description The subfolders of a folder. */
+        SetupSubfolders: {
+            /**
+             * @description Their names, in order. Hidden ones are left out, and so are links that leave the folder of the
+             *     configuration.
+             */
+            folders: string[];
+            /** @description True when there are more than the 500 of `folders`. */
+            more: boolean;
         };
         /**
          * @description "tutte le regole" or "almeno una".
@@ -7487,9 +7537,13 @@ export interface operations {
     };
     radio_places: {
         parameters: {
-            query: {
+            query?: {
                 /** @description `AF`, `AN`, `AS`, `EU`, `NA`, `OC` or `SA`. */
-                continent: string;
+                continent?: string;
+                /** @description ISO 3166-1 alpha-2. */
+                country?: string;
+                /** @description One place of the country; empty for the country alone. */
+                place?: string;
             };
             header?: never;
             path?: never;
@@ -7835,6 +7889,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SetupFolders"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    setup_folders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupBrowse"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupSubfolders"];
                 };
             };
             /** @description An error: 4xx or 5xx, with its code */

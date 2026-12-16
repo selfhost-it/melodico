@@ -28,7 +28,7 @@
   {/snippet}
   {#if station}
     <div class="row">
-      <span class="art"><StationArt id={station.id} size={96} /></span>
+      <span class="art"><StationArt id={station.id} size={132} /></span>
       <div class="text">
         <h3><a href={resolve('/(app)/radio')}>{station.name}</a></h3>
         {#if details}<p>{details}</p>{/if}
@@ -78,6 +78,7 @@
   }
 
   .art :global(img) {
+    display: block;
     border-radius: var(--radius-2xl);
     box-shadow: var(--shadow-cover);
   }
@@ -94,6 +95,7 @@
     margin: 0;
     font-size: var(--font-size-h3);
     line-height: 1;
+    overflow-wrap: anywhere;
   }
 
   h3 a:hover {
@@ -121,5 +123,13 @@
 
   .explore:hover {
     text-decoration: underline;
+  }
+
+  /* The tile is narrower than 400 px, its padding included. */
+  @container tile (max-width: 350px) {
+    .art :global(img) {
+      width: 96px;
+      height: 96px;
+    }
   }
 </style>

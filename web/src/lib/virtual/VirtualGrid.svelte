@@ -3,11 +3,13 @@
   import { tick, untrack, type Snippet } from 'svelte';
   import { columnsFor } from './grid';
   import { focusedIndex, nextIndex, tabStop } from './keys';
+  import { followList, getPageScroller } from './scroller';
 
   /**
-   * A responsive grid of square covers with captions that renders only the rows on screen, in its own
-   * scroll container: give it a height. Arrows, Page Up/Down, Home and End move the focus (roving
-   * tabindex): the item snippet puts `tabindex` on its controls.
+   * A responsive grid of square covers with captions that renders only the rows on screen. It scrolls
+   * with the page in a ListPage, else in its own scroll container: give it a height. Arrows, Page
+   * Up/Down, Home and End move the focus (roving tabindex): the item snippet puts `tabindex` on its
+   * controls.
    */
   let {
     items,
@@ -39,22 +41,40 @@
     active?: number;
   } = $props();
 
-  let scroller = $state<HTMLDivElement>();
+  const page = getPageScroller();
+  let box = $state<HTMLDivElement>();
+  const scroller = $derived(page ? page.el : box);
+  // Where the list starts in the scroll area, and how much of its top the bar of the page covers.
+  let offset = $state(0);
+  const covered = $derived(page?.bar ?? 0);
+  $effect(() => {
+    if (page?.el && box) return followList(page.el, box, (px) => (offset = px));
+  });
   let width = $state(0);
   const cols = $derived(columns ? columns(width, gap) : columnsFor(width, minWidth, gap));
   const cell = $derived(width ? (width - gap * (cols - 1)) / cols : minWidth);
   const rowHeight = $derived(Math.ceil(cell * aspect + captionHeight + rowGap));
   const rows = $derived(Math.ceil(items.length / cols));
 
-  const virtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
+  const virtualizer = createVirtualizer<HTMLElement, HTMLDivElement>({
     count: 0,
     getScrollElement: () => scroller ?? null,
+    // Without it the list scrolls the page back to its top when it mounts.
+    initialOffset: () => scroller?.scrollTop ?? 0,
     estimateSize: () => rowHeight,
     overscan: 2
   });
 
   $effect(() => {
-    const options = { count: rows, estimateSize: () => rowHeight };
+    const el = scroller ?? null;
+    const options = {
+      count: rows,
+      estimateSize: () => rowHeight,
+      getScrollElement: () => el,
+      scrollMargin: offset,
+      // A row aligned to the top leaves a little room below the bar.
+      scrollPaddingStart: covered && covered + 20
+    };
     untrack(() => {
       $virtualizer.setOptions(options);
       $virtualizer.measure();
@@ -72,11 +92,15 @@
   /** Scrolls to an item and moves the focus there; the letter index aligns it to the top. */
   export async function focusItem(index: number, align: 'start' | 'auto' = 'start') {
     active = Math.max(0, Math.min(index, items.length - 1));
-    $virtualizer.scrollToIndex(Math.floor(active / cols), { align });
+    const row = Math.floor(active / cols);
+    // Back on the first row, the page shows what is above the list again, if both fit.
+    if (row === 0 && align === 'auto' && scroller && offset + rowHeight <= scroller.clientHeight) {
+      $virtualizer.scrollToOffset(0);
+    } else $virtualizer.scrollToIndex(row, { align });
     // The row renders after the scroll event: try for a few frames.
     for (let i = 0; i < 10; i++) {
       await tick();
-      const el = scroller?.querySelector<HTMLElement>(`[data-index="${active}"] [tabindex="0"]`);
+      const el = box?.querySelector<HTMLElement>(`[data-index="${active}"] [tabindex="0"]`);
       if (el) return el.focus();
       await new Promise((r) => requestAnimationFrame(r));
     }
@@ -84,7 +108,7 @@
 
   function onkeydown(e: KeyboardEvent) {
     if (e.altKey || e.ctrlKey || e.metaKey || !scroller) return;
-    const pageRows = Math.floor(scroller.clientHeight / rowHeight);
+    const pageRows = Math.floor((scroller.clientHeight - covered) / rowHeight);
     const next = nextIndex(e.key, stop, items.length, cols, pageRows);
     if (next === null) return;
     e.preventDefault();
@@ -97,7 +121,7 @@
   }
 </script>
 
-<div class="scroller" bind:this={scroller} bind:clientWidth={width}>
+<div class={page ? 'in-page' : 'scroller'} bind:this={box} bind:clientWidth={width}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
     role="list"
@@ -111,7 +135,7 @@
       <div
         role="none"
         class="row"
-        style:transform="translateY({row.start}px)"
+        style:transform="translateY({row.start - $virtualizer.options.scrollMargin}px)"
         style:grid-template-columns="repeat({cols}, minmax(0, 1fr))"
         style:column-gap="{gap}px"
       >
@@ -131,6 +155,11 @@
     height: 100%;
     overflow-y: auto;
     contain: strict;
+  }
+
+  /* A scroll lays out the rows alone, not the page around them. */
+  .in-page {
+    contain: layout;
   }
 
   .inner {

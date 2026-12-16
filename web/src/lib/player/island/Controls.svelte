@@ -1,16 +1,13 @@
 <script lang="ts">
   import Icon from '../../components/Icon.svelte';
-  import Slider from '../../components/Slider.svelte';
   import { m } from '../../paraglide/messages';
-  import { getLocale } from '../../paraglide/runtime';
   import type { Player } from '../player.svelte';
+  import Volume from './Volume.svelte';
 
   /** The controls and the volume of the full player. */
   let { player }: { player: Player } = $props();
 
-  const engine = $derived(player.engine);
   const queue = $derived(player.queue);
-  const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
   const repeatNext = { off: 'all', all: 'one', one: 'off' } as const;
 </script>
 
@@ -63,24 +60,7 @@
   </button>
 </div>
 
-<div class="volume">
-  <button
-    type="button"
-    class="btn btn-icon"
-    aria-label={m.player_mute()}
-    aria-keyshortcuts="M"
-    aria-pressed={engine.muted}
-    onclick={() => engine.setMuted(!engine.muted)}
-  >
-    <Icon name={engine.muted ? 'volume-off' : 'volume'} size={18} />
-  </button>
-  <Slider
-    bind:value={() => Math.round(engine.volume * 100), (v) => engine.setVolume(v / 100)}
-    step={5}
-    label={m.player_volume()}
-    valueText={(v) => percent.format(v / 100)}
-  />
-</div>
+<Volume {player} />
 
 <style>
   .controls {
@@ -113,11 +93,5 @@
     width: 56px;
     min-height: 56px;
     color: var(--on-accent);
-  }
-
-  .volume {
-    display: flex;
-    align-items: center;
-    gap: 10px;
   }
 </style>

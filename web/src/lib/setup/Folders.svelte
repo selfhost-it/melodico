@@ -1,9 +1,11 @@
 <script lang="ts">
+  import type { ApiError } from '../api';
   import type { components } from '../api/schema';
   import { madeUpCover, style, type Shape } from '../auth/covers';
   import Icon from '../components/Icon.svelte';
   import type { IconName } from '../components/icons';
   import { m } from '../paraglide/messages';
+  import Browse from './Browse.svelte';
 
   type Folder = components['schemas']['ServerFolder'];
 
@@ -11,7 +13,18 @@
    * Step 2 of the setup: the folders of the configuration and whether the server can
    * read them. Read only: they change in the configuration, and the server reads it at start.
    */
-  let { music, audiobooks }: { music?: Folder | null; audiobooks?: Folder | null } = $props();
+  let {
+    code,
+    music,
+    audiobooks,
+    onrefused
+  }: {
+    code: string;
+    music?: Folder | null;
+    audiobooks?: Folder | null;
+    /** As in `Browse`. */
+    onrefused: (failure: ApiError) => void;
+  } = $props();
 
   // The fan of covers over the music, the row of books over the audiobooks, as in the design.
   const fan = [0, 1, 2, 3, 4].map((i) => ({
@@ -80,7 +93,12 @@
       {#if folder}
         <div class="folder">
           <p class="label">{m.setup_folder_path()}</p>
-          <code class:bad={folder.state !== 'readable'}>{folder.path}</code>
+          <div class="path">
+            <code class:bad={folder.state !== 'readable'}>{folder.path}</code>
+            {#if folder.state === 'readable'}
+              <Browse {code} root={kind} folder={folder.path} {onrefused} />
+            {/if}
+          </div>
           <p class="state" class:bad={folder.state !== 'readable'}>
             <Icon name={folder.state === 'readable' ? 'check' : 'alert'} size={16} />
             {states[folder.state]()}
@@ -261,7 +279,15 @@
     font-weight: 600;
   }
 
+  .path {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
   code {
+    flex: 1;
+    min-width: 0;
     padding: 13px 14px;
     border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
     border-radius: var(--radius-xl);

@@ -1,7 +1,11 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
+  import { DropdownMenu } from 'bits-ui';
   import { can } from '../actions/actions';
   import Icon from '../components/Icon.svelte';
+  import MenuItems from '../components/MenuItems.svelte';
+  import type { MenuItem } from '../components/menu';
   import { m } from '../paraglide/messages';
   import { newPlaylist } from '../playlists/edit';
   import { playlistsQuery } from '../playlists/queries';
@@ -30,6 +34,21 @@
   const playlists = playlistsQuery(() => has('music'));
   // A listener creates no playlist.
   const contribute = $derived(can(me).contribute);
+  // The + of the playlists: a manual playlist or a smart one, as the tiles of the Playlists page.
+  const create = $derived<MenuItem[]>([
+    {
+      label: m.playlists_create(),
+      hint: m.playlists_create_hint(),
+      icon: 'list',
+      onSelect: () => void newPlaylist()
+    },
+    {
+      label: m.playlists_create_smart(),
+      hint: m.playlists_create_smart_hint(),
+      icon: 'smart',
+      onSelect: () => void goto(resolve('/(app)/playlists/new-smart'))
+    }
+  ]);
 </script>
 
 <nav class="sidebar" class:collapsed aria-label={m.nav_label()}>
@@ -95,15 +114,25 @@
           <a class="section head-link" href={resolve('/(app)/playlists')}>{m.nav_playlists()}</a>
         {/if}
         {#if contribute}
-          <button
-            type="button"
-            class="btn btn-icon new"
-            aria-label={m.playlist_new()}
-            title={m.playlist_new()}
-            onclick={() => void newPlaylist()}
-          >
-            <Icon name="plus" size={18} />
-          </button>
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger
+              class="btn btn-icon new"
+              aria-label={m.playlist_new()}
+              title={m.playlist_new()}
+            >
+              <Icon name="plus" size={18} />
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content
+                class="menu"
+                side={collapsed ? 'right' : 'bottom'}
+                align="start"
+                sideOffset={8}
+              >
+                <MenuItems items={create} />
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
         {/if}
       </div>
       {#each playlists.data ?? [] as playlist (playlist.id)}
@@ -212,8 +241,25 @@
     color: var(--text);
   }
 
-  .new {
+  /* The + turns to the accent and a quarter, like the + of the creation tiles,
+     on hover and while its menu is open. */
+  .section-head :global(.new) {
     color: var(--text-3);
+  }
+
+  .section-head :global(.new svg) {
+    transition: transform 0.3s var(--ease-out);
+  }
+
+  .section-head :global(.new:hover),
+  .section-head :global(.new[data-state='open']) {
+    background: var(--white-08);
+    color: var(--accent);
+  }
+
+  .section-head :global(.new:hover svg),
+  .section-head :global(.new[data-state='open'] svg) {
+    transform: rotate(90deg);
   }
 
   .foot {

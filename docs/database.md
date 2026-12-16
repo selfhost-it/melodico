@@ -106,7 +106,7 @@ Migration `0011_library_rules` adds what the library rules of the scan need
 ([scan.md](scan.md)): the spelling of each artist and genre link (`track_artists.name`, `track_genres.name`), and the
 counts of each artist (`artists.album_count`, `track_count`, `featured_count`).
 
-- Values read from the files and values imported or edited stay apart, so "Restore from files" always
+- Values read from the files and values imported or edited stay apart, so "Undo Deezer import" always
   works. `albums.file_values` and `tracks.file_tags` hold what the files say, `override_values` what
   Deezer or an edit set. Columns such as `title`, `year` or `label` hold the effective value, the one
   shown: the file value unless `override_values` has the key, that is
@@ -195,7 +195,8 @@ their folded names ([search.md](search.md)).
 
 `radio_stations` is filled in a new table and swapped in by each update of the radio catalog
 ([radio.md](radio.md#tables)). Its statements use `sqlx::query`, since the macros cannot check the
-new table, and no other table may reference it with a foreign key.
+new table, and no other table may reference it with a foreign key. The same transaction fills
+`radio_places` again, the coordinates of the places on the map.
 
 ## Secrets
 

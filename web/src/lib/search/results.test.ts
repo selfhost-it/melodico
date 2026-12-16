@@ -65,10 +65,17 @@ describe('groups', () => {
     expect(playlists.items[0].cover).toBeUndefined();
   });
 
-  it('gives an artist its count of albums and no cover', () => {
-    const [group] = groups({ ...none, artists: [{ id: 3, name: 'Beyoncé', album_count: 2 }] });
+  it('gives an artist its count of albums, and its picture when it has one', () => {
+    const [group] = groups({
+      ...none,
+      artists: [
+        { id: 3, name: 'Beyoncé', album_count: 2, image: null },
+        { id: 4, name: 'Adele', album_count: 1, image: '42' }
+      ]
+    });
     expect(group.items[0]).toMatchObject({ kind: 'artist', target: 3, albums: 2 });
     expect(group.items[0].cover).toBeUndefined();
+    expect(group.items[1].cover).toBe('/api/images/artist/4?size=64&v=42');
   });
 });
 

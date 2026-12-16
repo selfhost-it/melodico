@@ -106,7 +106,8 @@ preset changes no existing user. The warning in the log:
 | Request | What it does |
 | --- | --- |
 | `GET /api/setup/status` | `{"needs_setup": true}` while the code waits for the first admin; once the setup is done, 409 `setup_done` |
-| `POST /api/setup/check` `{code}` | Checks the code without ending it, for the first step of the setup wizard: 200 with the folders of the configuration, `{music_dir, audiobooks_dir}`, each `{path, state}` (`readable`, `not_found`, `unreadable`) or null when it is not configured |
+| `POST /api/setup/check` `{code}` | Checks the code without ending it, for the first step of the setup wizard: 200 with the folders of the configuration, `{music_dir, audiobooks_dir}`, each `{path, state}` (`readable`, `empty`, `not_found`, `unreadable`) or null when it is not configured |
+| `POST /api/setup/folders` `{code, root, path}` | The subfolders of a folder of the configuration, for "Browse" of the setup wizard: `root` is `music` or `audiobooks`, `path` is relative to it (empty for the folder itself). 200 with `{folders, more}`: names only, in order, 500 at most (`more` tells that there are others), never files. Read only: the folders change in the configuration |
 | `POST /api/setup` `{code, username, password}` | Creates the admin, ends the code and signs the admin in, as a sign-in without "Remember this device": 200 with the profile and the session cookie |
 
 Errors of `POST /api/setup`: 401 `invalid_setup_code`, 422 `invalid_username` (empty) or
@@ -114,7 +115,12 @@ Errors of `POST /api/setup`: 401 `invalid_setup_code`, 422 `invalid_username` (e
 once there is an admin or without a code. A wrong code counts towards limits like those of a sign-in,
 kept apart from them: every attempt counts against the code, as if it were one username, and against
 the address. A right code clears its failures, so a weak password does not count. `POST /api/setup/check`
-gives the same 401 and 409 and shares these limits: a check and a setup count against the same code.
+and `POST /api/setup/folders` give the same 401 and 409 and share these limits: all three count against the
+same code.
+
+`POST /api/setup/folders` never leaves the folder of the configuration: a `path` with `..`, an absolute one
+or a link to outside is 400 `invalid_path`; a folder that is not there is 404 `not_found`, one the server
+cannot read 422 `folder_unreadable`.
 
 Getting back a lost admin (every admin disabled, or a database without one) creates a new admin with
 another username: the setup changes no existing user, and the username of an existing one gives 409

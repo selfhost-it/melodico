@@ -46,7 +46,7 @@ export class AudioEngine {
   duration = $state(0);
   /** 0 to 1, kept in the browser. */
   volume = $state(1);
-  /** Muted ("M"): the elements play at volume 0, `volume` stays for when it ends. */
+  /** Muted ("M"): the elements play at volume 0, `volume` stays for when it ends; `setVolume` ends it. */
   muted = $state(false);
   /** The track after this one: preloaded near the end, played when this one ends. */
   next: Track | null = null;
@@ -183,6 +183,7 @@ export class AudioEngine {
   }
 
   setVolume(volume: number): void {
+    this.muted = false;
     this.#applyVolume(Math.min(Math.max(volume, 0), 1));
     try {
       this.#storage?.setItem(VOLUME_KEY, String(this.volume));

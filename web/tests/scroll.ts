@@ -1,8 +1,8 @@
 import type { Page } from '@playwright/test';
 
 /**
- * The durations of the long tasks (Chromium) of one scroll through every virtual list of `page`: a
- * fast flick down, then jumps across the whole list.
+ * The durations of the long tasks (Chromium) of one scroll through every virtual list of `page`, or
+ * through the page that scrolls with its list: a fast flick down, then jumps across the whole list.
  */
 export function longTasks(page: Page): Promise<number[]> {
   return page.evaluate(async () => {
@@ -12,7 +12,9 @@ export function longTasks(page: Page): Promise<number[]> {
     });
     observer.observe({ type: 'longtask' });
     const frame = () => new Promise((r) => requestAnimationFrame(r));
-    for (const scroller of document.querySelectorAll<HTMLElement>('.scroller')) {
+    for (const scroller of document.querySelectorAll<HTMLElement>(
+      '.scroller, .content:has(.list-page)'
+    )) {
       for (let i = 0; i < 120; i++) {
         scroller.scrollTop += 900;
         await frame();

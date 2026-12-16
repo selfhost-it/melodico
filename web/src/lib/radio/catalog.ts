@@ -29,6 +29,14 @@ export async function places(continent: string): Promise<Place[]> {
   return data ?? fail(error);
 }
 
+/** The place `place` of `country`, empty for the country alone; none when no station is there. */
+export async function placeAt(country: string, place: string): Promise<Place | undefined> {
+  const { data, error } = await api.GET('/api/radio/places', {
+    params: { query: { country, place } }
+  });
+  return data ? data[0] : fail(error);
+}
+
 /** The stations never heard of `spot`, the most voted first. */
 export async function fresh(spot: Spot): Promise<Station[]> {
   const where = spot.place
@@ -73,6 +81,19 @@ export function placeName(place: { countrycode: string; place?: string | null })
   if (!place.countrycode) return place.place ?? '';
   const country = countryName(place.countrycode);
   return place.place ? `${place.place}, ${country}` : country;
+}
+
+/** Where a station is: "Lazio · Italia", or the country alone. */
+export function whereOf(station: Station): string {
+  const country = station.countrycode && countryName(station.countrycode);
+  return [station.place, country].filter(Boolean).join(' · ');
+}
+
+/** The song of a title on air: most stations write "Artist - Track"; else the title is the track. */
+export function songOf(title: string): { artist: string; track: string } {
+  const at = title.indexOf(' - ');
+  const [artist, track] = [title.slice(0, at).trim(), title.slice(at + 3).trim()];
+  return at > 0 && artist && track ? { artist, track } : { artist: '', track: title };
 }
 
 /** The genre of a station: its first tag, with a capital letter. */

@@ -151,7 +151,9 @@ The rules editor is in `web/src/lib/smart/`. It opens at
   playlist starts from the first one. A preset replaces the rules; any change of a rule unselects it.
 - **The name**: the one the rules suggest ("Nome proposto dalle regole. Puoi cambiarlo."), the
   preset's own name for the other presets, or the one the user sets with "Rinomina" ("Nome scelto
-  da te."). An empty name goes back to the suggested one.
+  da te."). The name follows each key, so "Salva" keeps a name written and not confirmed; Enter
+  or the round accent check beside the field closes the field. An empty name goes back to the
+  suggested one.
 - **The rules**: "Includi i brani che rispettano" "tutte le regole" or "almeno una"; each rule has
   its field, its operator, its value (stars, a menu, a stepper with "Diminuisci" and "Aumenta" for
   year, plays and minutes, or "Sì"/"No"), the tracks it meets alone ("38 brani") and "Elimina la

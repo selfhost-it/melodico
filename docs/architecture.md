@@ -93,7 +93,7 @@ music_dir / audiobooks_dir          (read-only; never modified)
    - if the music folder is missing, empty or more than 25% of known tracks vanish, the scan changes nothing
      and warns the admin.
 2. **Database.** Values read from files are kept separate from values imported from Deezer, so
-   "Restore from files" ("Ripristina dai file") can always undo an import.
+   "Undo Deezer import" ("Annulla importazione Deezer") can always undo an import.
 3. **API.** REST and Subsonic read the same database and apply the same authorization (role,
    permissions, enabled libraries, maximum quality of the user).
 4. **Playback.** A track is streamed in its original format or transcoded by ffmpeg, depending on the

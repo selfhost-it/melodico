@@ -63,6 +63,35 @@ test('the results come by kind, and the keyboard picks one', async ({ page }) =>
   await expect(box(page)).toHaveCount(0);
 });
 
+test('an artist shows its picture in a square, or the gradient without one', async ({ page }) => {
+  const artists = [
+    { id: 900, name: 'Picture Artist', album_count: 1, image: '7' },
+    { id: 901, name: 'Plain Artist', album_count: 1, image: null }
+  ];
+  await page.route(/\/api\/search\?/, (route) =>
+    route.fulfill({ json: { albums: [], artists, tracks: [], playlists: [] } })
+  );
+  // A 1×1 PNG stands for the picture of the Deezer archive.
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64'
+  );
+  await page.route('**/api/images/artist/900?*', (route) =>
+    route.fulfill({ contentType: 'image/png', body: png })
+  );
+  await home(page);
+  await page.keyboard.press('ControlOrMeta+k');
+  await box(page).fill('artist');
+  const options = results(page).getByRole('group', { name: 'Artisti' }).getByRole('option');
+  await expect(options.first().locator('img')).toHaveAttribute(
+    'src',
+    '/api/images/artist/900?size=64&v=7'
+  );
+  await expect(options.nth(1).locator('img')).toHaveCount(0);
+  await expect(options.first().locator('.cover .cover')).not.toHaveCSS('border-radius', '50%');
+  await checkA11y(page);
+});
+
 test('Enter never opens a result of an earlier search', async ({ page }) => {
   await home(page);
   await page.keyboard.press('ControlOrMeta+k');

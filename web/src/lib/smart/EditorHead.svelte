@@ -24,9 +24,12 @@
     field?.select();
   }
 
+  // The name follows each key, so "Salva" keeps what is written even before it is confirmed.
+  const typed = () => (editor.name = draft.trim() || null);
+
   function done(event: SubmitEvent) {
     event.preventDefault();
-    editor.name = draft.trim() || null;
+    typed();
     renaming = false;
   }
 </script>
@@ -45,8 +48,22 @@
     {#if renaming}
       <form onsubmit={done}>
         <label class="visually-hidden" for="smart-name">{m.smart_name_field()}</label>
-        <input id="smart-name" type="text" maxlength="200" bind:value={draft} bind:this={field} />
-        <Button variant="icon" type="submit" icon="check" label={m.smart_name_confirm()} />
+        <input
+          id="smart-name"
+          type="text"
+          maxlength="200"
+          bind:value={draft}
+          bind:this={field}
+          oninput={typed}
+        />
+        <Button
+          variant="icon"
+          size="lg"
+          class="confirm"
+          type="submit"
+          icon="check"
+          label={m.smart_name_confirm()}
+        />
       </form>
     {:else}
       <div class="title">
@@ -114,6 +131,11 @@
     gap: var(--space-3);
   }
 
+  /* The field and its round accent confirm stay on one row. */
+  form {
+    flex-wrap: nowrap;
+  }
+
   h1 {
     margin: 0;
     font-size: var(--font-size-h1);
@@ -123,7 +145,9 @@
 
   input {
     flex: 1;
-    min-width: 12ch;
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 640px;
     height: var(--control-height-lg);
     padding: 0 var(--space-4);
     border: 1px solid var(--white-14);
@@ -132,6 +156,18 @@
     color: var(--text);
     font: inherit;
     font-size: var(--font-size-h3);
+  }
+
+  form :global(.confirm) {
+    flex: none;
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  form :global(.confirm:hover:not(:disabled)) {
+    background: var(--accent);
+    color: var(--on-accent);
+    filter: brightness(1.08);
   }
 
   .hint {

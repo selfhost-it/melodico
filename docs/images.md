@@ -33,7 +33,7 @@ with it the response is immutable and the browser asks again for none. 404 while
 of the Deezer archive, downloaded once and then read from the disk, always immutable. 404 for an album
 that no search read (the route never asks Deezer for an album) or that has no cover.
 `GET /api/deezer/artists/{id}/picture?size=<size>` does the same for the picture of an artist that a
-Deezer search found ("Cerca immagine", [deezer.md](deezer.md#artist-pictures)): `artists/<id>.jpg`.
+Deezer search found ("Cerca artista", [deezer.md](deezer.md#artist-pictures)): `artists/<id>.jpg`.
 
 The same service serves JPEG images to the apps: the covers and the pictures of the artists of
 `getCoverArt` ([subsonic.md](subsonic.md#covers)). The covers of playlists are served the same way by `GET /api/images/playlist/{id}?size=<size>&v=<hash>`

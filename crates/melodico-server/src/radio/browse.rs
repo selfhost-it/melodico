@@ -21,9 +21,13 @@ const FOUND: i64 = 12;
 
 #[derive(Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
-pub(crate) struct OfContinent {
+pub(crate) struct Where {
     /// `AF`, `AN`, `AS`, `EU`, `NA`, `OC` or `SA`.
-    continent: String,
+    continent: Option<String>,
+    /// ISO 3166-1 alpha-2.
+    country: Option<String>,
+    /// One place of the country; empty for the country alone.
+    place: Option<String>,
 }
 
 #[derive(Deserialize, utoipa::IntoParams)]
@@ -71,21 +75,28 @@ pub(crate) async fn overview(
     Ok(Json(overview.map_err(ApiError::internal)?))
 }
 
-/// `GET /api/radio/places?continent=EU`: the places of a continent with the most stations.
+/// `GET /api/radio/places`: the places of a continent or a country with the most stations, or one
+/// place.
 #[utoipa::path(
     get,
     path = "/api/radio/places",
     operation_id = "radio_places",
     tag = "radio",
-    params(OfContinent),
+    params(Where),
     responses((status = 200, description = "OK", body = Vec<Place>))
 )]
 pub(crate) async fn places(
     _user: CurrentUser,
     State(state): State<AppState>,
-    Query(of): Query<OfContinent>,
+    Query(of): Query<Where>,
 ) -> Result<Json<Vec<Place>>, ApiError> {
-    let places = browse::places(&state.db, &of.continent, PLACES).await;
+    let filter = Filter {
+        continent: of.continent.as_deref(),
+        country: of.country.as_deref(),
+        place: of.place.as_deref(),
+        ..Filter::default()
+    };
+    let places = browse::places(&state.db, &filter, PLACES).await;
     Ok(Json(places.map_err(ApiError::internal)?))
 }
 
@@ -141,7 +152,7 @@ pub(crate) async fn search(
         ..Filter::default()
     };
     let (places, stations) = tokio::try_join!(
-        browse::find_places(&state.db, q, FOUND),
+        browse::places(&state.db, &filter, FOUND),
         browse::stations(&state.db, user.user_id, &filter, FOUND)
     )
     .map_err(ApiError::internal)?;

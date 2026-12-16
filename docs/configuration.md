@@ -41,6 +41,32 @@ given but missing is an error, and so is an unknown key.
   An unknown key inside a section, such as `MELODICO_LOG__COLOUR`, is an error.
 - The Docker image is configured with environment variables only.
 
+## Memory
+
+glibc's malloc raises its thresholds by itself each time a large block is freed (a decoded cover, a page of
+the radio catalog, a password hash), and from then on keeps the freed memory in its per-thread arenas instead
+of giving it back to the system. After a scan and some browsing, melodico could stay at several hundred MB
+at rest for memory it no longer uses. Fixed thresholds stop that:
+
+```sh
+GLIBC_TUNABLES=glibc.malloc.mmap_threshold=1048576:glibc.malloc.trim_threshold=1048576
+```
+
+- The Docker image, the example systemd unit [deploy/melodico.service](../deploy/melodico.service) (also in
+  the release archives) and the NixOS module set it already.
+- Started by hand, set it on the command line:
+  `GLIBC_TUNABLES=glibc.malloc.mmap_threshold=1048576:glibc.malloc.trim_threshold=1048576 melodico serve`.
+- To change it or turn it off (an empty value), override it where you install:
+  - Docker: `GLIBC_TUNABLES=...` in `melodico.env` or `environment:` of the Compose file;
+  - systemd unit: `GLIBC_TUNABLES=...` in `/etc/melodico/melodico.env`, which `EnvironmentFile=` reads
+    after `Environment=`;
+  - NixOS: `systemd.services.melodico.environment.GLIBC_TUNABLES = "...";`.
+- The cost: more `mmap` and `munmap` calls for blocks of 1 MiB and more, so the first scan of a library is
+  somewhat slower.
+- `ffmpeg` and `ffprobe`, started by melodico, inherit it.
+- It applies only to builds linked with glibc, such as the Docker image, the release archives and the Nix
+  package; other C libraries ignore it.
+
 ## Secrets
 
 Each secret comes from its environment variable, or from a file named by its `*_file` key:

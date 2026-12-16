@@ -109,6 +109,22 @@ async fn a_client_with_the_image_gets_304() {
 }
 
 #[tokio::test]
+async fn a_stale_v_gets_no_cache() {
+    let app = TestApp::start().await;
+    let id = album(&app, "stale.png", 100, 100).await;
+    let (_, user) = app.user("ascolto", "user").await;
+    // A `v` other than the current hash: the browser must ask again, not keep it for a year.
+    let response = user
+        .get(app.url(&format!("/api/images/album/{id}?size=64&v=stale")))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.headers()["cache-control"], "no-cache");
+    app.stop().await;
+}
+
+#[tokio::test]
 async fn without_a_cover_or_with_a_bad_size_there_is_no_image() {
     let app = TestApp::start().await;
     let id = album(&app, "cover.png", 10, 10).await;

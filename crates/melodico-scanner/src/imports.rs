@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use sqlx::SqliteConnection;
 
 use crate::covers::Cover;
-use crate::credits::Credits;
+use crate::credits::{Credits, norm};
 use crate::links::{self, Ids};
 use crate::refresh::{self, Touched};
 use crate::tags::title_from_name;
@@ -59,7 +59,7 @@ pub struct Track {
     pub title: String,
     pub disc: i64,
     pub number: i64,
-    /// The main artist first, then the guests.
+    /// The main artist first, then the guests; without guests, the track keeps those of its tags.
     pub artists: Vec<String>,
     /// How the track was matched: a method of the engine, or `manual`.
     pub method: String,
@@ -179,17 +179,17 @@ async fn apply_track(
     track: &Track,
     touched: &mut Touched,
 ) -> sqlx::Result<()> {
-    let tags = sqlx::query_scalar!(
-        "SELECT file_tags FROM tracks WHERE id = ? AND album_id = ?",
+    let file = sqlx::query!(
+        "SELECT path, file_tags FROM tracks WHERE id = ? AND album_id = ?",
         track.track_id,
         import.album_id
     )
     .fetch_optional(&mut *db)
     .await?;
-    let Some(tags) = tags else {
+    let Some(file) = file else {
         return Ok(());
     };
-    let tags: Value = serde_json::from_str(&tags).unwrap_or_default();
+    let tags: Value = serde_json::from_str(&file.file_tags).unwrap_or_default();
     let empty = |key: &str| !import.fill || clear::is_empty(&tags[key]);
     let mut own = Map::new();
     if empty("title") && !track.title.is_empty() {
@@ -205,9 +205,18 @@ async fn apply_track(
     if empty("track") {
         own.insert("track_no".into(), json!(track.number));
     }
-    let artists = empty("artists") && !track.artists.is_empty();
-    if artists {
-        own.insert("artists".into(), json!(track.artists));
+    let mut artists = Vec::new();
+    if empty("artists") {
+        artists.clone_from(&track.artists);
+    }
+    // Deezer seldom names the guests: without any, those of the tags stay.
+    if let [main] = artists.as_slice() {
+        let main = norm(main);
+        let guests = file_credits(&tags, &file.path).guests;
+        artists.extend(guests.into_iter().filter(|guest| norm(guest) != main));
+    }
+    if !artists.is_empty() {
+        own.insert("artists".into(), json!(artists));
     }
     let own = Value::Object(own).to_string();
     sqlx::query!(
@@ -226,8 +235,8 @@ async fn apply_track(
     .execute(&mut *db)
     .await?;
     touched.albums.insert(import.album_id);
-    if artists {
-        let credits = credits_of(&track.artists);
+    if !artists.is_empty() {
+        let credits = credits_of(&artists);
         links::set_artists(
             db,
             ids,

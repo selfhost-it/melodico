@@ -276,3 +276,38 @@ async fn completing_the_empty_fields_keeps_the_tags() {
         "Signal Fires:Halcyon Drive,Glasswater:Halcyon Drive,Coastal Static:Halcyon Drive & Co"
     );
 }
+
+#[tokio::test]
+async fn the_guests_of_the_tags_stay_when_deezer_names_none() {
+    const CREDITS: &str = "SELECT group_concat(x, ',') FROM (
+            SELECT t.track_no || '/' || ta.role || ':' || ta.name AS x
+            FROM tracks t JOIN track_artists ta ON ta.track_id = t.id
+            WHERE t.track_no != 2 ORDER BY t.track_no, ta.position)";
+    let lib = library().await;
+    let retag = |file: usize, track: u32, artist: &str| {
+        let tags = Tags {
+            track: Some(track),
+            ..tags("Title", artist, "Neon Tide")
+        };
+        lib.retag(&format!("{DIR}/{}", FILES[file]), &tags);
+    };
+    let retag_all = || {
+        retag(0, 1, "Halcyon Drive feat. Ada Nox");
+        retag(2, 3, "Halcyon Drive feat. Ada Nox; halcyon drive & co");
+    };
+    retag_all();
+    lib.scan().await;
+    let files = text(&lib, CREDITS).await;
+    let import = import(&lib, false).await;
+    apply(&lib, &import).await;
+    // Deezer names a guest of the first track; of the third, only the main artist, a guest in its tags.
+    let imported = "1/primary:Halcyon Drive & Co,1/featured:Mira Sol,\
+                    3/primary:Halcyon Drive & Co,3/featured:Ada Nox";
+    assert_eq!(text(&lib, CREDITS).await, imported);
+    retag_all();
+    let report = lib.scan().await;
+    assert_eq!(report.changed, 2, "the scan reads both files again");
+    assert_eq!(text(&lib, CREDITS).await, imported, "a scan keeps them");
+    restore(&lib, import.album_id).await;
+    assert_eq!(text(&lib, CREDITS).await, files);
+}

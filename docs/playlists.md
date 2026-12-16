@@ -136,7 +136,8 @@ playlists is in [smart-playlists.md](smart-playlists.md#web-app).
   `cover_size` of the album grid. "Ordina" is a label only, as the list has one order; there is
   no grid/list toggle.
 - **The sidebar** lists the same playlists; its heading opens the list and its "+" ("Nuova
-  playlist") makes an empty playlist like the card. A new playlist is named "Nuova playlist", or
+  playlist") opens a menu with the two cards of the list, "Crea una playlist" (an empty playlist)
+  and "Crea una playlist smart" (the rules editor). A new playlist is named "Nuova playlist", or
   "Nuova playlist 2" and so on when the user has one with that name.
 - **The page** (`/playlists/{id}`): the cover (with its menu for the owner), "Playlist" or
   "Playlist condivisa con te", the name, the description, "Creata da te" or "di Marco", the tracks
@@ -163,7 +164,7 @@ playlists is in [smart-playlists.md](smart-playlists.md#web-app).
   limit), and the rows have no menu. "Salva una copia" makes a smart playlist of the viewer with the
   same rules, computed on the viewer's data.
 - **"Aggiungi a playlist"** in the menu of a track or an album (not for a listener), with the hint
-  "Scegli una playlist", opens "Nuova playlist", which makes a playlist with the track or the album,
+  "Scegli una playlist" for a track and "Aggiunge tutti i brani" for an album, opens "Nuova playlist", which makes a playlist with the track or the album,
   and the playlists of the user. A track ticks the manual playlists that hold it: a tick adds it
   ("Aggiunto a X: titolo"), another takes it out ("Tolto da X: titolo"). An album is added at the
   end. The smart playlists stay disabled, "Smart: si aggiorna da sola".

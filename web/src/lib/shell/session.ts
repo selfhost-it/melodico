@@ -10,6 +10,8 @@ import { stopPlayer } from '../player/app';
 
 export type Me = components['schemas']['Me'];
 export type Prefs = components['schemas']['Prefs'];
+/** What the server has on (`features` of the server info): Deezer, the radio, the AI. */
+export type Features = components['schemas']['Features'];
 
 /** The body of an answer: the client throws on every answer that is not ok (api/client.ts). */
 const body = <T>(answer: { data?: T }) => answer.data as T;

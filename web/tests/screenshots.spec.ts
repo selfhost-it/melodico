@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { newUser } from './accounts';
+import { newUser, saveQueue } from './accounts';
 import { checkA11y, expect, test } from './fixtures';
 import { albumId } from './library';
 import { catalog } from './radio';
@@ -48,6 +48,11 @@ test('screenshots of the README', async ({ page, browserName }) => {
   const tracks = discs.flatMap((disc) => disc.tracks);
   for (const track of tracks) await played(page, track, 2 * 86_400);
   await played(page, tracks[0], 60);
+  // "Resume" shows the album of the saved queue.
+  await saveQueue(
+    page,
+    tracks.map((track) => track.id)
+  );
 
   await page.goto('/');
   const resume = page.getByRole('region', { name: 'Resume' });

@@ -61,6 +61,35 @@ async fn readers_see_the_old_catalog_until_the_new_one_is_complete() {
 }
 
 #[tokio::test]
+async fn an_update_places_its_places_on_the_map() {
+    let (_dir, db) = temp_db().await;
+    import(&db, &[station("a", "IT", "Lazio", Some((41.75, 12.25)))]).await;
+    import(
+        &db,
+        &[
+            station("b", "IT", "Lazio", Some((41.75, 12.25))),
+            station("c", "IT", "Lazio", Some((42.25, 12.125))),
+            station("d", "IT", "Lazio", Some((10.0, -39.0))),
+            station("e", "FR", "", None),
+        ],
+    )
+    .await;
+    let places: Vec<(String, Option<String>, f64, f64)> =
+        sqlx::query_as("SELECT countrycode, place, lat, long FROM radio_places ORDER BY place")
+            .fetch_all(db.read())
+            .await
+            .unwrap();
+    // The cell of most stations wins; France has no coordinates, so no place on the map.
+    assert_eq!(
+        places,
+        [
+            ("IT".to_owned(), None, 42.0, 12.1875),
+            ("IT".to_owned(), Some("Lazio".to_owned()), 42.0, 12.1875)
+        ]
+    );
+}
+
+#[tokio::test]
 async fn an_aborted_update_leaves_the_catalog_as_it_was() {
     let (_dir, db) = temp_db().await;
     import(&db, &[station("a", "IT", "", None)]).await;

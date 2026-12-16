@@ -16,6 +16,7 @@ const texts: Record<string, () => string> = {
   account_disabled: m.auth_account_disabled,
   managed_by_oidc: m.api_forbidden_oidc,
   invalid_setup_code: m.auth_invalid_setup_code,
+  folder_unreadable: m.setup_folder_unreadable,
   invalid_username: m.login_username_missing,
   weak_password: m.auth_weak_password,
   username_taken: m.auth_username_taken,

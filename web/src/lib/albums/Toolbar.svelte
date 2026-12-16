@@ -90,11 +90,9 @@
 </div>
 
 <style>
+  /* The bar of the page lays the controls out (shell/ListPage.svelte). */
   .toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
+    display: contents;
   }
 
   .segments {
@@ -124,5 +122,11 @@
   .segments [aria-pressed='true'] {
     background: var(--white-14);
     color: var(--text-strong);
+  }
+
+  @media (max-width: 800px) {
+    .segments button {
+      width: 32px;
+    }
   }
 </style>

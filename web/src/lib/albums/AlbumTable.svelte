@@ -9,7 +9,7 @@
   import { formatDuration } from '../i18n/format';
   import { artistName } from '../i18n/names';
   import { m } from '../paraglide/messages';
-  import type { Me } from '../shell/session';
+  import type { Features, Me } from '../shell/session';
   import { SvelteSet } from 'svelte/reactivity';
   import VirtualTable from '../virtual/VirtualTable.svelte';
   import NowBadge from './NowBadge.svelte';
@@ -24,9 +24,16 @@
   let {
     albums,
     me,
+    features,
     current,
     active = $bindable(0)
-  }: { albums: readonly Album[]; me?: Me; current?: number; active?: number } = $props();
+  }: {
+    albums: readonly Album[];
+    me?: Me;
+    features?: Features | null;
+    current?: number;
+    active?: number;
+  } = $props();
 
   let table: { focusRow(index: number): Promise<void> } | undefined = $state();
 
@@ -122,7 +129,7 @@
             />
             <DropdownMenu
               label={m.action_more({ title: album.title })}
-              {...menu(targetOf(album), me)}
+              {...menu(targetOf(album), me, features)}
               {tabindex}
             />
           {/if}

@@ -43,6 +43,8 @@ pub struct Launch {
     pub deezer: url::Url,
     /// The AI providers: none by default.
     pub ai: Ai,
+    /// With an audiobooks folder, `audiobooks` in the data folder; without one by default.
+    pub audiobooks: bool,
 }
 
 impl Default for Launch {
@@ -55,6 +57,7 @@ impl Default for Launch {
             transcoding: true,
             deezer: nowhere(),
             ai: Ai::default(),
+            audiobooks: false,
         }
     }
 }

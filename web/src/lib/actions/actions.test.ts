@@ -8,9 +8,23 @@ vi.mock('../player/app', () => ({ appPlayer: () => player }));
 vi.mock('../player/sources', () => ({ tracksOf: async () => source.tracks }));
 vi.mock('./userdata.svelte', () => ({ setDisabled: vi.fn(), shown: vi.fn() }));
 
-import { shuffle } from './actions';
+import { can, shuffle } from './actions';
 
 const eco = { kind: 'artist', id: 7, name: 'Eco' } as const;
+
+describe('can', () => {
+  const editor = { role: 'user', permissions: ['edit_metadata'] } as unknown as Parameters<
+    typeof can
+  >[0];
+
+  it('searches metadata only with Deezer on and the permission', () => {
+    expect(can(editor, { deezer: true }).metadata).toBe(true);
+    expect(can(editor, { deezer: false }).metadata).toBe(false);
+    expect(can(editor).metadata).toBe(false);
+    const other = { role: 'user', permissions: [] } as unknown as Parameters<typeof can>[0];
+    expect(can(other, { deezer: true }).metadata).toBe(false);
+  });
+});
 
 describe('shuffle', () => {
   afterEach(() => {

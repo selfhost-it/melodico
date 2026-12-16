@@ -82,6 +82,8 @@ describe('the radio', () => {
     applyEvent('radio.title', { station_id: 'b', title: 'Other' });
     expect(r.title).toBeNull();
     applyEvent('radio.title', { station_id: 'a', title: 'Song' });
+    r.stop();
+    expect(r.title).toBeNull();
     r.play(station('a'));
     expect(r.title).toBeNull();
   });
@@ -94,6 +96,23 @@ describe('the radio', () => {
     r.stop();
     expect(r.live(true)).toBeNull();
     expect(r.live(false)?.id).toBe('a');
+  });
+
+  it('keeps its full player while stopped, and tells since when it plays', () => {
+    const { audio, radio: r } = radio();
+    r.play(station('a'));
+    expect(r.since).toBeNull();
+    audio.emit('playing');
+    const { since } = r;
+    expect(since).toBeGreaterThan(0);
+    audio.emit('playing');
+    expect(r.since).toBe(since);
+    r.expanded = true;
+    r.stop();
+    expect(r.since).toBeNull();
+    expect(r.live(true)?.id).toBe('a');
+    r.expanded = false;
+    expect(r.live(true)).toBeNull();
   });
 
   it('stays stopped when the stream says it plays after the stop', () => {

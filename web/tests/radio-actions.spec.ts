@@ -40,6 +40,11 @@ test('the search opens a place and the favorites keep their order', async ({
   await expect(
     favorites.getByRole('list', { name: 'Le tue preferite' }).getByRole('listitem')
   ).toHaveText([/Roma Jazz.*Roma, Italia/, /Harbor FM/]);
+  // The play button is a round icon, so the name keeps the card and shows whole; its title holds it.
+  const harbor = favorites.getByTitle('Harbor FM', { exact: true });
+  await expect(harbor).toHaveText('Harbor FM');
+  expect(await harbor.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  await expect(favorites.getByRole('button', { name: 'Ascolta Harbor FM' })).toHaveText('');
   await checkA11y(page);
 
   await favorites.getByRole('button', { name: 'Gestisci' }).click();

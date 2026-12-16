@@ -107,7 +107,7 @@ test('every title matches: the import needs no step 3', async ({ page }) => {
   await expect(status).toBeVisible();
   await checkA11y(page);
   await status.getByRole('button', { name: 'Annulla' }).click();
-  await expect(page.getByText('Dati dei file ripristinati')).toBeVisible();
+  await expect(page.getByText('Importazione da Deezer annullata')).toBeVisible();
   expect(restored).toEqual(['POST']);
 });
 

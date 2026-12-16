@@ -126,10 +126,21 @@ test('the rules change from the keyboard, the preview follows, and the playlist 
   await checkA11y(page);
 
   await page.getByRole('button', { name: 'Rinomina' }).click();
-  await page.getByRole('textbox', { name: 'Nome della playlist' }).fill('Brevi e nuovi');
+  await page.getByRole('textbox', { name: 'Nome della playlist' }).fill('Brevi');
   await page.keyboard.press('Enter');
-  await expect(heading(page)).toHaveText('Brevi e nuovi');
+  await expect(heading(page)).toHaveText('Brevi');
   await expect(page.getByText('Nome scelto da te.')).toBeVisible();
+
+  // The field is 640 px at most, with the confirm right beside it; a name written and not
+  // confirmed is the one saved.
+  await page.getByRole('button', { name: 'Rinomina' }).click();
+  const field = page.getByRole('textbox', { name: 'Nome della playlist' });
+  await field.fill('Brevi e nuovi');
+  const box = (await field.boundingBox())!;
+  const confirm = (await page.getByRole('button', { name: 'Conferma il nome' }).boundingBox())!;
+  expect(box.width).toBeLessThanOrEqual(640);
+  expect(confirm.x - (box.x + box.width)).toBeLessThan(24);
+  await checkA11y(page);
 
   const count = await total(page, 'any', [never, short], 50);
   await page.getByRole('button', { name: 'Salva playlist smart' }).click();

@@ -16,7 +16,7 @@ base64 = "0.23.1"
 dns-lookup = "4.0.2"
 getrandom = "0.4.4"
 jiff = "1.1.0"
-melodico-core = { version = "0.1.0-rc.9", path = "../melodico-core" }
+melodico-core = { version = "0.1.0-rc.10", path = "../melodico-core" }
 # rustls with ring: reqwest's default provider, aws-lc-rs, has a license that cargo deny refuses.
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls-no-provider"] }
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12", "logging"] }
@@ -30,7 +30,7 @@ utoipa = "6.0.0"
 
 [dev-dependencies]
 axum = "0.8.9"
-melodico-core = { version = "0.1.0-rc.9", path = "../melodico-core", features = ["test-util"] }
+melodico-core = { version = "0.1.0-rc.10", path = "../melodico-core", features = ["test-util"] }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite"] }
 tokio = { version = "1.54.1", features = ["macros", "net", "rt-multi-thread", "time", "test-util"] }
 wiremock = "0.6.5"

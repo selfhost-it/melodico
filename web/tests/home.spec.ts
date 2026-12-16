@@ -137,7 +137,8 @@ test('a user with a history sees the Home filled', async ({ page, browserName })
 
   const resume = page.getByRole('region', { name: 'Riprendi' });
   await expect(resume.getByRole('link', { name: 'Ospiti' })).toBeVisible();
-  await expect(resume).toContainText(/Album · \d+%/);
+  await expect(resume.getByText(/^\d+%$/)).toBeVisible();
+  await expect(resume.getByText('Lena Varo', { exact: true })).toBeVisible();
   await expect(resume).toContainText(`traccia 1 di ${tracks.length}`);
   await expect(resume.getByRole('button', { name: 'Riprendi Ospiti' })).toBeVisible();
   const radio = page.getByRole('region', { name: 'Ultima radio' });
@@ -146,6 +147,30 @@ test('a user with a history sees the Home filled', async ({ page, browserName })
   await expect(radio.getByRole('button', { name: 'Ascolta Harbor FM' })).toBeVisible();
   // The blue glow of the design (#0B3954): an invalid background would leave the tile transparent.
   await expect(radio).toHaveCSS('background-image', /rgb\(11, 57, 84\)/);
+
+  // The cover and the logo are as large as each other, smaller in a tile under 400 px.
+  const pictures = [resume.locator('.cover'), radio.locator('.art img')];
+  for (const [width, height, side] of [
+    [1440, 900, 132],
+    [1280, 720, 96],
+    [390, 844, 96]
+  ]) {
+    await page.setViewportSize({ width, height });
+    for (const picture of pictures) {
+      await expect(picture).toHaveCSS('width', `${side}px`);
+      await expect(picture).toHaveCSS('height', `${side}px`);
+    }
+    for (const tile of [resume, radio]) {
+      const box = (await tile.boundingBox())!;
+      const button = (await tile.getByRole('button').boundingBox())!;
+      expect(button.x + button.width).toBeLessThan(box.x + box.width);
+      expect(button.y + button.height).toBeLessThan(box.y + box.height);
+    }
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(wide).toBeLessThanOrEqual(width);
+  }
+  await checkA11y(page);
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   const rhythm = page.getByRole('region', { name: 'Il tuo ritmo di ascolto' });
   await expect(rhythm).toContainText('Ascolti soprattutto');

@@ -163,7 +163,7 @@
                     onmousedown={(event) => event.preventDefault()}
                     onclick={(event) => choose(index, event.shiftKey)}
                   >
-                    <span class="cover" class:round={item.kind === 'artist'}>
+                    <span class="cover">
                       <Cover src={item.cover} seed={item.kind + item.id} />
                     </span>
                     <span class="text">
@@ -298,10 +298,6 @@
 
   .cover :global(.cover) {
     border-radius: var(--radius-md);
-  }
-
-  .cover.round :global(.cover) {
-    border-radius: 50%;
   }
 
   .text {

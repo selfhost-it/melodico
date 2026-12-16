@@ -184,7 +184,9 @@ impl TestApp {
             jobs: jobs.clone(),
             data_dir: data_dir.path().to_path_buf(),
             music_dir: Some(data_dir.path().join("music")),
-            audiobooks_dir: None,
+            audiobooks_dir: launch
+                .audiobooks
+                .then(|| data_dir.path().join("audiobooks")),
             ffmpeg_path: "ffmpeg".into(),
             metrics: None,
             images: Arc::new(Images::new(data_dir.path(), 1 << 20)),

@@ -389,5 +389,10 @@ describe('the volume', () => {
     expect(player.volume).toBe(0.6);
     player.setMuted(false);
     expect(audios.map((a) => a.volume)).toEqual([0.6, 0.6]);
+    // A new volume turns the sound on again.
+    player.setMuted(true);
+    player.setVolume(0.7);
+    expect(player.muted).toBe(false);
+    expect(audios.map((a) => a.volume)).toEqual([0.7, 0.7]);
   });
 });

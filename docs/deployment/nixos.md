@@ -149,6 +149,10 @@ stays under 3.0 ("OK").
   `@privileged` and `@resources`, `UMask=0077`, and the `Protect*`/`Restrict*` options of the kernel,
   clock, host name, processes, namespaces and realtime.
 
+The service also sets `GLIBC_TUNABLES` with fixed malloc thresholds, so that glibc gives freed memory back to
+the system ([configuration.md](../configuration.md#memory)). Override it with
+`systemd.services.melodico.environment.GLIBC_TUNABLES`.
+
 A port under 1024 in `settings.listen` needs a capability that the service does not have: use a reverse
 proxy in front of the default port.
 
@@ -164,7 +168,8 @@ adds a minimal synthetic library (one FLAC made by ffmpeg) and checks that:
 - the first admin is created with the password of the environment file;
 - the TOML is in the Nix store, read-only, points to `/run/credentials/melodico.service/master-key` and holds
   no secret, and neither does the unit, which has `EnvironmentFile=`;
-- `systemd-analyze security melodico` is under 3.0.
+- `systemd-analyze security melodico` is under 3.0;
+- the melodico process runs with the `GLIBC_TUNABLES` of the module.
 
 ```sh
 nix build .#checks.x86_64-linux.nixos -L

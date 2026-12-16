@@ -1,7 +1,8 @@
-use super::{Filter, find_places, overview, places, stations, surprise};
+use super::{Filter, overview, places, stations, surprise};
 use crate::db::Db;
 use crate::db::testing::temp_db;
 use crate::radio::history;
+use crate::radio::import::PLACE_COORDINATES;
 
 /// A user and five stations: three in Italy (two in Roma, one without a place), one in France, one
 /// in Brazil that failed its last check.
@@ -11,9 +12,9 @@ const STATIONS: &str = "
         country, state, language, tags, codec, bitrate, geo_lat, geo_long, votes, clickcount,
         lastcheckok, place)
     VALUES ('r1', 'Roma Jazz', 'http://r1/', '', '', '', 'IT', 'Italy', '', '', 'jazz', 'MP3', 128,
-            41.0, 12.0, 9, 0, 1, 'Roma'),
+            41.75, 12.25, 9, 0, 1, 'Roma'),
            ('r2', 'Radio Roma', 'http://r2/', '', '', '', 'IT', 'Italy', '', '', '', 'AAC', 64,
-            42.0, 13.0, 3, 0, 1, 'Roma'),
+            42.25, 12.125, 3, 0, 1, 'Roma'),
            ('i1', 'Italia Uno', 'http://i1/', '', '', '', 'IT', 'Italy', '', '', '', 'MP3', 128,
             NULL, NULL, 5, 0, 1, NULL),
            ('p1', 'Paris Jazz', 'http://p1/', '', '', '', 'FR', 'France', '', '', '', 'MP3', 128,
@@ -23,8 +24,33 @@ const STATIONS: &str = "
 
 async fn db() -> (tempfile::TempDir, Db) {
     let (dir, db) = temp_db().await;
-    sqlx::raw_sql(STATIONS).execute(db.write()).await.unwrap();
+    add(&db, STATIONS).await;
     (dir, db)
+}
+
+/// Runs `sql`, then works out the coordinates of the places as an update of the catalog does.
+async fn add(db: &Db, sql: &'static str) {
+    sqlx::raw_sql(sql).execute(db.write()).await.unwrap();
+    sqlx::raw_sql(PLACE_COORDINATES)
+        .execute(db.write())
+        .await
+        .unwrap();
+}
+
+/// The places of `continent`.
+fn within(continent: &str) -> Filter<'_> {
+    Filter {
+        continent: Some(continent),
+        ..Filter::default()
+    }
+}
+
+/// The places whose name or country holds `text`.
+fn named(text: &str) -> Filter<'_> {
+    Filter {
+        name: Some(text),
+        ..Filter::default()
+    }
 }
 
 fn ids(list: &[crate::radio::Summary]) -> Vec<&str> {
@@ -47,7 +73,7 @@ async fn the_overview_counts_the_stations_by_continent() {
 #[tokio::test]
 async fn the_places_of_a_continent_come_with_their_stations_and_coordinates() {
     let (_dir, db) = db().await;
-    let europe = places(&db, "EU", 10).await.unwrap();
+    let europe = places(&db, &within("EU"), 10).await.unwrap();
     let names: Vec<_> = europe
         .iter()
         .map(|p| (p.countrycode.as_str(), p.place.as_deref(), p.stations))
@@ -60,15 +86,75 @@ async fn the_places_of_a_continent_come_with_their_stations_and_coordinates() {
             ("IT", None, 1)
         ]
     );
-    assert_eq!((europe[0].lat, europe[0].long), (Some(41.5), Some(12.5)));
-    assert_eq!((europe[2].lat, europe[2].long), (None, None));
-    assert_eq!(places(&db, "EU", 1).await.unwrap().len(), 1);
-    assert_eq!(places(&db, "OC", 10).await.unwrap(), []);
-    let found = find_places(&db, "ROM", 10).await.unwrap();
+    assert_eq!((europe[0].lat, europe[0].long), (Some(42.0), Some(12.1875)));
+    // The country alone stands where most of its stations are, here in Roma.
+    assert_eq!((europe[2].lat, europe[2].long), (Some(42.0), Some(12.1875)));
+    let brazil = places(&db, &within("SA"), 10).await.unwrap();
+    assert_eq!(
+        (brazil[0].lat, brazil[0].long),
+        (None, None),
+        "no station with coordinates"
+    );
+    assert_eq!(places(&db, &within("EU"), 1).await.unwrap().len(), 1);
+    assert_eq!(places(&db, &within("OC"), 10).await.unwrap(), []);
+    let found = places(&db, &named("ROM"), 10).await.unwrap();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].continent, "EU");
-    let italy = find_places(&db, "ital", 10).await.unwrap();
+    let italy = places(&db, &named("ital"), 10).await.unwrap();
     assert_eq!(italy.len(), 2, "by the name of the country");
+    for (place, shown) in [("Roma", Some("Roma")), ("", None)] {
+        let filter = Filter {
+            country: Some("IT"),
+            place: Some(place),
+            ..Filter::default()
+        };
+        let one = places(&db, &filter, 10).await.unwrap();
+        assert_eq!(one.len(), 1, "{place:?}");
+        assert_eq!(one[0].place.as_deref(), shown);
+        assert_eq!(one[0].continent, "EU");
+    }
+}
+
+/// Stations of the Netherlands with coordinates far from it, as radio-browser has some: the places
+/// stay in the country.
+const FAR: &str = "
+    INSERT INTO radio_stations (uuid, name, url, url_resolved, homepage, favicon, countrycode,
+        country, state, language, tags, codec, bitrate, geo_lat, geo_long, votes, clickcount,
+        lastcheckok, place)
+    VALUES ('a1', 'A1', 'http://a1/', '', '', '', 'NL', 'The Netherlands', '', '', '', '', 0,
+            52.375, 4.875, 0, 0, 1, 'Amsterdam'),
+           ('a2', 'A2', 'http://a2/', '', '', '', 'NL', 'The Netherlands', '', '', '', '', 0,
+            52.125, 5.125, 0, 0, 1, 'Amsterdam'),
+           ('a3', 'A3', 'http://a3/', '', '', '', 'NL', 'The Netherlands', '', '', '', '', 0,
+            10.0, -39.0, 0, 0, 1, 'Amsterdam'),
+           ('n1', 'N1', 'http://n1/', '', '', '', 'NL', 'The Netherlands', '', '', '', '', 0,
+            -10.0, -39.0, 0, 0, 1, NULL),
+           ('n2', 'N2', 'http://n2/', '', '', '', 'NL', 'The Netherlands', '', '', '', '', 0,
+            55.0, -2.0, 0, 0, 1, NULL),
+           ('n3', 'N3', 'http://n3/', '', '', '', 'NL', 'The Netherlands', '', '', '', '', 0,
+            NULL, NULL, 0, 0, 1, NULL);";
+
+#[tokio::test]
+async fn stations_far_away_leave_the_places_in_their_country() {
+    let (_dir, db) = db().await;
+    add(&db, FAR).await;
+    let at = |list: &[super::Place], place: Option<&str>| {
+        let p = list
+            .iter()
+            .find(|p| p.countrycode == "NL" && p.place.as_deref() == place)
+            .unwrap();
+        (p.lat.unwrap(), p.long.unwrap(), p.stations)
+    };
+    let europe = places(&db, &within("EU"), 10).await.unwrap();
+    assert_eq!(at(&europe, Some("Amsterdam")), (52.25, 5.0, 3));
+    assert_eq!(
+        at(&europe, None),
+        (52.25, 5.0, 3),
+        "the cell of most stations of the country"
+    );
+    let found = places(&db, &named("netherlands"), 10).await.unwrap();
+    assert_eq!(found.len(), 2);
+    assert_eq!(at(&found, None), (52.25, 5.0, 3));
 }
 
 #[tokio::test]

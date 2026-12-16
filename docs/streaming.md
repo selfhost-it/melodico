@@ -353,9 +353,13 @@ is empty.
 
 - Compact (`Island.svelte`): the record with the cover, "brano · artista", the state (bars that move
   while it plays), Play/Pause and a thin progress line. The button "Apri il player: …" opens the full
-  player over it.
+  player over it. The island is as wide as the full player (440 px, less on a narrow window, where the
+  search of the top bar keeps at least 180 px) and both
+  have a border in the user's accent, so the full player grows downwards only; on a phone the island
+  shows only its record and Play/Pause.
 - Full (`Panel.svelte`): the cover with the record turning behind it, the state ("In riproduzione",
-  "In pausa", "Caricamento"), the title, artists and album as links, format and year ("FLAC 24/96 ·
+  "In pausa", "Caricamento"), the title (two lines at most, then "…"; the tooltip shows it whole),
+  artists and album as links on one line, format and year ("FLAC 24/96 ·
   2024", from the `quality` of the track, as the server writes the format of an album), the times and
   the progress as 56 bars, in the accent up to the position, with the
   slider over them, seen only with the keyboard focus, Shuffle, Previous, Play/Pause, Next, Repeat (off, all, one), Mute and the
@@ -366,13 +370,15 @@ is empty.
 - The "ambient" background takes the `ambient_color` of the album, mixed half with black so the muted
   text keeps its contrast, when the preference `ambient` is on.
 - Keyboard: Escape and "Riduci il player" close the full player and give the focus back to the island;
-  a click outside or a navigation closes it too. Shuffle, Repeat and Mute tell their state with
+  a click outside or a navigation closes it too. Closing, it shrinks back up into the island (a short
+  fade with "riduci movimento"). Shuffle, Repeat and Mute tell their state with
   `aria-pressed`, the sliders with `aria-valuetext` ("1:36 di 4:12", "70%").
 - The record stops in pause; with "riduci movimento" (`prefers-reduced-motion`) `app.css` turns
-  every animation off, the record included.
+  every CSS animation off, the record included.
 
 `web/tests/island.spec.ts` checks it with axe in each state (no queue, compact and full, paused and
-playing) on Chromium, Firefox and WebKit.
+playing) on Chromium, Firefox and WebKit; `web/tests/island-frame.spec.ts` checks the width, the
+border, the long title and the closing.
 
 ### Shortcuts and Media Session
 
@@ -384,7 +390,7 @@ bar) work on every page, outside text fields and without Ctrl, Cmd or Alt:
 | Space | Play/Pause, unless the focus is on a control that Space presses |
 | ← / → | Back or forward 5 seconds |
 | Shift + ← / → | Previous or next track |
-| ↑ / ↓ | Volume up or down by 10% |
+| ↑ / ↓ | Volume up or down by 10%; turns the sound on again when muted |
 | M | Mute |
 | ? | The "Scorciatoie" dialog, which lists them |
 

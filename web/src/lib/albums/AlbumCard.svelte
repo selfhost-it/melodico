@@ -7,7 +7,7 @@
   import DropdownMenu from '../components/DropdownMenu.svelte';
   import { artistName } from '../i18n/names';
   import { m } from '../paraglide/messages';
-  import type { Me } from '../shell/session';
+  import type { Features, Me } from '../shell/session';
   import NowBadge from './NowBadge.svelte';
   import { toggle, type Now } from './now';
 
@@ -17,10 +17,16 @@
    * An album of the grid of the Albums page: on hover and focus "Riproduci …", the favorite and "Altre
    * azioni"; the album that plays shows "In ascolto". The right click opens the same menu
    * (AlbumMenu). The favorite and the menu come with the first hover or focus: rendered on every
-   * card they would slow the scroll through 8,000 albums.
+   * card they would slow the scroll through 8,000 albums. `features`, of the server info, adds
+   * "Cerca metadati" to the menu.
    */
-  let { album, me, now, tabindex }: { album: Album; me?: Me; now: Now; tabindex: number } =
-    $props();
+  let {
+    album,
+    me,
+    features,
+    now,
+    tabindex
+  }: { album: Album; me?: Me; features?: Features | null; now: Now; tabindex: number } = $props();
 
   const target = $derived({
     kind: 'album' as const,
@@ -29,7 +35,7 @@
     artist_id: album.artist_id,
     cover_hash: album.cover_hash
   });
-  const actions = $derived(menu(target, me));
+  const actions = $derived(menu(target, me, features));
   let armed = $state(false);
   // The artist links to its page when the album has a main artist; a name alone stays text.
   const artist = $derived(

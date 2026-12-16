@@ -1,7 +1,7 @@
 import { deezerOn } from './deezer-fake';
 import { checkA11y, expect, signIn, test } from './fixtures';
 
-// "Cerca immagine" by keyboard only, as the admin of the test server
+// "Cerca artista" by keyboard only, as the admin of the test server
 // (tests/server.sh, synthlib "edge": no artist has a picture), against a fake Deezer.
 test.use({ locale: 'it-IT' });
 
@@ -31,10 +31,10 @@ test('an artist without a picture takes the one chosen on Deezer', async ({ page
   // The cards: the view of the admin's preferences may be the list.
   await page.goto('/artists?view=grid');
 
-  const open = page.getByRole('button', { name: 'Cerca immagine di Lena Varo' }).last();
+  const open = page.getByRole('button', { name: 'Cerca artista: Lena Varo' }).last();
   await open.focus();
   await page.keyboard.press('Enter');
-  const dialog = page.getByRole('dialog', { name: 'Immagine di Lena Varo' });
+  const dialog = page.getByRole('dialog', { name: 'Cerca artista: Lena Varo' });
   const field = dialog.getByRole('searchbox', { name: 'Nome da cercare su Deezer' });
   await expect(field).toBeFocused();
   await expect(field).toHaveValue('Lena Varo');
@@ -62,10 +62,10 @@ test('an artist without a picture takes the one chosen on Deezer', async ({ page
   expect(chosen).toEqual([{ deezer_artist_id: 31 }]);
 });
 
-test('with Deezer off, no artist shows "Cerca immagine"', async ({ page }) => {
+test('with Deezer off, no artist shows "Cerca artista"', async ({ page }) => {
   await deezerOn(page, false);
   await signIn(page);
   await page.goto('/artists');
   await expect(page.getByRole('link', { name: 'Lena Varo' }).last()).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Cerca immagine/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Cerca artista/ })).toHaveCount(0);
 });

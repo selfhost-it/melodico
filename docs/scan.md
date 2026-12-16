@@ -124,7 +124,7 @@ The album keeps the source (`cover_source`: `deezer`, `folder`, `embedded` or `n
 reference (`cover_ref`: the image or the track, relative to the music folder, or the Deezer album id),
 the SHA-256 hash of the image (`cover_hash`) and its dominant color (`dominant_color`, `#rrggbb`;
 see [images.md](images.md#dominant-color)). What the files give is also kept in
-`file_values`, so "Restore from files" can bring it back. An image larger than 32 MiB, or one that
+`file_values`, so "Undo Deezer import" can bring it back. An image larger than 32 MiB, or one that
 does not decode, is not a cover: the next level is tried. A scan whose albums give the same cover as
 before writes nothing.
 

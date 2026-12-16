@@ -3,6 +3,7 @@
   import { fitColumns } from './fit';
   import { focusedIndex, nextIndex, tabStop } from './keys';
   import { rowWindow } from './rows';
+  import { followList, getPageScroller } from './scroller';
 
   type Column = {
     label: string;
@@ -24,8 +25,9 @@
   const pixels = (width: string) => (/^\d+px$/.test(width) ? parseInt(width, 10) : 0);
 
   /**
-   * A table of rows of one height that renders only the rows on screen. The header stays above the scroll
-   * container, which fills the height of the parent. The columns that do not fit its width hide, by
+   * A table of rows of one height that renders only the rows on screen. In a ListPage it scrolls with the
+   * page and its header stays below the bar; else the header stays above the scroll container, which
+   * fills the height of the parent. The columns that do not fit its width hide, by
    * `rank`; the snippets get the index of a column in `columns`. Arrows, Page Up/Down, Home and End
    * move the focus between rows (roving tabindex): the cell snippet puts `tabindex` on the controls of
    * a row.
@@ -58,7 +60,9 @@
     active?: number;
   } = $props();
 
-  let scroller = $state<HTMLDivElement>();
+  const page = getPageScroller();
+  let box = $state<HTMLDivElement>();
+  const scroller = $derived(page ? page.el : box);
   let width = $state(0);
   // Until the table has a width, every column: the first measure follows at once.
   const shown = $derived.by(() => {
@@ -73,9 +77,32 @@
   const template = $derived(shown.map(({ c }) => c.width).join(' '));
 
   let scrollTop = $state(0);
-  let viewport = $state(0);
+  let boxHeight = $state(0);
+  let pageHeight = $state(0);
+  const viewport = $derived(page ? pageHeight : boxHeight);
+  // In a page: where the rows start in the scroll area, and how much of its top the bar of the page and
+  // the header of the table cover.
+  let offset = $state(0);
+  let headHeight = $state(0);
+  const covered = $derived(page ? page.bar + headHeight : 0);
   // Each row rendered costs a fast scroll its update: a few rows above and below the screen suffice.
-  const visible = $derived(rowWindow(scrollTop, viewport, rowHeight, rows.length, 3));
+  const visible = $derived(rowWindow(scrollTop - offset, viewport, rowHeight, rows.length, 3));
+
+  const onscroll = () => (scrollTop = scroller!.scrollTop);
+  $effect(() => {
+    const el = page?.el;
+    if (!el || !box) return;
+    scrollTop = el.scrollTop;
+    el.addEventListener('scroll', onscroll, { passive: true });
+    const stop = followList(el, box, (px, height) => {
+      offset = px;
+      pageHeight = height;
+    });
+    return () => {
+      el.removeEventListener('scroll', onscroll);
+      stop();
+    };
+  });
 
   $effect(() => {
     const last = visible.at(-1)?.index;
@@ -92,16 +119,19 @@
   export async function focusRow(index: number, align: 'start' | 'auto' = 'start') {
     active = Math.max(0, Math.min(index, rows.length - 1));
     if (scroller) {
-      const top = active * rowHeight;
-      const bottom = top + rowHeight - scroller.clientHeight;
-      if (align === 'start' || top < scroller.scrollTop) scroller.scrollTop = top;
+      const start = offset + active * rowHeight;
+      const top = start - covered;
+      const bottom = start + rowHeight - scroller.clientHeight;
+      // Back on the first row, the page shows what is above the table again, if both fit.
+      if (active === 0 && align === 'auto' && bottom <= 0) scroller.scrollTop = 0;
+      else if (align === 'start' || top < scroller.scrollTop) scroller.scrollTop = top;
       else if (bottom > scroller.scrollTop) scroller.scrollTop = bottom;
       scrollTop = scroller.scrollTop;
     }
     // The row renders after the scroll event: try for a few frames.
     for (let i = 0; i < 10; i++) {
       await tick();
-      const el = scroller?.querySelector<HTMLElement>(`[data-index="${active}"] [tabindex="0"]`);
+      const el = box?.querySelector<HTMLElement>(`[data-index="${active}"] [tabindex="0"]`);
       if (el) return el.focus();
       await new Promise((r) => requestAnimationFrame(r));
     }
@@ -109,7 +139,7 @@
 
   function onkeydown(e: KeyboardEvent) {
     if (e.altKey || e.ctrlKey || e.metaKey || !scroller) return;
-    const pageRows = Math.floor(scroller.clientHeight / rowHeight);
+    const pageRows = Math.floor((scroller.clientHeight - covered) / rowHeight);
     const next = nextIndex(e.key, stop, rows.length, 1, pageRows);
     if (next === null) return;
     e.preventDefault();
@@ -128,11 +158,17 @@
   aria-label={label}
   aria-rowcount={rows.length + 1}
   class="table"
+  class:in-page={page}
   style:--columns={template}
   {onkeydown}
   {onfocusin}
 >
-  <div role="rowgroup" class="head">
+  <div
+    role="rowgroup"
+    class="head"
+    style:top={page && `${page.bar}px`}
+    bind:offsetHeight={headHeight}
+  >
     <div role="row" aria-rowindex={1} class="tr">
       {#each shown as { c, i } (c.label)}
         <div role="columnheader" class:numeric={c.numeric} aria-sort={c.sort}>
@@ -145,11 +181,11 @@
   </div>
   <div
     role="rowgroup"
-    class="scroller"
-    bind:this={scroller}
-    bind:clientHeight={viewport}
+    class={page ? 'rows' : 'scroller'}
+    bind:this={box}
+    bind:clientHeight={boxHeight}
     bind:clientWidth={width}
-    onscroll={() => (scrollTop = scroller!.scrollTop)}
+    onscroll={page ? undefined : onscroll}
   >
     <div class="inner" style:height="{rows.length * rowHeight}px">
       <!-- Keyed by the row modulo the rows rendered: a row that stays on screen keeps its DOM, and a row
@@ -217,6 +253,19 @@
     min-height: 0;
     overflow-y: auto;
     contain: strict;
+  }
+
+  /* The rows scroll under the header, which stays below the bar of the page. */
+  .in-page .head {
+    position: sticky;
+    z-index: 1;
+    background: var(--bg);
+    scrollbar-gutter: auto;
+  }
+
+  /* A scroll lays out the rows alone, not the page around them. */
+  .rows {
+    contain: layout;
   }
 
   .inner {

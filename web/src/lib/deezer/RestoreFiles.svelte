@@ -6,12 +6,12 @@
   import { failed, restoreAlbum } from './importing';
 
   /**
-   * "Ripristina dai file" on the page of an album imported from Deezer: asks first, then the
-   * album and its tracks show the values and the cover of their files again. The files never change.
+   * "Annulla importazione Deezer", from the menu of an album imported from Deezer (`open`): asks
+   * first, then the album and its tracks show the values and the cover of their files again. The
+   * files never change.
    */
-  let { albumId, size = 'md' }: { albumId: number; size?: 'md' | 'lg' } = $props();
+  let { albumId, open = $bindable(false) }: { albumId: number; open?: boolean } = $props();
 
-  let open = $state(false);
   let busy = $state(false);
 
   async function restore() {
@@ -19,7 +19,7 @@
     try {
       await restoreAlbum(albumId);
       open = false;
-      toast(m.deezer_restored());
+      toast(m.deezer_undone());
     } catch (e) {
       failed(e);
     } finally {
@@ -30,17 +30,14 @@
 
 <Dialog
   bind:open
-  title={m.deezer_restore_title()}
-  description={m.deezer_restore_text()}
+  title={m.deezer_undo_title()}
+  description={m.deezer_undo_text()}
   closeLabel={m.close()}
 >
-  {#snippet trigger(props)}
-    <Button {...props} {size} icon="reset">{m.deezer_restore()}</Button>
-  {/snippet}
   <div class="buttons">
     <Button variant="ghost" onclick={() => (open = false)}>{m.cancel()}</Button>
     <Button variant="primary" disabled={busy} onclick={() => void restore()}>
-      {m.deezer_restore_confirm()}
+      {m.deezer_undo_confirm()}
     </Button>
   </div>
 </Dialog>

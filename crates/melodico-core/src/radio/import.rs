@@ -55,6 +55,32 @@ WHERE best.rank = 1 AND s.place IS NULL AND s.geo_lat IS NOT NULL AND s.geo_long
   AND best.countrycode = s.countrycode AND best.lat = round(s.geo_lat)
   AND best.long = round(s.geo_long)";
 
+/// Where each place stands on the map, from the stations of `radio_stations`: a place, or a country
+/// alone (`place` NULL, among all the stations of the country), at the mean of its stations in the
+/// cell of 1 degree of latitude and longitude that holds most of them, so a few stations far away do
+/// not move it out of its country. Done once per update, so the map reads it without a scan.
+pub(super) const PLACE_COORDINATES: &str = "
+DELETE FROM radio_places;
+WITH cells AS (
+    SELECT countrycode, place, count(*) AS n, round(geo_lat) AS y, round(geo_long) AS x,
+           avg(geo_lat) AS lat, avg(geo_long) AS long
+    FROM radio_stations
+    WHERE place IS NOT NULL AND geo_lat IS NOT NULL AND geo_long IS NOT NULL
+    GROUP BY countrycode, place, y, x
+    UNION ALL
+    SELECT countrycode, NULL, count(*), round(geo_lat) AS y, round(geo_long) AS x,
+           avg(geo_lat), avg(geo_long)
+    FROM radio_stations
+    WHERE geo_lat IS NOT NULL AND geo_long IS NOT NULL
+    GROUP BY countrycode, y, x
+), best AS (
+    SELECT countrycode, place, lat, long,
+           row_number() OVER (PARTITION BY countrycode, place ORDER BY n DESC, y, x) AS rank
+    FROM cells
+)
+INSERT INTO radio_places (countrycode, place, lat, long)
+SELECT countrycode, place, lat, long FROM best WHERE rank = 1";
+
 /// An update of the catalog in progress.
 pub struct Import {
     db: Db,
@@ -142,7 +168,7 @@ impl Import {
     }
 
     /// Ends the update: places from coordinates, then the new table replaces `radio_stations`
-    /// in one transaction. Returns the number of stations. On an error the new table is dropped:
+    /// and the coordinates of the places are worked out again, in one transaction. Returns the number of stations. On an error the new table is dropped:
     /// the catalog stays as it was.
     pub async fn finish(self) -> Result<u64, String> {
         match self.swap().await {
@@ -170,6 +196,10 @@ impl Import {
                 .await
                 .map_err(failed)?;
         }
+        sqlx::raw_sql(PLACE_COORDINATES)
+            .execute(&mut *tx)
+            .await
+            .map_err(failed)?;
         tx.commit().await.map_err(failed)
     }
 

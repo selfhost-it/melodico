@@ -2,6 +2,8 @@
 //! one-time setup code that the log shows at start while there is no admin. See docs/auth.md, "First
 //! start".
 
+pub(crate) mod browse;
+
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 

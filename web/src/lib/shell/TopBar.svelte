@@ -151,6 +151,14 @@
     }
   }
 
+  /* Above a phone the search keeps room for its icon and the start of its text: from 801 px with the
+     sidebar open the island (440 px) would take the rest. */
+  @media (min-width: 601px) {
+    .search {
+      min-width: 180px;
+    }
+  }
+
   /* On a phone the island shows only its record and Play/Pause (Island.svelte): it keeps that room. */
   @media (max-width: 600px) {
     .island {

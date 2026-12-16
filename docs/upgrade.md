@@ -48,9 +48,14 @@ git pull
 nix build .#melodico
 ```
 
-Then stop melodico and start `./result/bin/melodico serve` again with the same settings. With the
-example systemd unit ([deploy/melodico.service](../deploy/melodico.service)), copy the new binary over
-`/usr/local/bin/melodico` and run `systemctl restart melodico`.
+Then stop melodico and start `./result/bin/melodico serve` again with the same settings.
+
+With the example systemd unit ([deploy/melodico.service](../deploy/melodico.service)):
+
+1. Copy the new binary over `/usr/local/bin/melodico`.
+2. A unit copied before version 0.1.0-rc.10 lacks the line `Environment=GLIBC_TUNABLES=...` of the example
+   ([configuration.md](configuration.md#memory)): add it under `ExecStart=`, then run `systemctl daemon-reload`.
+3. Run `systemctl restart melodico`.
 
 ## What happens at the first start
 

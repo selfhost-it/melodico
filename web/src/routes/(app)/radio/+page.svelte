@@ -1,12 +1,23 @@
 <script lang="ts">
+  import { afterNavigate } from '$app/navigation';
   import { resolve } from '$app/paths';
+  import { page } from '$app/state';
   import { createQuery } from '@tanstack/svelte-query';
+  import { onMount } from 'svelte';
   import Button from '../../../lib/components/Button.svelte';
   import EmptyState from '../../../lib/components/EmptyState.svelte';
   import SearchField from '../../../lib/components/SearchField.svelte';
   import { toast } from '../../../lib/components/toast.svelte';
   import { m } from '../../../lib/paraglide/messages';
-  import { overview, places, radioKey, type Place, type Spot } from '../../../lib/radio/catalog';
+  import {
+    overview,
+    placeAt,
+    places,
+    radioKey,
+    samePlace,
+    type Place,
+    type Spot
+  } from '../../../lib/radio/catalog';
   import CatalogUpdate from '../../../lib/radio/CatalogUpdate.svelte';
   import Favorites from '../../../lib/radio/Favorites.svelte';
   import FreshStations from '../../../lib/radio/FreshStations.svelte';
@@ -41,7 +52,13 @@
     queryFn: () => places(spot.continent!),
     enabled: !!spot.continent
   }));
-  const here = $derived(spot.continent ? around.data : undefined);
+  // The places of the continent with the most stations, and the chosen one when it has fewer: the search
+  // and the player open any place.
+  const here = $derived.by(() => {
+    const list = spot.continent ? around.data : undefined;
+    const chosen = spot.place;
+    return list && chosen && !list.some((p) => samePlace(p, chosen)) ? [...list, chosen] : list;
+  });
 
   // The search waits for a pause in the typing.
   $effect(() => {
@@ -54,6 +71,30 @@
     spot = { continent: place.continent, place };
     text = q = '';
   }
+
+  // "Mostra sulla mappa" of the player links to a place here: `?country=IT&place=Roma`.
+  let explore: HTMLElement | undefined = $state();
+  let arriving = $state(false);
+  async function follow(url: typeof page.url) {
+    const country = url.searchParams.get('country');
+    if (!country) return;
+    const before = spot;
+    const place = await placeAt(country, url.searchParams.get('place') ?? '').catch(() => {});
+    // A late answer gives way to a newer link and to a choice made here meanwhile.
+    if (!place || url.href !== page.url.href || spot !== before) return;
+    open(place);
+    arriving = true;
+  }
+  // On a reload or in a new tab the page mounts after the navigation, once the user is known.
+  onMount(() => void follow(page.url));
+  afterNavigate(({ from, to }) => {
+    if (to && from?.url.pathname === to.url.pathname) void follow(to.url);
+  });
+  $effect(() => {
+    if (!arriving || !explore) return;
+    arriving = false;
+    explore.scrollIntoView();
+  });
 
   async function surprise_() {
     const found = await surprise();
@@ -109,7 +150,7 @@
     >
       {#snippet emptyAction()}{#if admin}<CatalogUpdate />{/if}{/snippet}
       {#if summary.data}
-        <section class="explore" aria-labelledby="radio-explore">
+        <section class="explore" bind:this={explore} aria-labelledby="radio-explore">
           <h2 id="radio-explore">{m.radio_explore_title()}</h2>
           <p>{m.radio_explore_description()}</p>
           <RadioMap overview={summary.data} places={here} bind:spot>
@@ -151,6 +192,10 @@
 
   .search {
     width: min(100%, 360px);
+  }
+
+  .explore {
+    scroll-margin-top: var(--space-4);
   }
 
   .explore h2 {

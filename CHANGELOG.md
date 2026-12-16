@@ -3,6 +3,42 @@
 Every release of melodico: what changed for the people who install and use it. Versions follow
 [SemVer](https://semver.org).
 
+## [0.1.0-rc.10] - 2026-12-16
+
+### Features
+
+- Full player for the radio: a click on the station in the top bar opens it, with the logo, the song on air, the
+  time listened, favorite, previous and next favorite station, volume, genre and format. The pin shows the place
+  of the station on the map.
+- Setup wizard: it says where to find the setup code with Docker, NixOS, Portainer or another interface, and
+  "Sfoglia" shows the subfolders of the configured folders, to check that they are the right ones.
+- "Cerca metadati" is in the menu of the album page and of every album of the Albums page, for those who can
+  edit the metadata, when Deezer is on.
+- On the album page "Ripristina dai file" is now "Annulla importazione Deezer", in the menu "Altre azioni": the
+  album goes back to the metadata and the cover of its files.
+- "Cerca immagine", on an artist without a picture, is now "Cerca artista".
+- Each track of an album names its artist and guests, with a link to the page of the artist.
+- The + of the playlists in the sidebar creates a playlist or a smart playlist.
+- The search palette shows the pictures of the artists.
+
+### Fixes
+
+- Less memory at rest: melodico gives freed memory back to the system, with the Docker image, the NixOS module
+  and the example systemd unit. A systemd unit copied from an earlier version needs a new line: see
+  docs/upgrade.md. The first scan of a library can take a little longer.
+- Radio map: places stand in their own country, labels no longer overlap, buttons zoom and move the map, and
+  the wheel scrolls the page. On a large screen the map is lower, so the stations below it are closer.
+- Albums and Artists: the header gets compact while the list scrolls, and keeps the sort, the view and the
+  genre filter at hand.
+- Player: in the top bar it has a border in the accent color and the width of the full player. The full player
+  cuts a long title after two lines, and changing the volume ends the mute.
+- Home: the "Riprendi" tile shows a larger cover and a progress bar; while its album plays it says "In ascolto"
+  and its button pauses.
+- A Deezer import keeps the guests of the file tags when Deezer names none.
+- Covers already in the browser cache no longer flash when the page reloads.
+- Favorite radio stations have more room for the name; a longer one shows whole in the tooltip.
+- Saving a smart playlist keeps the name as typed, also before it is confirmed.
+
 ## [0.1.0-rc.9] - 2026-12-15
 
 ### Features

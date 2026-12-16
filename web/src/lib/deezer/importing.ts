@@ -30,7 +30,7 @@ export async function importAlbum(albumId: number, body: ImportRequest): Promise
   return data!;
 }
 
-/** "Ripristina dai file": the album `albumId` shows the values of its files again. */
+/** "Annulla importazione Deezer": the album `albumId` shows the values of its files again. */
 export async function restoreAlbum(albumId: number): Promise<void> {
   await api.POST('/api/albums/{id}/deezer/restore', { params: { path: { id: albumId } } });
   await reload();

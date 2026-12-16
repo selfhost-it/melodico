@@ -55,14 +55,14 @@ for (const [width, height] of [
 test.describe('at 320 px', () => {
   test.use({ viewport: { width: 320, height: 568 } });
 
-  test('the sort and the view of Artists wrap, each button whole on screen', async ({ page }) => {
+  test('the sort and the view of Artists fit, each button whole on screen', async ({ page }) => {
     await signIn(page);
     await page.goto('/artists');
     const view = page.getByRole('group', { name: 'Vista' });
     await expect(view.getByRole('button')).toHaveCount(2);
-    await expect(
-      page.getByRole('group', { name: 'Ordina gli artisti' }).getByRole('button')
-    ).toHaveCount(3);
+    await expect(page.getByRole('combobox', { name: /^Ordina gli artisti/ })).toBeInViewport({
+      ratio: 1
+    });
     expect(await outside(page, '[role="group"] button')).toEqual([]);
     expect(await overflow(page)).toBeLessThanOrEqual(0);
     await checkA11y(page);

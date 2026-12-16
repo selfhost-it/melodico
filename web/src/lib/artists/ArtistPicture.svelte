@@ -14,7 +14,7 @@
   type Found = components['schemas']['DeezerArtist'];
 
   /**
-   * "Cerca immagine" on the card of an artist without a picture: opening it
+   * "Cerca artista" on the card of an artist without a picture: opening it
    * searches Deezer for the name of the artist (the user's action lets melodico ask Deezer);
    * the arrows choose among the artists found with a picture, "Usa questa immagine" sets it.
    */

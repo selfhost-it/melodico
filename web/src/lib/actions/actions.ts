@@ -3,6 +3,8 @@ import { resolve } from '$app/paths';
 import type { components } from '../api/schema';
 import { submenu, type MenuHeader, type MenuItem } from '../components/menu';
 import { toast } from '../components/toast.svelte';
+import { searchable } from '../deezer/deezer';
+import { searchMetadata } from '../deezer/panel';
 import { m } from '../paraglide/messages';
 import PlaylistChoices from '../playlists/PlaylistChoices.svelte';
 import { appPlayer } from '../player/app';
@@ -13,12 +15,18 @@ import { setDisabled, shown } from './userdata.svelte';
 
 export type { Target } from './menus';
 type Me = components['schemas']['Me'];
+/** The `features` of the server info: Deezer on or off. */
+type Features = { deezer: boolean } | null | undefined;
 
-/** What `me` may do; nothing while it loads. A listener never votes, adds favorites or disables tracks. */
-export function can(me: Me | undefined): Can {
+/**
+ * What `me` may do; nothing while it loads. A listener never votes, adds favorites or disables tracks.
+ * Without `features`, no search of metadata.
+ */
+export function can(me: Me | undefined, features?: Features): Can {
   return {
     contribute: !!me && me.role !== 'listener',
-    download: !!me?.permissions.includes('download_originals')
+    download: !!me?.permissions.includes('download_originals'),
+    metadata: searchable(me, features)
   };
 }
 
@@ -80,20 +88,23 @@ const run: Run = {
   goToArtist: (id) => void goto(resolve('/(app)/artists/[id]', { id: String(id) })),
   download,
   setDisabled: (track, disabled) => void setDisabled(track.id, track.title, disabled),
-  playlists: (target) => submenu(PlaylistChoices, { target })
+  playlists: (target) => submenu(PlaylistChoices, { target }),
+  searchMetadata
 };
 
 /**
  * The menu of `target` for `me`, with its head and its name ("Azioni per …"): spread it into a
- * ContextMenu and into the "Altre azioni" DropdownMenu.
+ * ContextMenu and into the "Altre azioni" DropdownMenu. `features`, the server info's, adds "Cerca
+ * metadati" to an album.
  */
 export function menu(
   target: Target,
-  me: Me | undefined
+  me: Me | undefined,
+  features?: Features
 ): { items: MenuItem[]; header: MenuHeader; menuLabel: string } {
   const header = headerOf(target);
   return {
-    items: menuOf(current(target), can(me), run),
+    items: menuOf(current(target), can(me, features), run),
     header,
     menuLabel: m.action_menu({ title: header.title })
   };

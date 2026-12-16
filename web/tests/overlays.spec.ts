@@ -92,6 +92,8 @@ test('the popover opens with Enter and closes with Escape', async ({ page }) => 
 });
 
 test('the tooltip shows on keyboard focus', async ({ page }) => {
+  // The fonts first: they change the height of the page, and the tooltip closes when the page scrolls.
+  await page.evaluate(() => document.fonts.ready);
   // Tab, not focus(): the tooltip ignores focus that is not visible, such as after a click.
   await page.getByRole('button', { name: 'Open popover' }).focus();
   await page.keyboard.press('Tab');

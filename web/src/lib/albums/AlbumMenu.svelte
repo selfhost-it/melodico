@@ -3,7 +3,7 @@
   import { menu } from '../actions/actions';
   import type { components } from '../api/schema';
   import ContextMenu from '../components/ContextMenu.svelte';
-  import type { Me } from '../shell/session';
+  import type { Features, Me } from '../shell/session';
 
   type Album = components['schemas']['AlbumCard'];
 
@@ -12,9 +12,15 @@
    * the closest `[data-album]`, else the item of the virtual grid or the row of the table
    * (`[data-index]` into `albums`). One menu for the whole list instead of one per album keeps the
    * scroll through 8,000 albums light. Outside an album the browser shows its own menu. On touch,
-   * a long press opens it.
+   * a long press opens it. `features`, of the server info, adds "Cerca metadati".
    */
-  let { albums, me, children }: { albums: readonly Album[]; me?: Me; children: Snippet } = $props();
+  let {
+    albums,
+    me,
+    features,
+    children
+  }: { albums: readonly Album[]; me?: Me; features?: Features | null; children: Snippet } =
+    $props();
 
   const byId = $derived(new Map(albums.map((a) => [a.id, a])));
   let album: Album | undefined = $state();
@@ -28,7 +34,8 @@
             artist_id: album.artist_id,
             cover_hash: album.cover_hash
           },
-          me
+          me,
+          features
         )
       : { items: [] }
   );

@@ -53,7 +53,7 @@ The answer has one list per kind, empty for a kind not asked for:
 ```json
 {
   "albums": [{ "id": 1, "title": "Lemonade", "artist_id": 3, "artist": "Beyoncé", "year": 2016, "cover_hash": "9f2c" }],
-  "artists": [{ "id": 3, "name": "Beyoncé", "album_count": 1 }],
+  "artists": [{ "id": 3, "name": "Beyoncé", "album_count": 1, "image": "123" }],
   "tracks": [{ "id": 7, "title": "Hold Up", "artist": "Beyoncé", "album_id": 1, "album": "Lemonade", "duration_ms": 221000, "cover_hash": "9f2c" }],
   "playlists": []
 }
@@ -68,6 +68,8 @@ The answer has one list per kind, empty for a kind not asked for:
   `{ "id", "name", "cover_hash" }`; on a tie, by name.
 - `cover_hash` is the `v` of the cover URL (of the album, for a track); null without a cover, and
   then the palette asks for no image.
+- `image` of an artist is the `v` of its picture URL (`/api/images/artist/{id}`), as in the list of
+  the artists; null without a picture, and then the palette shows its gradient.
 
 The apps search through `search2` and `search3` of the Subsonic API with the same index and the same
 match order, then by name, without the plays, so that an offset pages stably

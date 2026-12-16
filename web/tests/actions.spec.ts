@@ -128,7 +128,7 @@ test('albums and artists play and queue their tracks', async ({ page, browserNam
   await entries(album).toEqual([
     'Play next',
     'Add to queue',
-    'Add to playlistChoose a playlist',
+    'Add to playlistAdds all tracks',
     'Go to artist',
     'Download'
   ]);

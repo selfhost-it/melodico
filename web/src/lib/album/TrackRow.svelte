@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { menu } from '../actions/actions';
   import Favorite from '../actions/Favorite.svelte';
   import Rating from '../actions/Rating.svelte';
@@ -14,7 +15,7 @@
   type Track = components['schemas']['Track'];
 
   /**
-   * A track of the album page: number or play, title with its guests, the `columns` the
+   * A track of the album page: number or play, title over its artists and guests, the `columns` the
    * user chose ("Il tuo voto", plays, last play, length, quality), favorite and the shared menu. A
    * disabled track is dimmed and does not play; `current` is the track of the player, `playing`
    * whether it plays.
@@ -38,7 +39,8 @@
 
   const me = meQuery();
   const quality = $derived(qualityOf(track.quality, track.file_size));
-  const guests = $derived(track.guests.map((g) => g.name).join(', '));
+  const artists = $derived(track.artists.map((a) => a.name).join(', '));
+  const guests = $derived(track.guests.map((a) => a.name).join(', '));
   const playLabel = $derived(
     track.disabled
       ? m.album_track_off_play({ title: track.title })
@@ -76,7 +78,14 @@
             <span class="badge"><Icon name="disable" size={12} />{m.album_track_off()}</span>
           {/if}
         </span>
-        {#if guests}<span class="guests">{m.album_with({ names: guests })}</span>{/if}
+        {#if track.artists[0]}
+          <a
+            class="artists"
+            href={resolve('/(app)/artists/[id]', { id: String(track.artists[0].id) })}
+          >
+            {guests ? m.tracks_with_guests({ artists, guests }) : artists}
+          </a>
+        {/if}
         {#if stacked}
           <div class="rating">
             <Rating
@@ -260,7 +269,6 @@
     color: var(--text-3);
   }
 
-  .guests,
   .plays,
   .last,
   .duration {
@@ -268,8 +276,18 @@
     color: var(--text-muted);
   }
 
-  .guests {
+  .artists {
+    align-self: flex-start;
+    max-width: 100%;
+    overflow: hidden;
     font-size: var(--font-size-sm);
+    color: var(--text-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .artists:hover {
+    color: var(--text);
   }
 
   .plays,

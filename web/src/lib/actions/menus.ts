@@ -18,8 +18,11 @@ export type Target =
     }
   | { kind: 'artist'; id: number; name: string };
 
-/** What the user may do beyond listening: a listener never changes anything (docs/permissions.md). */
-export type Can = { contribute: boolean; download: boolean };
+/**
+ * What the user may do beyond listening: a listener never changes anything (docs/permissions.md).
+ * `metadata`: search Deezer for the metadata of an album (Deezer on, "Modificare i metadati").
+ */
+export type Can = { contribute: boolean; download: boolean; metadata: boolean };
 
 /** What the entries do: lib/actions/actions.ts. */
 export type Run = {
@@ -31,6 +34,8 @@ export type Run = {
   setDisabled: (track: Track, disabled: boolean) => void;
   /** The playlists of the user, to add a track or an album to (lib/playlists/PlaylistChoices.svelte). */
   playlists: (target: Target) => Submenu;
+  /** "Cerca metadati": the panel "Metadati da Deezer" of the album (lib/deezer/panel.ts). */
+  searchMetadata: (albumId: number) => void;
 };
 
 const albumCover = (id: number, hash?: string) =>
@@ -56,8 +61,8 @@ export function headerOf(target: Target): MenuHeader {
 
 /**
  * The entries of the menu of `target`, the same in every page ("Altre azioni"): queue,
- * with "Aggiungi a playlist" for a track or an album, then where to go and the download, then
- * "Disattiva".
+ * with "Aggiungi a playlist" for a track or an album, then where to go, the download and "Cerca
+ * metadati" for an album, then "Disattiva".
  */
 export function menuOf(target: Target, can: Can, run: Run): MenuItem[] {
   const off = target.kind === 'track' && target.track.disabled;
@@ -78,7 +83,8 @@ export function menuOf(target: Target, can: Can, run: Run): MenuItem[] {
   if (can.contribute && target.kind !== 'artist') {
     queue.push({
       label: m.action_add_to_playlist(),
-      hint: m.action_add_to_playlist_hint(),
+      // An album goes in whole, at the end of the playlist.
+      hint: target.kind === 'album' ? m.action_add_album_hint() : m.action_add_to_playlist_hint(),
       icon: 'playlist-add',
       submenu: run.playlists(target)
     });
@@ -117,6 +123,14 @@ export function menuOf(target: Target, can: Can, run: Run): MenuItem[] {
   } else if (target.kind === 'album') {
     toArtist(target.artist_id);
     download('album', target.id);
+    if (can.metadata) {
+      const { id } = target;
+      go.push({
+        label: m.deezer_search_open(),
+        icon: 'search',
+        onSelect: () => run.searchMetadata(id)
+      });
+    }
   }
   return [queue, go, toggle]
     .filter((group) => group.length)

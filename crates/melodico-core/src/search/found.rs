@@ -35,6 +35,8 @@ pub struct Artist {
     pub id: i64,
     pub name: String,
     pub album_count: i64,
+    /// The version of the picture of the artist, for `v` in its URL; null without a picture.
+    pub image: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, FromRow, utoipa::ToSchema)]
@@ -144,7 +146,7 @@ fn albums(user: i64, query: &str, limit: i64) -> Option<QueryBuilder<Sqlite>> {
 
 fn artists(user: i64, query: &str, limit: i64) -> Option<QueryBuilder<Sqlite>> {
     with_hits(
-        "SELECT ar.id, ar.name, ar.album_count",
+        "SELECT ar.id, ar.name, ar.album_count, ar.image_ref AS image",
         Kind::Artist,
         query,
         |q| {

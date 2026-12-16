@@ -12,6 +12,8 @@ After=network-online.target
 
 [Service]
 ExecStart=/usr/local/bin/melodico --config /etc/melodico/melodico.toml serve
+# Fixed malloc thresholds: glibc gives freed memory back (docs/configuration.md); melodico.env overrides it.
+Environment=GLIBC_TUNABLES=glibc.malloc.mmap_threshold=1048576:glibc.malloc.trim_threshold=1048576
 EnvironmentFile=/etc/melodico/melodico.env
 User=melodico
 Group=melodico

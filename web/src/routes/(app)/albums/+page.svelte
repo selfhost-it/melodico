@@ -13,10 +13,11 @@
   import Toolbar from '../../../lib/albums/Toolbar.svelte';
   import { api, keys } from '../../../lib/api';
   import { coverColumns } from '../../../lib/components/cover';
+  import { formatHours } from '../../../lib/i18n/format';
   import { m } from '../../../lib/paraglide/messages';
-  import Page from '../../../lib/shell/Page.svelte';
+  import ListPage from '../../../lib/shell/ListPage.svelte';
   import PageState from '../../../lib/shell/PageState.svelte';
-  import { meQuery, prefsQuery, savePrefs } from '../../../lib/shell/session';
+  import { meQuery, prefsQuery, savePrefs, serverQuery } from '../../../lib/shell/session';
   import AlphabetIndex from '../../../lib/virtual/AlphabetIndex.svelte';
   import { firstIndexByLetter, letterOf } from '../../../lib/virtual/letters';
   import VirtualGrid from '../../../lib/virtual/VirtualGrid.svelte';
@@ -25,6 +26,9 @@
   // size of the covers in the preferences.
   const me = meQuery();
   const prefs = prefsQuery();
+  const server = serverQuery();
+  // Deezer on or off: "Cerca metadati" in the menu of each album.
+  const features = $derived(server.data?.features);
   const query = $derived(readState(page.url.searchParams));
   const view = $derived(query.view ?? prefs.data?.album_view ?? 'grid');
   const size = $derived(prefs.data?.cover_size ?? 'medium');
@@ -70,6 +74,23 @@
     queryFn: async () => (await api.GET('/api/genres')).data!
   }));
 
+  // The summary in a line, in the compact bar.
+  const facts = $derived.by(() => {
+    if (!summary.data) return '';
+    const { albums, tracks, duration_ms, artists } = summary.data;
+    return [
+      m.albums_count({ count: albums }),
+      m.tracks_count({ count: tracks }),
+      // One also for less than an hour: "< 1 ora".
+      m.hours_count({
+        count: Math.max(1, Math.round(duration_ms / 3_600_000)),
+        hours: formatHours(duration_ms)
+      }),
+      m.artists_count({ count: artists })
+    ].join(' · ');
+  });
+  const genre = $derived(genres.data?.find((g) => g.id === query.genre));
+
   const current = $derived(currentAlbum());
 
   // The letter index follows the title, or the artist when sorted by artist. In another sort a
@@ -100,28 +121,36 @@
   });
 </script>
 
-<div class="head">
-  <Page title={m.nav_albums()} />
-  <Toolbar
-    sort={query.sort}
-    {view}
-    {size}
-    onsort={(sort) => set({ sort })}
-    onview={(view) => {
-      set({ view });
-      void savePrefs({ album_view: view });
-    }}
-    onsize={(cover_size) => void savePrefs({ cover_size })}
-  />
-</div>
-<div class="page">
-  {#if summary.data}<Summary summary={summary.data} />{/if}
-  <Genres
-    genres={genres.data ?? []}
-    total={summary.data?.albums}
-    selected={query.genre}
-    onpick={(genre) => set({ genre })}
-  />
+<ListPage
+  title={m.nav_albums()}
+  {facts}
+  genre={genre && { name: genre.name, count: genre.album_count }}
+  onclear={() => set({ genre: undefined })}
+>
+  {#snippet controls()}
+    <Toolbar
+      sort={query.sort}
+      {view}
+      {size}
+      onsort={(sort) => set({ sort })}
+      onview={(view) => {
+        set({ view });
+        void savePrefs({ album_view: view });
+      }}
+      onsize={(cover_size) => void savePrefs({ cover_size })}
+    />
+  {/snippet}
+  {#snippet intro()}
+    <div class="overview">
+      {#if summary.data}<Summary summary={summary.data} />{/if}
+      <Genres
+        genres={genres.data ?? []}
+        total={summary.data?.albums}
+        selected={query.genre}
+        onpick={(genre) => set({ genre })}
+      />
+    </div>
+  {/snippet}
   <PageState
     loading={albums.isPending}
     error={albums.isError}
@@ -132,7 +161,7 @@
   >
     <div class="body">
       <div class="box">
-        <AlbumMenu albums={items} me={me.data}>
+        <AlbumMenu albums={items} me={me.data} {features}>
           {#if view === 'grid'}
             <VirtualGrid
               bind:this={grid}
@@ -142,11 +171,24 @@
               columns={(width, gap) => coverColumns(width, size, gap)}
             >
               {#snippet item(album, tabindex)}
-                <AlbumCard {album} me={me.data} now={nowOf(album.id, current)} {tabindex} />
+                <AlbumCard
+                  {album}
+                  me={me.data}
+                  {features}
+                  now={nowOf(album.id, current)}
+                  {tabindex}
+                />
               {/snippet}
             </VirtualGrid>
           {:else}
-            <AlbumTable bind:this={table} bind:active albums={items} me={me.data} {current} />
+            <AlbumTable
+              bind:this={table}
+              bind:active
+              albums={items}
+              me={me.data}
+              {features}
+              {current}
+            />
           {/if}
         </AlbumMenu>
       </div>
@@ -159,23 +201,10 @@
       />
     </div>
   </PageState>
-</div>
+</ListPage>
 
 <style>
-  .head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: var(--space-4);
-    margin-bottom: var(--space-5);
-  }
-
-  .head :global(h1) {
-    margin: 0;
-  }
-
-  .page {
+  .overview {
     display: flex;
     flex-direction: column;
     gap: var(--space-5);
@@ -187,18 +216,13 @@
     align-items: flex-start;
   }
 
-  /* The list scrolls in its own box, the height of the window below the bar. */
   .box {
     flex: 1;
     min-width: 0;
-    height: calc(100dvh - 120px);
-    min-height: 420px;
   }
 
-  /* The letter index stays on a narrow screen, as tall as the list (AlphabetIndex). */
   @media (max-width: 800px) {
     .body {
-      align-items: stretch;
       gap: var(--space-2);
     }
   }

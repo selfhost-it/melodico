@@ -34,7 +34,8 @@ pub struct Place {
     /// ISO 3166-1 alpha-2.
     pub countrycode: String,
     pub place: Option<String>,
-    /// The mean of the coordinates of its stations; none when no station has them.
+    /// The mean of the coordinates of its stations in the cell of 1 degree that holds most of them
+    /// (for the country alone, most of the stations of the country); none when no station has them.
     pub lat: Option<f64>,
     pub long: Option<f64>,
     pub stations: i64,
@@ -90,38 +91,34 @@ pub async fn overview(db: &Db) -> Result<Overview, String> {
     })
 }
 
-/// The `limit` places of `continent` with the most stations.
-pub async fn places(db: &Db, continent: &str, limit: i64) -> Result<Vec<Place>, String> {
+/// The `limit` places that `filter` takes, with the most stations first, at the coordinates the last
+/// update of the catalog gave them (`radio_places`). `name` is part of the name of the place or of the
+/// English name of its country; `fresh` changes nothing.
+pub async fn places(db: &Db, filter: &Filter<'_>, limit: i64) -> Result<Vec<Place>, String> {
     sqlx::query_as!(
         Place,
-        r#"SELECT c.continent AS "continent!: String", s.countrycode AS "countrycode!: String",
-                  s.place AS "place?: String", avg(s.geo_lat) AS "lat?: f64",
-                  avg(s.geo_long) AS "long?: f64", count(*) AS "stations!: i64"
-           FROM radio_stations AS s JOIN radio_countries AS c ON c.countrycode = s.countrycode
-           WHERE c.continent = ?1
-           GROUP BY s.countrycode, s.place
-           ORDER BY 6 DESC, s.place IS NULL, s.place LIMIT ?2"#,
-        continent,
-        limit
-    )
-    .fetch_all(db.read())
-    .await
-    .map_err(|e| failed(&e))
-}
-
-/// The `limit` places whose name, or whose country's English name, holds `text`, in any case.
-pub async fn find_places(db: &Db, text: &str, limit: i64) -> Result<Vec<Place>, String> {
-    sqlx::query_as!(
-        Place,
-        r#"SELECT c.continent AS "continent!: String", s.countrycode AS "countrycode!: String",
-                  s.place AS "place?: String", avg(s.geo_lat) AS "lat?: f64",
-                  avg(s.geo_long) AS "long?: f64", count(*) AS "stations!: i64"
-           FROM radio_stations AS s JOIN radio_countries AS c ON c.countrycode = s.countrycode
-           WHERE instr(lower(s.place), lower(?1)) > 0 OR instr(lower(s.country), lower(?1)) > 0
-           GROUP BY s.countrycode, s.place
-           ORDER BY 6 DESC, s.place IS NULL, s.place LIMIT ?2"#,
-        text,
-        limit
+        r#"WITH chosen AS (
+               SELECT c.continent, s.countrycode, s.place, count(*) AS stations
+               FROM radio_stations AS s JOIN radio_countries AS c ON c.countrycode = s.countrycode
+               WHERE (?1 IS NULL OR c.continent = ?1)
+                 AND (?2 IS NULL OR instr(lower(s.place), lower(?2)) > 0
+                      OR instr(lower(s.country), lower(?2)) > 0)
+                 AND (?4 IS NULL OR s.countrycode = ?4)
+                 AND (?5 IS NULL OR s.place = ?5 OR (?5 = '' AND s.place IS NULL))
+               GROUP BY s.countrycode, s.place
+               ORDER BY 4 DESC, s.place IS NULL, s.place LIMIT ?3
+           )
+           SELECT p.continent AS "continent!: String", p.countrycode AS "countrycode!: String",
+                  p.place AS "place?: String", l.lat AS "lat?: f64", l.long AS "long?: f64",
+                  p.stations AS "stations!: i64"
+           FROM chosen AS p
+           LEFT JOIN radio_places AS l ON l.countrycode = p.countrycode AND l.place IS p.place
+           ORDER BY p.stations DESC, p.place IS NULL, p.place"#,
+        filter.continent,
+        filter.name,
+        limit,
+        filter.country,
+        filter.place
     )
     .fetch_all(db.read())
     .await

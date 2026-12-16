@@ -16,7 +16,7 @@
    * Elettronica" in "I più ascoltati"), the name and a subtitle. The whole card opens the artist
    * through the name link, one tab stop; the buttons sit above it. The
    * shared menu opens with a right click. `tabindex` lets a virtualized grid rove the focus. With
-   * `find`, an artist without a picture shows "Cerca immagine".
+   * `find`, an artist without a picture shows "Cerca artista".
    */
   let {
     artist,

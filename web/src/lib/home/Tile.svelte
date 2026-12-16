@@ -5,8 +5,9 @@
    * A tile of the bento grid of the Home: its label as a small heading, `aside` at the right of
    * it, then the content. `span` columns of 12 and `rows` rows; one column when the grid, the
    * container `bento`, is under 900 px: its width, not the window's, so a tablet held either way gets
-   * one column. `glow`, a CSS image such as a gradient (a plain color would make the background
-   * invalid), lights the tile from behind, as the featured, radio and audiobook tiles of the design.
+   * one column. The tile is the container `tile` of its content. `glow`, a CSS image such as a gradient
+   * (a plain color would make the background invalid), lights the tile from behind, as the featured,
+   * radio and audiobook tiles of the design.
    */
   let {
     label,
@@ -43,6 +44,7 @@
 
 <style>
   .tile {
+    container: tile / inline-size;
     position: relative;
     isolation: isolate;
     display: flex;

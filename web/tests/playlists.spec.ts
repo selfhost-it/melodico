@@ -100,6 +100,7 @@ test('"Crea una playlist" and the sidebar add playlists with free names', async 
   await expect(nav.getByRole('link', { name: 'Nuova playlist', exact: true })).toBeVisible();
 
   await nav.getByRole('button', { name: 'Nuova playlist' }).click();
+  await page.getByRole('menuitem', { name: /^Crea una playlist\s*Scegli tu i brani/ }).click();
   await expect(nav.getByRole('link', { name: 'Nuova playlist 2', exact: true })).toBeVisible();
   await expect(
     page.getByRole('link', { name: 'Nuova playlist 2', exact: true }).first()
