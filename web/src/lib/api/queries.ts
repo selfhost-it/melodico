@@ -2,6 +2,8 @@ import { QueryClient, type InfiniteData, type QueryKey } from '@tanstack/svelte-
 import { ApiError } from './errors';
 import type { components } from './schema';
 
+const users = ['users'] as const;
+
 /**
  * The root of the query keys of each resource. A query starts with its root, for example
  * `[...keys.albums, { sort }]` or `[...keys.albums, id]`: invalidating the root refreshes them all.
@@ -29,7 +31,8 @@ export const keys = {
   prefs: ['prefs'],
   server: ['server'],
   /** The Users page of the admins, with the devices of each user below it. */
-  users: ['users'],
+  users,
+  userList: [...users, 'list'],
   /** The Radio page: the catalog, the favorites and the personal stations. */
   radio: ['radio']
 } as const satisfies Record<string, QueryKey>;
@@ -58,7 +61,7 @@ export const invalidations: Record<string, readonly QueryKey[]> = {
   'settings.changed': [keys.settings, keys.server],
   'job.finished': [keys.jobs],
   // Who plays what: "Connessi ora" on the Users page.
-  'nowplaying.changed': [keys.users]
+  'nowplaying.changed': [keys.userList]
 };
 
 /** A change of the user data of a track, or of an album or an artist, as `userdata.changed` tells it. */

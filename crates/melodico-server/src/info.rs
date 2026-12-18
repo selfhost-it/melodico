@@ -42,6 +42,8 @@ pub(crate) struct ServerInfo {
     reason = "one independent switch per feature, as the JSON of the API"
 )]
 pub(crate) struct Features {
+    /// An audiobook directory is configured. The user still needs library access.
+    audiobooks: bool,
     /// Deezer is on (the setting `deezer.enabled`).
     deezer: bool,
     /// The radio catalog has stations.
@@ -86,6 +88,7 @@ pub(crate) async fn server_info(
     });
     let features = match user {
         Some(_) => Some(Features {
+            audiobooks: state.audiobooks_dir.is_some(),
             deezer: melodico_providers::deezer::enabled(&state.db).await,
             radio: melodico_core::radio::has_stations(&state.db)
                 .await

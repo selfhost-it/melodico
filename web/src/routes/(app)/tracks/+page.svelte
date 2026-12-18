@@ -119,7 +119,8 @@
   }
 
   .table {
-    height: max(420px, calc(100dvh - 200px));
+    /* Leave room for the sticky headings, the row count and the bottom padding of main. */
+    height: max(9rem, calc(100dvh - var(--covered) - 6rem));
   }
 
   .shown {

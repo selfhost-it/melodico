@@ -14,11 +14,18 @@
    * when they fail, the tile says so instead of showing none.
    */
   let {
+    rows = 2,
     mixes = [],
     loading = false,
     error = false,
     onretry
-  }: { mixes?: Mix[]; loading?: boolean; error?: boolean; onretry: () => void } = $props();
+  }: {
+    rows?: number;
+    mixes?: Mix[];
+    loading?: boolean;
+    error?: boolean;
+    onretry: () => void;
+  } = $props();
   let picked = $state(0);
   const at = $derived(mixes.length ? picked % mixes.length : 0);
   const mix = $derived(mixes[at]);
@@ -27,7 +34,7 @@
   const squares = $derived(mix ? Array.from({ length: 4 }, (_, i) => mix.covers[i] ?? null) : []);
 </script>
 
-<Tile label={m.home_featured()} span={7} rows={2} glow={text ? placeholder(text.title) : undefined}>
+<Tile label={m.home_featured()} span={7} {rows} glow={text ? placeholder(text.title) : undefined}>
   {#snippet aside()}
     {#if mixes.length > 1}
       <div class="dots" role="group" aria-label={m.home_featured()}>

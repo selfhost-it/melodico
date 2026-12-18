@@ -21,7 +21,7 @@ use crate::error::ApiError;
 #[derive(Debug, Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct FolderQuery {
-    /// Relative to the music folder, `/` between names; empty or absent for the music folder.
+    /// Relative to the library root, `/` between names; empty or absent for the root.
     #[serde(default)]
     path: String,
 }
@@ -76,7 +76,7 @@ fn invalid_path() -> ApiError {
     ApiError::new(
         StatusCode::BAD_REQUEST,
         "invalid_path",
-        "the path leaves the music folder",
+        "the path leaves the library root",
     )
 }
 
@@ -84,11 +84,23 @@ pub(crate) fn no_folder() -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "not_found", "no such folder")
 }
 
+/// Reject hidden ancestors as well as symlinks to hidden or outside directories.
+fn visible(root: &Path, real: &Path) -> bool {
+    real.strip_prefix(root).is_ok_and(|path| {
+        path.iter()
+            .all(|name| !name.as_encoded_bytes().starts_with(b"."))
+    })
+}
+
 /// The real path of the folder `path` of the music folder `root`, and the real path of `root`.
 pub(crate) fn resolve(root: &Path, path: &str) -> Result<(PathBuf, PathBuf), ApiError> {
     // Split by hand: `Path::components` drops `.` and empty names, which would let `a/./b` and
     // `a//b` through while the lookups in the library compare the path as given.
-    if !path.is_empty() && path.split('/').any(|name| matches!(name, "" | "." | "..")) {
+    if !path.is_empty()
+        && path
+            .split('/')
+            .any(|name| name.is_empty() || name.starts_with('.'))
+    {
         return Err(invalid_path());
     }
     let relative = Path::new(path);
@@ -97,7 +109,7 @@ pub(crate) fn resolve(root: &Path, path: &str) -> Result<(PathBuf, PathBuf), Api
         .join(relative)
         .canonicalize()
         .map_err(|_| no_folder())?;
-    if !real.starts_with(&root) {
+    if !visible(&root, &real) {
         return Err(invalid_path());
     }
     if !real.is_dir() {
@@ -123,7 +135,7 @@ pub(crate) fn read(dir: &Path, root: &Path) -> std::io::Result<Vec<Listed>> {
         }
         let path = entry.path();
         if entry.file_type()?.is_symlink()
-            && !fs::canonicalize(&path).is_ok_and(|real| real.starts_with(root))
+            && !fs::canonicalize(&path).is_ok_and(|real| visible(root, &real))
         {
             continue;
         }
@@ -225,3 +237,45 @@ pub(crate) async fn show(
 
 #[cfg(test)]
 mod tests;
+
+/// Direct children of a directory inside the audiobook library.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub(crate) struct AudiobookFolder {
+    folders: Vec<String>,
+    files: Vec<folders::FolderBookFile>,
+}
+
+/// Lists the audiobook root or a folder relative to it, independently of Music.
+#[utoipa::path(
+    get,
+    path = "/api/folders/audiobooks",
+    operation_id = "folders_audiobooks",
+    tag = "library",
+    params(FolderQuery),
+    responses((status = 200, description = "OK", body = AudiobookFolder))
+)]
+pub(crate) async fn audiobooks(
+    State(state): State<AppState>,
+    Query(query): Query<FolderQuery>,
+) -> Result<Json<AudiobookFolder>, ApiError> {
+    let root = state.audiobooks_dir.ok_or_else(no_folder)?;
+    let path = query.path;
+    let (dir, root) = resolve(&root, &path)?;
+    let entries = tokio::task::spawn_blocking(move || read(&dir, &root))
+        .await
+        .map_err(ApiError::internal)?
+        .map_err(ApiError::internal)?;
+    let mut folders = Vec::new();
+    let mut paths = Vec::new();
+    for (name, kind, _, _) in entries {
+        if kind == Kind::Folder {
+            folders.push(name);
+        } else if path.is_empty() {
+            paths.push(name);
+        } else {
+            paths.push(format!("{path}/{name}"));
+        }
+    }
+    let files = folders::book_files(&state.db, &paths).await?;
+    Ok(Json(AudiobookFolder { folders, files }))
+}

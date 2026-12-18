@@ -47,10 +47,17 @@ test('a value out of range is not sent', async ({ page }) => {
 test('the values of melodico.toml show without a field to change them', async ({ page }) => {
   await page.goto('/settings');
   const library = page.getByRole('region', { name: 'Libreria' });
-  await expect(library.getByText('Cartella della musica')).toBeVisible();
-  await expect(library.getByText('leggibile', { exact: true })).toBeVisible();
+  for (const [label, path] of [
+    ['Cartella della musica', '/music'],
+    ['Cartella degli audiolibri', '/books']
+  ]) {
+    const row = library.locator('dl > div').filter({ hasText: label });
+    await expect(row.locator('dt')).toHaveText(label);
+    await expect(row.locator('dt')).toBeVisible();
+    await expect(row.locator('dd')).toContainText(path);
+    await expect(row.getByText('leggibile', { exact: true })).toBeVisible();
+  }
   await expect(library.getByText(/melodico\.toml/)).toBeVisible();
-  await expect(library.locator('dd', { hasText: '/music' })).toBeVisible();
   await expect(library.locator('dl input')).toHaveCount(0);
   await expect(library.getByText('Controllo ora')).toBeVisible();
 

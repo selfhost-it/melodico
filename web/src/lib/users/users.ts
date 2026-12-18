@@ -14,7 +14,7 @@ export type Track = components['schemas']['Track'];
 /** The users, what each library holds and the tracks that play; `nowplaying.changed` makes it stale. */
 export const usersQuery = (enabled: () => boolean) =>
   createQuery(() => ({
-    queryKey: keys.users,
+    queryKey: keys.userList,
     queryFn: async () => (await api.GET('/api/admin/users')).data!,
     enabled: enabled()
   }));

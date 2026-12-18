@@ -67,6 +67,7 @@
 
 <style>
   .fresh {
+    border-top: 1px solid var(--white-08);
     padding: var(--space-4) var(--space-5) var(--space-5);
   }
 

@@ -59,12 +59,26 @@ pub fn walk(root: &Path) -> Walk {
     walk_from(root, root, &Tally::default())
 }
 
+/// Walks selected audiobook folders, accepting M4B in addition to the audio extensions.
+pub(crate) fn walk_audiobooks(root: &Path, scope: &Scope) -> Walk {
+    walk_scope_matching(root, scope, &Tally::default(), is_audiobook_audio)
+}
+
 /// Walks the folders of `scope` in `root`, counting the files in `tally`; it stops early when
 /// `tally.stop` is set. A folder of a partial scope that does not exist, or that the walk of the
 /// whole music folder would skip (hidden, a link…), holds no file.
 pub fn walk_scope(root: &Path, scope: &Scope, tally: &Tally) -> Walk {
+    walk_scope_matching(root, scope, tally, is_audio)
+}
+
+fn walk_scope_matching(
+    root: &Path,
+    scope: &Scope,
+    tally: &Tally,
+    accepts: fn(&str) -> bool,
+) -> Walk {
     let Scope::Partial(folders) = scope else {
-        return walk_from(root, root, tally);
+        return walk_matching(root, root, tally, accepts);
     };
     let mut walk = Walk::default();
     match fs::read_dir(root) {
@@ -83,7 +97,7 @@ pub fn walk_scope(root: &Path, scope: &Scope, tally: &Tally) -> Walk {
     for folder in folders {
         match walkable(root, folder) {
             Ok(true) => {
-                let part = walk_from(root, &root.join(folder), tally);
+                let part = walk_matching(root, &root.join(folder), tally, accepts);
                 walk.files.extend(part.files);
                 walk.unreadable.extend(part.unreadable);
             }
@@ -118,6 +132,10 @@ fn walkable(root: &Path, folder: &str) -> std::io::Result<bool> {
 
 /// Walks `start`, a folder of `root`, with paths relative to `root`.
 fn walk_from(root: &Path, start: &Path, tally: &Tally) -> Walk {
+    walk_matching(root, start, tally, is_audio)
+}
+
+fn walk_matching(root: &Path, start: &Path, tally: &Tally, accepts: fn(&str) -> bool) -> Walk {
     let relative = |path: &Path| {
         path.strip_prefix(root)
             .ok()
@@ -133,13 +151,13 @@ fn walk_from(root: &Path, start: &Path, tally: &Tally) -> Walk {
     let walker = Walker::new(start)
         .skip_hidden(false)
         .follow_links(false)
-        .process_read_dir(|depth, _, (), children| {
+        .process_read_dir(move |depth, _, (), children| {
             // Without a depth, `children` holds the root itself: always kept.
             if depth.is_none() {
                 return;
             }
             children.retain_mut(|child| match child {
-                Ok(entry) => keep(entry),
+                Ok(entry) => keep(entry, accepts),
                 // Kept, so the walk reports it.
                 Err(_) => true,
             });
@@ -174,7 +192,7 @@ fn walk_from(root: &Path, start: &Path, tally: &Tally) -> Walk {
 }
 
 /// True if the walk keeps `entry`: a folder to enter, or an audio file, with its size and time.
-fn keep(entry: &mut DirEntry<((), Stat)>) -> bool {
+fn keep(entry: &mut DirEntry<((), Stat)>, accepts: fn(&str) -> bool) -> bool {
     let Some(name) = entry.file_name.to_str() else {
         tracing::warn!(path = %entry.path().display(), "scan: skipped, the name is not UTF-8");
         return false;
@@ -185,7 +203,7 @@ fn keep(entry: &mut DirEntry<((), Stat)>) -> bool {
     if entry.file_type.is_dir() {
         return !SKIPPED_DIRS.contains(&name);
     }
-    if !is_audio(name) || !(entry.file_type.is_file() || entry.file_type.is_symlink()) {
+    if !accepts(name) || !(entry.file_type.is_file() || entry.file_type.is_symlink()) {
         return false;
     }
     // Follows a link: a link to a folder is skipped, a link to a file is that file.
@@ -203,6 +221,14 @@ pub(crate) fn is_audio(name: &str) -> bool {
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+pub(crate) fn is_audiobook_audio(name: &str) -> bool {
+    is_audio(name)
+        || Path::new(name)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("m4b"))
 }
 
 #[cfg(test)]

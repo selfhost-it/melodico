@@ -61,7 +61,7 @@
 <style>
   .selected {
     position: sticky;
-    top: var(--space-6);
+    top: calc(var(--topbar-height) + var(--space-6));
     display: flex;
     flex-direction: column;
     gap: var(--space-2);

@@ -84,3 +84,69 @@ test('on a desktop each title keeps its distance from the line', async ({ page }
     expect(line.left - titles[i].right).toBeGreaterThanOrEqual(8);
   }
 });
+
+// The hint next to a disabled submit button used to push its label outside the button.
+for (const locale of ['it-IT', 'en-US']) {
+  test.describe(`admin step in ${locale}`, () => {
+    test.use({ locale, viewport: { width: 390, height: 844 } });
+
+    test('the footer fits a phone before and after filling the form', async ({ page }) => {
+      const en = locale === 'en-US';
+      await waiting(page);
+      await creates(page);
+      await page.goto('/setup');
+      const code = page.getByLabel(en ? 'Setup code' : 'Codice di setup');
+      await code.fill('ABCD-EFGH');
+      await code.press('Enter');
+      await page.getByRole('button', { name: en ? 'Continue' : 'Continua' }).click();
+      const hint = page.getByText(en ? 'Meet the requirements.' : 'Completa i requisiti.');
+      const submit = page.getByRole('button', {
+        name: en ? 'Create the account' : 'Crea l’account'
+      });
+      const back = page.getByRole('button', { name: en ? 'Back' : 'Indietro' });
+
+      async function checkFooter() {
+        await page.evaluate(() => document.fonts.ready);
+        for (const width of [320, 360, 390]) {
+          await page.setViewportSize({ width, height: 844 });
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+          for (const button of [back, submit]) {
+            const fits = await button.evaluate((element) => {
+              const range = document.createRange();
+              range.selectNodeContents(element);
+              const label = range.getBoundingClientRect();
+              const box = element.getBoundingClientRect();
+              return (
+                label.top >= box.top &&
+                label.bottom <= box.bottom &&
+                label.left >= box.left &&
+                label.right <= box.right
+              );
+            });
+            expect(fits).toBe(true);
+          }
+        }
+      }
+
+      await expect(hint).toBeVisible();
+      await expect(submit).toBeDisabled();
+      await checkFooter();
+      await checkA11y(page);
+      await page.getByLabel(en ? 'Username' : 'Nome utente').fill('giulia');
+      await page.getByLabel('Password', { exact: true }).fill('notte-di-vinile');
+      await page
+        .getByLabel(en ? 'Repeat the password' : 'Ripeti la password')
+        .fill('notte-di-vinile');
+      await expect(hint).toBeHidden();
+      await expect(submit).toBeEnabled();
+      await checkFooter();
+      await back.focus();
+      await page.keyboard.press('Tab');
+      await expect(submit).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+        en ? 'All set' : 'Tutto pronto'
+      );
+    });
+  });
+}

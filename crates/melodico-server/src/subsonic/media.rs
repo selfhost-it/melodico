@@ -55,7 +55,13 @@ async fn play(
     let Id::Song(id) = Id::parse(params.require("id")?)? else {
         return Err(not_found());
     };
-    let asked = Play {
+    stream::play(state, me, id, asked(params)?, headers)
+        .await
+        .map_err(subsonic)
+}
+
+pub(super) fn asked(params: &Params) -> Result<Play, Error> {
+    Ok(Play {
         request: Request {
             max_bitrate: number(params, "maxBitRate")?,
             format: params.get("format").and_then(format),
@@ -65,10 +71,7 @@ async fn play(
         offset: number(params, "timeOffset")?,
         estimate: params.get("estimateContentLength") == Some("true"),
         head: false,
-    };
-    stream::play(state, me, id, asked, headers)
-        .await
-        .map_err(subsonic)
+    })
 }
 
 /// `download`: the original file of the track `id`, or the ZIP of the album `al-…`.
@@ -136,7 +139,7 @@ fn format(format: &str) -> Option<Format> {
 }
 
 /// An error of the web API as an error of the apps: a 404 is 70, a 403 is 50, any other 0.
-fn subsonic(error: ApiError) -> Error {
+pub(super) fn subsonic(error: ApiError) -> Error {
     let code = match error.status {
         StatusCode::NOT_FOUND => Code::NotFound,
         StatusCode::FORBIDDEN => Code::NotAuthorized,

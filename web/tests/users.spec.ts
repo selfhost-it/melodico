@@ -222,6 +222,7 @@ test('a user linked to Authentik gets a new password link only with a local pass
 
 test('a user deleted after the confirmation', async ({ page, browserName }) => {
   const name = await newUser(page, `elimina-${browserName}`);
+  const track = await trackId(page, 'Blu');
   await openCard(page, name);
   await page
     .getByRole('region', { name: `Elimina ${name}` })
@@ -230,10 +231,32 @@ test('a user deleted after the confirmation', async ({ page, browserName }) => {
   const dialog = page.getByRole('dialog', { name: `Eliminare ${name}?` });
   await expect(dialog).toBeVisible();
   await checkA11y(page);
+  // Let a playback change reach the admin after the deletion but before its response.
+  // The list should reload without requesting sessions from the deleted user's panel.
+  const sessions: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/sessions')) sessions.push(path);
+  });
+  await page.route('**/api/admin/users/*', async (route) => {
+    const response = await route.fetch({ headers: origin });
+    expect(response.status()).toBe(204);
+    const reloaded = page.waitForResponse('**/api/admin/users');
+    const played = await page.request.put('/api/me/now-playing', {
+      data: { state: 'playing', track_id: track, position_ms: 0 },
+      headers: origin
+    });
+    expect(played.status()).toBe(204);
+    await reloaded;
+    await route.fulfill({ response });
+  });
+  const deletion = page.waitForRequest('**/api/admin/users/*');
   await dialog.getByRole('button', { name: 'Elimina utente' }).click();
   await expect(page.getByText(`${name} è stato eliminato.`)).toBeVisible();
   await expect(page.getByText('Nessun utente con questo nome.')).toBeVisible();
+  await expect(page.getByText('Sei tu: non puoi cambiare il tuo ruolo.')).toBeVisible();
   expect(await adminView(page, name)).toBeUndefined();
+  expect(sessions).not.toContain(new URL((await deletion).url()).pathname + '/sessions');
 });
 
 test('the admin cannot change its own role nor delete itself', async ({ page, browserName }) => {

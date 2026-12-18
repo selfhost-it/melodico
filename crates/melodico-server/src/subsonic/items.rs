@@ -22,7 +22,7 @@ pub(super) fn compact(value: Value) -> Value {
 }
 
 /// Milliseconds as whole seconds, rounded.
-fn seconds(ms: i64) -> i64 {
+pub(super) fn seconds(ms: i64) -> i64 {
     (ms + 500) / 1000
 }
 

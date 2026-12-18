@@ -27,7 +27,10 @@ const scrollTo = (page: Page, top: number) =>
 const threshold = (page: Page) =>
   column(page).evaluate((el) => {
     const [bar, intro] = el.querySelector('.list-page')!.children;
-    return el.scrollTop + intro.getBoundingClientRect().bottom - bar.clientHeight;
+    const topbar = el.querySelector(':scope > header')!;
+    return (
+      el.scrollTop + intro.getBoundingClientRect().bottom - bar.clientHeight - topbar.clientHeight
+    );
   });
 
 async function expectCompact(page: Page, compact: boolean) {
@@ -85,7 +88,8 @@ for (const [width, height] of [
     await expect(chips(page)).not.toBeInViewport();
     await expect(page.getByRole('combobox', { name: /^Ordina:/ })).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole('button', { name: 'Vista a elenco' })).toBeInViewport({ ratio: 1 });
-    expect((await bar(page).boundingBox())!.y).toBe(0);
+    const topbar = (await page.getByRole('banner').boundingBox())!;
+    expect((await bar(page).boundingBox())!.y).toBeCloseTo(topbar.y + topbar.height, 0);
     await expectOneScroll(page);
     await checkA11y(page);
 
@@ -331,7 +335,8 @@ test.describe('on a phone', () => {
     expect(height).toBeLessThanOrEqual(120);
     const index = page.getByRole('navigation', { name: 'Indice alfabetico' });
     await expect(index).toBeInViewport({ ratio: 1 });
-    expect((await index.boundingBox())!.height).toBeGreaterThan(844 - height - 65);
+    const top = (await page.getByRole('banner').boundingBox())!;
+    expect((await index.boundingBox())!.height).toBeGreaterThan(844 - top.height - height - 65);
     const sideways = await column(page).evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(sideways).toBe(0);
     await expectOneScroll(page);

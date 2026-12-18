@@ -1,6 +1,8 @@
-import type { Page } from '@playwright/test';
-import { listener, saveQueue } from './accounts';
+import type { Locator, Page } from '@playwright/test';
+import { listener, newUser, saveQueue } from './accounts';
 import { checkA11y, expect, test } from './fixtures';
+import { albumId, trackId } from './library';
+import { longLibrary } from './long-lists';
 
 // The player island in the top bar of every page, against the test server (tests/server.sh):
 // compact and full, paused and playing, from the keyboard, with axe in each state. Each test has a user
@@ -39,6 +41,106 @@ test('the island hides with an empty queue; compact, it plays and pauses', async
   await top.getByRole('button', { name: 'Pausa', exact: true }).click();
   await expect(top.getByRole('button', { name: 'Riproduci', exact: true })).toBeVisible();
 });
+
+for (const width of [1440, 390]) {
+  test(`the player works above the compact album list at ${width} px`, async ({
+    page,
+    browserName
+  }) => {
+    await page.setViewportSize({ width, height: 720 });
+    await saveQueue(page, await listener(page, `scroll-${browserName}`, browserName));
+    await longLibrary(page);
+    await page.goto('/albums');
+    await expect(page.locator('[data-index="0"]')).toBeVisible();
+    const column = page.locator('.content');
+    await column.evaluate((el) => el.scrollTo(0, 2000));
+    await expect(page.locator('.list-page .bar.compact h1')).toHaveCSS('font-size', '22px');
+    // Once the virtual grid has settled, the player should leave the scroll position untouched.
+    const before = await column.evaluate((el) => el.scrollTop);
+    const bar = page.getByRole('banner');
+    await expect(opener(page)).toBeInViewport({ ratio: 1 });
+    // A real click at the visible position, without locator.click() scrolling the button into view.
+    const click = async (control: Locator) => {
+      await expect(control).toBeVisible();
+      const { x, y, width, height } = (await control.boundingBox())!;
+      await page.mouse.click(x + width / 2, y + height / 2);
+    };
+    await click(bar.getByRole('button', { name: 'Riproduci', exact: true }));
+    await click(bar.getByRole('button', { name: 'Pausa', exact: true }));
+    await expect(bar.getByRole('button', { name: 'Riproduci', exact: true })).toBeVisible();
+    await click(opener(page));
+    await expect(panel(page)).toBeVisible();
+    expect(await column.evaluate((el) => el.scrollTop)).toBe(before);
+    await checkA11y(page);
+  });
+}
+
+test('the top bar and the album title stay reachable while scrolling the tracks', async ({
+  page,
+  browserName
+}) => {
+  await page.setViewportSize({ width: 390, height: 520 });
+  await saveQueue(page, await listener(page, `island-scroll-${browserName}`, browserName));
+  const id = await albumId(page, 'Due rive');
+  await page.goto(`/albums/${id}`);
+  const bar = page.getByRole('banner');
+  const tracks = page.getByRole('region', { name: 'Brani', exact: true });
+  await expect(opener(page)).toBeVisible();
+  const titleBar = tracks.locator('.top');
+  const title = titleBar.getByText('Due rive');
+  await expect(title).toHaveCount(0);
+  await titleBar.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 495));
+  await expect(titleBar).toBeInViewport();
+  await expect(titleBar).not.toBeInViewport({ ratio: 1 });
+  await expect(title).toHaveCount(0);
+
+  // Jump from a partially visible heading to a pinned one in a single frame.
+  await page.evaluate(() => window.scrollBy(0, 500));
+  await expect(title).toBeInViewport({ ratio: 1 });
+  await expect(opener(page)).toBeInViewport({ ratio: 1 });
+  const top = (await bar.boundingBox())!;
+  expect(top.y).toBe(0);
+  expect((await titleBar.boundingBox())!.y).toBeCloseTo(top.height, 0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(title).toHaveCount(0);
+  await tracks.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top + 72));
+  await expect(title).toBeInViewport({ ratio: 1 });
+  await opener(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(panel(page)).toBeVisible();
+  await checkA11y(page);
+});
+
+for (const [path, title] of [
+  ['/tracks', 'Brani'],
+  ['/settings', 'Impostazioni'],
+  ['/folders', 'Cartelle']
+]) {
+  for (const width of [1440, 390]) {
+    test(`the player and compact heading stay on screen on ${path} at ${width} px`, async ({
+      page,
+      browserName
+    }) => {
+      await page.setViewportSize({ width, height: 520 });
+      await newUser(page, `scroll-${browserName}`, 'admin');
+      await saveQueue(page, [await trackId(page, 'Lungo')]);
+      await page.goto(path);
+      const heading = page.getByRole('heading', { level: 1, name: title });
+      await expect(heading).toHaveCSS('font-size', '44px');
+      await expect(opener(page)).toBeVisible();
+      await expect.poll(() => page.evaluate(() => document.body.scrollHeight)).toBeGreaterThan(720);
+      await page.evaluate(() => window.scrollTo(0, 300));
+      await expect(heading).toHaveCSS('font-size', '22px');
+      const bar = (await page.getByRole('banner').boundingBox())!;
+      expect(bar.y).toBe(0);
+      expect((await heading.boundingBox())!.y).toBeCloseTo(bar.height, 0);
+      await expect(opener(page)).toBeInViewport({ ratio: 1 });
+      await checkA11y(page);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await expect(heading).toHaveCSS('font-size', '44px');
+    });
+  }
+}
 
 test('the full player works from the keyboard', async ({ page, browserName }) => {
   await saveQueue(page, await listener(page, `island-${browserName}`, browserName));

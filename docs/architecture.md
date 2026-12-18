@@ -163,6 +163,7 @@ server's `events` module):
 | `playlist.changed` | `id` of the playlist ([playlists.md](playlists.md)) | Its owner; everyone while it is shared |
 | `nowplaying.changed` | `entries`: who plays what now, each with `user_id`, `track_id`, `state` (`playing`, `paused`), `position_ms`, `client`, `updated_at` ([library-api.md](library-api.md#now-playing)) | Admins |
 | `library.unmounted` | A scan stopped: `reason` (`missing`, `empty`, `too_many_missing`), `missing`, `known` ([scan.md](scan.md)) | Admins |
+| `audiobooks.unmounted` | An audiobook scan stopped with the same reason and counts as the music guard ([scan.md](scan.md)) | Admins |
 | `radio.title` | The title on air | The listeners of that station |
 | `userdata.changed` | A rating, favorite or disabled track of the user: `kind`, `id` and `rating`, `favorite` or `disabled` ([library-api.md](library-api.md)) | That user |
 | `rights.changed` | `{}`: an admin changed the role, permissions, libraries or maximum quality of the user; the SPA reloads all its data | That user, on each open stream |

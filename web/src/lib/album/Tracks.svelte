@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { innerHeight } from 'svelte/reactivity/window';
   import { can } from '../actions/actions';
   import { shown } from '../actions/userdata.svelte';
   import type { components } from '../api/schema';
@@ -6,6 +7,7 @@
   import { m } from '../paraglide/messages';
   import { appPlayer } from '../player/app';
   import { meQuery, prefsQuery } from '../shell/session';
+  import { getTopBarHeight } from '../shell/topbar';
   import type { Album } from './album';
   import Columns from './Columns.svelte';
   import TrackRow from './TrackRow.svelte';
@@ -50,6 +52,22 @@
   );
   // The columns that fit the width of the table; on a phone the stars go under the title.
   let width = $state(0);
+  let titleHeight = $state(0);
+  let titleBar = $state<HTMLDivElement>();
+  let stuck = $state(false);
+  const topbar = getTopBarHeight();
+  $effect(() => {
+    if (!titleBar || !topbar || !innerHeight.current) return;
+    // Observe only the top bar and the first pixel below it. A fast scroll can move
+    // the heading straight from the bottom edge to its pinned position.
+    const bottom = topbar() + 1 - innerHeight.current;
+    const observer = new IntersectionObserver(
+      (entries) => (stuck = entries.at(-1)!.isIntersecting),
+      { rootMargin: `0px 0px ${bottom}px` }
+    );
+    observer.observe(titleBar);
+    return () => observer.disconnect();
+  });
   const layout = $derived(
     albumLayout(
       choices.map((c) => c.column).filter((c) => chosen.includes(c)),
@@ -115,8 +133,13 @@
 </script>
 
 <section aria-labelledby="album-tracks">
-  <div class="top">
-    <h2 id="album-tracks">{m.album_tracks()}</h2>
+  <div class="top" bind:this={titleBar} bind:offsetHeight={titleHeight}>
+    <div class="section-title">
+      <h2 id="album-tracks">{m.album_tracks()}</h2>
+      {#if stuck}
+        <span class="album-title" title={album.title} aria-hidden="true">{album.title}</span>
+      {/if}
+    </div>
     {#if sort !== 'album'}
       <button type="button" class="sorted" onclick={() => (sort = 'album')}>
         {sorted[sort]()}
@@ -127,6 +150,7 @@
   <div
     class="table"
     bind:clientWidth={width}
+    style:--covered="calc(var(--topbar-height) + {titleHeight}px)"
     style:--album-columns={['56px', 'minmax(0, 1fr)', ...widths, '96px'].join(' ')}
   >
     <div class="head">
@@ -193,11 +217,33 @@
   }
 
   .top {
+    position: sticky;
+    z-index: 20;
+    top: var(--topbar-height);
+    /* Cover the negative margin of the column picker as it scrolls past. */
+    margin-inline: -12px;
+    padding: var(--space-2) 12px;
+    background: var(--bg);
     display: flex;
     align-items: flex-end;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--space-4);
+  }
+
+  .section-title {
+    display: flex;
+    flex: 1 1 190px;
+    align-items: baseline;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .album-title {
+    overflow: hidden;
+    color: var(--text-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   h2 {
@@ -210,7 +256,7 @@
   }
 
   .sorted {
-    height: 36px;
+    min-height: 36px;
     display: flex;
     align-items: center;
     gap: var(--space-2);

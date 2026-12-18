@@ -235,6 +235,33 @@
         }
       }
     },
+    "/api/admin/audiobooks/confirm-removal": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Allows the next audiobook scan to apply a confirmed removal.",
+        "operationId": "admin_confirm_audiobook_removal",
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "404": {
+            "description": "No audiobook root configured"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/backup": {
       "post": {
         "tags": [
@@ -1732,6 +1759,581 @@
         }
       }
     },
+    "/api/audiobooks": {
+      "get": {
+        "tags": [
+          "audiobooks"
+        ],
+        "summary": "Filter by listener state, text or exact narrator. For resume use `status=in_progress`, `sort=recent` and `limit=1`.",
+        "operationId": "audiobooks_list",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "not_started",
+                "in_progress",
+                "finished"
+              ]
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "title",
+                "author",
+                "recent",
+                "added",
+                "duration"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "narrator",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudiobookPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/audiobooks/bookmarks": {
+      "get": {
+        "tags": [
+          "audiobooks"
+        ],
+        "summary": "The listener's six newest bookmarks across available audiobooks, newest first.",
+        "operationId": "audiobooks_recent_bookmarks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RecentAudiobookBookmark"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/audiobooks/{id}": {
+      "get": {
+        "tags": [
+          "audiobooks"
+        ],
+        "summary": "Files and chapters in playback order, with this listener's progress.",
+        "operationId": "audiobooks_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudiobookDetail"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/audiobooks/{id}/bookmarks": {
+      "get": {
+        "tags": [
+          "audiobooks"
+        ],
+        "summary": "Personal bookmarks in playback order.",
+        "operationId": "audiobooks_bookmarks",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AudiobookBookmark"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "audiobooks"
+        ],
+        "summary": "Bookmark a book position without changing progress.",
+        "operationId": "audiobooks_bookmark_create",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAudiobookBookmark"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudiobookBookmark"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/audiobooks/{id}/bookmarks/{bookmark_id}": {
+      "delete": {
+        "tags": [
+          "audiobooks"
+        ],
+        "summary": "Remove one of the listener's bookmarks.",
+        "operationId": "audiobooks_bookmark_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "bookmark_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "audiobooks"
+        ],
+        "summary": "Replace or clear only the note.",
+        "operationId": "audiobooks_bookmark_edit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "bookmark_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AudiobookNote"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudiobookBookmark"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/audiobooks/{id}/cover": {
+      "get": {
+        "tags": [
+          "audiobooks"
+        ],
+        "summary": "WebP cover with the same sizes as the music library.",
+        "operationId": "audiobooks_cover",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "64, 128, 256, 512 or 1024",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/webp": {}
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/audiobooks/{id}/files/{file_id}/stream": {
+      "get": {
+        "tags": [
+          "audiobooks"
+        ],
+        "summary": "Seek originals with byte ranges. For transcoding, offset is in seconds from the start of this file.",
+        "operationId": "audiobooks_stream",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "quality",
+            "in": "query",
+            "description": "The highest quality the player wants: `auto` (the default: the user's maximum), `original`,\n`320` or `128`. It can only lower the user's maximum quality; the server decides.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "original",
+                "320",
+                "128"
+              ]
+            }
+          },
+          {
+            "name": "opus",
+            "in": "query",
+            "description": "The container of Opus the player plays (`canPlayType`): `ogg`, `webm` (Safari) or `none`\n(the default).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ogg",
+                "webm",
+                "none"
+              ]
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Where a transcode starts, in seconds, 0 or more: a transcode has no ranges, so the player\nseeks with it. The original file ignores it. Not a number at all: 400 `bad_request`.",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "unplayable",
+            "in": "query",
+            "description": "The formats the player cannot decode, comma-separated, such as `alac,aiff,wavpack,ape`\n(`canPlayType`): a file in one of them plays as a transcode. The names are those of\n`melodico_media::policy::format`; others are ignored.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "audio/*": {}
+            }
+          },
+          "206": {
+            "content": {
+              "audio/*": {}
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "416": {
+            "description": "Invalid range"
+          },
+          "503": {
+            "description": "Transcoder busy or unavailable"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/audiobooks/{id}/progress": {
+      "put": {
+        "tags": [
+          "audiobooks"
+        ],
+        "summary": "Last write wins. Save only active playback, every 15 seconds, on pause and on leaving.",
+        "operationId": "audiobooks_progress",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AudiobookPosition"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudiobookProgress"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/login": {
       "post": {
         "tags": [
@@ -2218,7 +2820,7 @@
           {
             "name": "path",
             "in": "query",
-            "description": "Relative to the music folder, `/` between names; empty or absent for the music folder.",
+            "description": "Relative to the library root, `/` between names; empty or absent for the root.",
             "required": false,
             "schema": {
               "type": "string"
@@ -2232,6 +2834,48 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Folder"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/folders/audiobooks": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Lists the audiobook root or a folder relative to it, independently of Music.",
+        "operationId": "folders_audiobooks",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "description": "Relative to the library root, `/` between names; empty or absent for the root.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudiobookFolder"
                 }
               }
             }
@@ -6064,6 +6708,365 @@
           "added"
         ]
       },
+      "Audiobook": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "authors",
+          "narrators",
+          "kind",
+          "added_at",
+          "duration_ms",
+          "chapter_count",
+          "status"
+        ],
+        "properties": {
+          "added_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "authors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "chapter_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cover_hash": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duration_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "format_summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "genre": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AudiobookKind"
+          },
+          "narrators": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "progress": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AudiobookProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "series": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "series_index": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AudiobookStatus"
+          },
+          "title": {
+            "type": "string"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "AudiobookBookmark": {
+        "type": "object",
+        "required": [
+          "id",
+          "position_ms",
+          "chapter_idx",
+          "created_at"
+        ],
+        "properties": {
+          "chapter_idx": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "position_ms": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AudiobookChapter": {
+        "type": "object",
+        "required": [
+          "idx",
+          "title",
+          "start_ms",
+          "end_ms",
+          "file_id",
+          "file_offset_ms"
+        ],
+        "properties": {
+          "end_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "file_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "file_offset_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "idx": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "start_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "AudiobookDetail": {
+        "type": "object",
+        "required": [
+          "book",
+          "folder",
+          "files",
+          "chapters"
+        ],
+        "properties": {
+          "book": {
+            "$ref": "#/components/schemas/Audiobook"
+          },
+          "chapters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AudiobookChapter"
+            }
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AudiobookFile"
+            }
+          },
+          "folder": {
+            "type": "string",
+            "description": "Relative to the audiobook root. Empty for the root itself."
+          }
+        }
+      },
+      "AudiobookFile": {
+        "type": "object",
+        "required": [
+          "id",
+          "ord",
+          "name",
+          "duration_ms"
+        ],
+        "properties": {
+          "duration_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ord": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AudiobookFolder": {
+        "type": "object",
+        "description": "Direct children of a directory inside the audiobook library.",
+        "required": [
+          "folders",
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FolderBookFile"
+            }
+          },
+          "folders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "AudiobookKind": {
+        "type": "string",
+        "enum": [
+          "m4b",
+          "files"
+        ]
+      },
+      "AudiobookNote": {
+        "type": "object",
+        "required": [
+          "note"
+        ],
+        "properties": {
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Use null to clear a note."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AudiobookPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Audiobook"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AudiobookPosition": {
+        "type": "object",
+        "required": [
+          "position_ms"
+        ],
+        "properties": {
+          "order": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaybackOrder",
+                "description": "Optional per-page ordering for concurrent or retried requests."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "position_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Absolute book position. Zero restarts, the duration marks the book finished."
+          }
+        }
+      },
+      "AudiobookProgress": {
+        "type": "object",
+        "required": [
+          "chapter_idx",
+          "position_ms",
+          "started_at",
+          "updated_at",
+          "finished"
+        ],
+        "properties": {
+          "chapter_idx": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "finished": {
+            "type": "boolean"
+          },
+          "position_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "started_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AudiobookStatus": {
+        "type": "string",
+        "enum": [
+          "not_started",
+          "in_progress",
+          "finished"
+        ]
+      },
       "BackupSettings": {
         "type": "object",
         "description": "The nightly snapshot of the database.",
@@ -7115,6 +8118,7 @@
         "type": "object",
         "description": "The optional features that are on: the UI shows what they add only then.",
         "required": [
+          "audiobooks",
           "deezer",
           "radio",
           "ai",
@@ -7128,6 +8132,10 @@
           "ai_cover": {
             "type": "boolean",
             "description": "The function `cover_image` has a provider, configured and with its costs accepted:\n\"Genera copertina\" can work."
+          },
+          "audiobooks": {
+            "type": "boolean",
+            "description": "An audiobook directory is configured. The user still needs library access."
           },
           "deezer": {
             "type": "boolean",
@@ -7266,6 +8274,32 @@
           "path": {
             "type": "string",
             "description": "Relative to the music folder; empty for the music folder."
+          }
+        }
+      },
+      "FolderBookFile": {
+        "type": "object",
+        "description": "Indexed audiobook files among the paths listed inside the audiobook root.",
+        "required": [
+          "name",
+          "book_id",
+          "title",
+          "duration_ms"
+        ],
+        "properties": {
+          "book_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
           }
         }
       },
@@ -8040,6 +9074,24 @@
           }
         }
       },
+      "NewAudiobookBookmark": {
+        "type": "object",
+        "required": [
+          "position_ms"
+        ],
+        "properties": {
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "position_ms": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "NewKey": {
         "type": "object",
         "description": "The body of a new key.",
@@ -8707,6 +9759,24 @@
           "away"
         ]
       },
+      "PlaybackOrder": {
+        "type": "object",
+        "description": "Order of requests from one page. No device clocks or persistent browser identifiers.",
+        "required": [
+          "client_id",
+          "sequence"
+        ],
+        "properties": {
+          "client_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sequence": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "PlayerStatus": {
         "type": "string",
         "description": "What the player does.",
@@ -9354,6 +10424,29 @@
             "minimum": 0
           }
         }
+      },
+      "RecentAudiobookBookmark": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AudiobookBookmark"
+          },
+          {
+            "type": "object",
+            "required": [
+              "book_id",
+              "book_title"
+            ],
+            "properties": {
+              "book_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "book_title": {
+                "type": "string"
+              }
+            }
+          }
+        ]
       },
       "ResetInfo": {
         "type": "object",

@@ -17,6 +17,7 @@ use melodico_core::library::tracks::{self, TrackFile};
 use melodico_core::metrics::metrics;
 use melodico_media::original::{self, Answer, CHUNK, Original};
 use melodico_media::policy::{self, Request, Source, Stream};
+use melodico_media::transcode::Input;
 use tokio_util::io::ReaderStream;
 
 use crate::AppState;
@@ -62,14 +63,19 @@ pub(crate) async fn stream(
     Query(ask): Query<Ask>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let asked = Play {
-        request: ask.request(),
-        unplayable: ask.unplayable(),
-        offset: ask.offset,
-        estimate: false,
-        head: method == Method::HEAD,
-    };
-    play(&state, &viewer, id, asked, &headers).await
+    play(&state, &viewer, id, Play::web(&ask, &method), &headers).await
+}
+
+impl Play {
+    pub(crate) fn web(ask: &Ask, method: &Method) -> Self {
+        Self {
+            request: ask.request(),
+            unplayable: ask.unplayable(),
+            offset: ask.offset,
+            estimate: false,
+            head: method == Method::HEAD,
+        }
+    }
 }
 
 /// What a client asks of the stream of a track.
@@ -103,8 +109,43 @@ pub(crate) async fn play(
         lossless: track.lossless,
         bitrate: track.bitrate,
     };
+    serve(
+        state,
+        viewer,
+        Audio {
+            input: Input::Path(&path),
+            source,
+            container: &track.container,
+            duration: track.duration_ms,
+        },
+        asked,
+        headers,
+    )
+    .await
+}
+
+pub(crate) struct Audio<'a> {
+    pub input: Input<'a>,
+    pub source: Source<'a>,
+    pub container: &'a str,
+    pub duration: i64,
+}
+
+pub(crate) async fn serve(
+    state: &AppState,
+    viewer: &CurrentUser,
+    audio: Audio<'_>,
+    asked: Play,
+    headers: &HeaderMap,
+) -> Result<Response, ApiError> {
+    let Audio {
+        input,
+        source,
+        container,
+        duration,
+    } = audio;
     let (max, transcoder) = (viewer.access.max_quality, state.transcoder.as_ref());
-    let format = policy::format(&track.codec, &track.container);
+    let format = policy::format(source.codec, container);
     let request = Request {
         undecodable: asked.unplayable.iter().any(|name| name == format),
         ..asked.request
@@ -113,12 +154,14 @@ pub(crate) async fn play(
     let stream = decided.map_err(transcode::refused)?;
     if let (Stream::Transcode(profile), Some(transcoder)) = (stream, transcoder) {
         let offset = transcode::offset(asked.offset)?;
-        match tokio::fs::metadata(&path).await {
-            Ok(_) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(not_found()),
-            Err(e) => return Err(ApiError::internal(format!("track {id}: {e}"))),
+        if let Input::Path(path) = &input {
+            match tokio::fs::metadata(path).await {
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(not_found()),
+                Err(e) => return Err(ApiError::internal(format!("audio: {e}"))),
+            }
         }
-        let (duration, stopping) = (track.duration_ms, state.stopping.clone());
+        let stopping = state.stopping.clone();
         let length = asked
             .estimate
             .then(|| transcode::estimate(profile, duration, offset));
@@ -128,7 +171,7 @@ pub(crate) async fn play(
         }
         return transcode::send(
             (transcoder, viewer.user_id),
-            &path,
+            input,
             profile,
             offset,
             duration,
@@ -137,7 +180,7 @@ pub(crate) async fn play(
         )
         .await;
     }
-    send(state, id, &track, headers).await
+    original(state, input, container, duration, headers).await
 }
 
 /// Where the file of `track` is: 404 without a music folder or for a path outside it.
@@ -148,25 +191,45 @@ fn file_path(state: &AppState, track: &TrackFile) -> Result<PathBuf, ApiError> {
     }
 }
 
-/// The original file of `track`, the track `id`, as `headers` ask for it.
+/// The original file of `track`, as `headers` ask for it.
 pub(super) async fn send(
     state: &AppState,
-    id: i64,
     track: &TrackFile,
     headers: &HeaderMap,
 ) -> Result<Response, ApiError> {
     let path = file_path(state, track)?;
-    let file = match Original::open(&path).await {
+    original(
+        state,
+        Input::Path(&path),
+        &track.container,
+        track.duration_ms,
+        headers,
+    )
+    .await
+}
+
+async fn original(
+    state: &AppState,
+    input: Input<'_>,
+    container: &str,
+    duration: i64,
+    headers: &HeaderMap,
+) -> Result<Response, ApiError> {
+    let opened = match input {
+        Input::Path(path) => Original::open(path).await,
+        Input::Open(file) => Original::from_file(tokio::fs::File::from_std(file)).await,
+    };
+    let file = match opened {
         Ok(file) => file,
         // The scan has not seen it go yet.
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(not_found()),
-        Err(e) => return Err(ApiError::internal(format!("track {id}: {e}"))),
+        Err(e) => return Err(ApiError::internal(format!("audio: {e}"))),
     };
     let header = |name: HeaderName| headers.get(name).and_then(|v| v.to_str().ok());
     let answer = file.answer(header(RANGE), header(IF_RANGE), header(IF_NONE_MATCH));
     let validators = [
         (STREAM, Stream::Original.name().to_owned()),
-        (DURATION, transcode::seconds(track.duration_ms)),
+        (DURATION, transcode::seconds(duration)),
         (ETAG, file.etag.clone()),
         (LAST_MODIFIED, file.last_modified.clone()),
         (ACCEPT_RANGES, "bytes".to_owned()),
@@ -189,11 +252,11 @@ pub(super) async fn send(
         Answer::Part { start, end } => (StatusCode::PARTIAL_CONTENT, start, end),
     };
     let (total, length) = (file.len, (end + 1 - start).min(file.len));
-    let kind = original::content_type(&track.container);
+    let kind = original::content_type(container);
     let reader = file
         .read(start, length)
         .await
-        .map_err(|e| ApiError::internal(format!("track {id}: {e}")))?;
+        .map_err(|e| ApiError::internal(format!("audio: {e}")))?;
     let active = metrics().stream();
     let chunks = ReaderStream::with_capacity(reader, CHUNK)
         .map(move |chunk| {

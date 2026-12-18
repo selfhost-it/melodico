@@ -138,6 +138,34 @@ pub(crate) async fn confirm_removal(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Allows the next audiobook scan to apply a confirmed removal.
+#[utoipa::path(
+    post,
+    path = "/api/admin/audiobooks/confirm-removal",
+    operation_id = "admin_confirm_audiobook_removal",
+    tag = "admin",
+    responses(
+        (status = 204, description = "Done"),
+        (status = 404, description = "No audiobook root configured")
+    )
+)]
+pub(crate) async fn confirm_audiobook_removal(
+    _: RequireAdmin,
+    State(state): State<AppState>,
+) -> Result<StatusCode, ApiError> {
+    if state.audiobooks_dir.is_none() {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "no audiobook root",
+        ));
+    }
+    melodico_scanner::confirm_audiobook_removal(&state.db)
+        .await
+        .map_err(internal)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// A job just started.
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct JobStarted {

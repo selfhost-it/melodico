@@ -7,6 +7,8 @@ use std::os::unix::fs::symlink;
 
 use common::TestApp;
 use common::library::{load, write_files};
+use melodico_core::db::Db;
+use melodico_core::library::folders::book_files;
 use serde_json::{Value, json};
 
 async fn folder(client: &reqwest::Client, app: &TestApp, path: &str) -> (u16, Value) {
@@ -153,4 +155,105 @@ async fn a_path_out_of_the_music_folder_is_refused() {
         );
     }
     app.stop().await;
+}
+
+#[tokio::test]
+async fn audiobook_folders_only_list_their_own_files_and_require_their_own_grant() {
+    let app = TestApp::launch(common::Launch {
+        audiobooks: true,
+        ..common::Launch::default()
+    })
+    .await;
+    let root = app.state.audiobooks_dir.as_ref().unwrap();
+    let shelf = root.join("Fiction");
+    std::fs::create_dir_all(&shelf).unwrap();
+    std::fs::create_dir_all(app.music_dir().join("Music")).unwrap();
+    symlink(app.music_dir(), root.join("escape")).unwrap();
+    std::fs::create_dir_all(root.join(".hidden/sub")).unwrap();
+    symlink(root.join(".hidden"), root.join("alias")).unwrap();
+    std::fs::write(shelf.join("Book.m4b"), b"").unwrap();
+    std::fs::write(shelf.join("Other.txt"), b"").unwrap();
+    insert_book(&app.db).await;
+    let (id, _) = app.user("reader", "listener").await;
+    sqlx::query("UPDATE users SET lib_music=0, lib_audiobooks=1 WHERE id=?")
+        .bind(id)
+        .execute(app.db.write())
+        .await
+        .unwrap();
+    let client = app.session(id, None, None).await;
+    let info: Value = client
+        .get(app.url("/api/server/info"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(info["features"]["audiobooks"], true);
+    let url = app.url("/api/folders/audiobooks");
+    let get = |path: &str| {
+        client
+            .get(url::Url::parse_with_params(&url, [("path", path)]).unwrap())
+            .send()
+    };
+    let top: Value = get("").await.unwrap().json().await.unwrap();
+    assert_eq!(top, json!({"folders":["Fiction"],"files":[]}));
+    let books: Value = get("Fiction").await.unwrap().json().await.unwrap();
+    assert_eq!(
+        books["files"],
+        json!([{"name":"Book.m4b","book_id":1,"title":"Book","duration_ms":1000}])
+    );
+    for path in [
+        "..",
+        "/Fiction",
+        "escape",
+        ".hidden",
+        ".hidden/sub",
+        "alias",
+    ] {
+        assert_eq!(get(path).await.unwrap().status(), 400);
+    }
+    assert_eq!(folder(&client, &app, "").await.0, 403);
+    sqlx::query("UPDATE users SET lib_music=1, lib_audiobooks=0 WHERE id=?")
+        .bind(id)
+        .execute(app.db.write())
+        .await
+        .unwrap();
+    let music = app.session(id, None, None).await;
+    assert_eq!(music.get(&url).send().await.unwrap().status(), 403);
+    app.stop().await;
+}
+
+async fn insert_book(db: &Db) {
+    sqlx::raw_sql(
+        "INSERT INTO audiobooks (id,folder_path,title,duration_ms,kind)
+         VALUES (1,'Fiction','Book',1000,'m4b');
+         INSERT INTO audiobook_files (book_id,path,fingerprint,duration_ms,ord)
+         VALUES (1,'Fiction/Book.m4b','test',1000,0);",
+    )
+    .execute(db.write())
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn audiobook_files_match_exact_relative_paths_and_exclude_missing_books() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(dir.path()).await.unwrap();
+    insert_book(&db).await;
+    let paths = ["Fiction/Book.m4b".to_owned()];
+    let files = book_files(&db, &paths).await.unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].name, "Book.m4b");
+    let other = [
+        "Book.m4b".to_owned(),
+        "fiction/Book.m4b".to_owned(),
+        "Fiction/%.m4b".to_owned(),
+    ];
+    assert!(book_files(&db, &other).await.unwrap().is_empty());
+    sqlx::query("UPDATE audiobooks SET missing_since=1")
+        .execute(db.write())
+        .await
+        .unwrap();
+    assert!(book_files(&db, &paths).await.unwrap().is_empty());
 }

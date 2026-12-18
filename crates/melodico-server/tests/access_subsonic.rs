@@ -1,6 +1,6 @@
 //! What each method of the Subsonic API requires of the user of the app: every method of
 //! `/rest`, without credentials and for each role, without the permission `app_access`, without
-//! the Music or the Radio library, and with overrides that turn the defaults of the role around.
+//! a library, and with overrides that turn the defaults of the role around.
 //! See docs/subsonic.md.
 
 mod common;
@@ -19,6 +19,7 @@ enum Need {
     Key,
     /// The Music library.
     Music,
+    Books,
     /// The Music library and a contributor (not a listener).
     Contributor,
     /// The Music library and `download_originals`.
@@ -39,6 +40,12 @@ const METHODS: &[(&str, &str, Need)] = &[
     ("getLicense", "", Need::Key),
     ("getUser", "username={me}", Need::Key),
     ("getMusicFolders", "", Need::Key),
+    ("getBookmarks", "", Need::Books),
+    ("createBookmark", "id=bf-1&position=0", Need::Books),
+    ("deleteBookmark", "id=bf-1", Need::Books),
+    ("getIndexes", "musicFolderId=2", Need::Books),
+    ("stream", "id=bf-1", Need::Books),
+    ("getCoverArt", "id=ab-1", Need::Books),
     ("getScanStatus", "", Need::Key),
     ("hls.m3u8", "id=tr-1", Need::Key),
     ("getAvatar", "username={me}", Need::Key),
@@ -106,7 +113,7 @@ const METHODS: &[(&str, &str, Need)] = &[
 async fn error_of(app: &TestApp, method: &str, params: &str, credentials: &str) -> Option<i64> {
     let path = format!("/rest/{method}?v=1.16.1&c=Matrice&f=json&{params}&{credentials}");
     let response = app.get(&path).await;
-    assert_eq!(response.status(), 200, "{path}");
+    assert_eq!(response.status(), 200, "{method}");
     let json = response
         .headers()
         .get("content-type")
@@ -129,6 +136,7 @@ enum Change {
     /// The override `app_access` false.
     NoApps,
     NoMusic,
+    NoBooks,
     NoRadio,
     /// Overrides that turn around the defaults of `start_scan` and `download_originals`.
     Flipped,
@@ -158,6 +166,7 @@ impl Case {
             Need::Public | Need::Key => false,
             Need::Never => true,
             Need::Music => !music,
+            Need::Books => self.change == Change::NoBooks,
             Need::Contributor => !music || self.role == Role::Listener,
             Need::Download => !music || !self.has(Permission::DownloadOriginals),
             Need::Scan => !self.has(Permission::StartScan),
@@ -177,8 +186,9 @@ impl Case {
             _ => String::new(),
         };
         format!(
-            "perm_overrides = '{{{overrides}}}', lib_music = {}, lib_radio = {}",
+            "perm_overrides = '{{{overrides}}}', lib_music = {}, lib_audiobooks = {}, lib_radio = {}",
             i32::from(self.change != Change::NoMusic),
+            i32::from(self.change != Change::NoBooks),
             i32::from(self.change != Change::NoRadio)
         )
     }
@@ -218,6 +228,7 @@ async fn every_method_answers_as_the_rights_of_the_user_say() {
             Change::Nothing,
             Change::NoApps,
             Change::NoMusic,
+            Change::NoBooks,
             Change::NoRadio,
             Change::Flipped,
         ];

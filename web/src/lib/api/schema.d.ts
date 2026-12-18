@@ -82,6 +82,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/audiobooks/confirm-removal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Allows the next audiobook scan to apply a confirmed removal. */
+        post: operations["admin_confirm_audiobook_removal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/backup": {
         parameters: {
             query?: never;
@@ -669,6 +686,144 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/audiobooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Filter by listener state, text or exact narrator. For resume use `status=in_progress`, `sort=recent` and `limit=1`. */
+        get: operations["audiobooks_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/audiobooks/bookmarks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The listener's six newest bookmarks across available audiobooks, newest first. */
+        get: operations["audiobooks_recent_bookmarks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/audiobooks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Files and chapters in playback order, with this listener's progress. */
+        get: operations["audiobooks_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/audiobooks/{id}/bookmarks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Personal bookmarks in playback order. */
+        get: operations["audiobooks_bookmarks"];
+        put?: never;
+        /** Bookmark a book position without changing progress. */
+        post: operations["audiobooks_bookmark_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/audiobooks/{id}/bookmarks/{bookmark_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove one of the listener's bookmarks. */
+        delete: operations["audiobooks_bookmark_delete"];
+        options?: never;
+        head?: never;
+        /** Replace or clear only the note. */
+        patch: operations["audiobooks_bookmark_edit"];
+        trace?: never;
+    };
+    "/api/audiobooks/{id}/cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** WebP cover with the same sizes as the music library. */
+        get: operations["audiobooks_cover"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/audiobooks/{id}/files/{file_id}/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Seek originals with byte ranges. For transcoding, offset is in seconds from the start of this file. */
+        get: operations["audiobooks_stream"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/audiobooks/{id}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Last write wins. Save only active playback, every 15 seconds, on pause and on leaving. */
+        put: operations["audiobooks_progress"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/login": {
         parameters: {
             query?: never;
@@ -873,6 +1028,23 @@ export interface paths {
         };
         /** `GET /api/folders?path=`: a folder of the music folder, for the Folders page. */
         get: operations["folders_show"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/folders/audiobooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists the audiobook root or a folder relative to it, independently of Music. */
+        get: operations["folders_audiobooks"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2311,6 +2483,108 @@ export interface components {
          * @enum {string}
          */
         ArtistSort: "name" | "plays" | "added";
+        Audiobook: {
+            /** Format: int64 */
+            added_at: number;
+            authors: string[];
+            /** Format: int64 */
+            chapter_count: number;
+            cover_hash?: string | null;
+            description?: string | null;
+            /** Format: int64 */
+            duration_ms: number;
+            format_summary?: string | null;
+            genre?: string | null;
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["AudiobookKind"];
+            narrators: string[];
+            progress?: components["schemas"]["AudiobookProgress"] | null;
+            series?: string | null;
+            /** Format: double */
+            series_index?: number | null;
+            status: components["schemas"]["AudiobookStatus"];
+            title: string;
+            /** Format: int64 */
+            year?: number | null;
+        };
+        AudiobookBookmark: {
+            /** Format: int64 */
+            chapter_idx: number;
+            /** Format: int64 */
+            created_at: number;
+            /** Format: int64 */
+            id: number;
+            note?: string | null;
+            /** Format: int64 */
+            position_ms: number;
+        };
+        AudiobookChapter: {
+            /** Format: int64 */
+            end_ms: number;
+            /** Format: int64 */
+            file_id: number;
+            /** Format: int64 */
+            file_offset_ms: number;
+            /** Format: int64 */
+            idx: number;
+            /** Format: int64 */
+            start_ms: number;
+            title: string;
+        };
+        AudiobookDetail: {
+            book: components["schemas"]["Audiobook"];
+            chapters: components["schemas"]["AudiobookChapter"][];
+            files: components["schemas"]["AudiobookFile"][];
+            /** @description Relative to the audiobook root. Empty for the root itself. */
+            folder: string;
+        };
+        AudiobookFile: {
+            /** Format: int64 */
+            duration_ms: number;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** Format: int64 */
+            ord: number;
+        };
+        /** @description Direct children of a directory inside the audiobook library. */
+        AudiobookFolder: {
+            files: components["schemas"]["FolderBookFile"][];
+            folders: string[];
+        };
+        /** @enum {string} */
+        AudiobookKind: "m4b" | "files";
+        AudiobookNote: {
+            /** @description Use null to clear a note. */
+            note: string | null;
+        };
+        AudiobookPage: {
+            items: components["schemas"]["Audiobook"][];
+            /** Format: int64 */
+            total: number;
+        };
+        AudiobookPosition: {
+            order?: components["schemas"]["PlaybackOrder"] | null;
+            /**
+             * Format: int64
+             * @description Absolute book position. Zero restarts, the duration marks the book finished.
+             */
+            position_ms: number;
+        };
+        AudiobookProgress: {
+            /** Format: int64 */
+            chapter_idx: number;
+            finished: boolean;
+            /** Format: int64 */
+            position_ms: number;
+            /** Format: int64 */
+            started_at: number;
+            /** Format: int64 */
+            updated_at: number;
+        };
+        /** @enum {string} */
+        AudiobookStatus: "not_started" | "in_progress" | "finished";
         /** @description The nightly snapshot of the database. */
         BackupSettings: {
             /**
@@ -2723,6 +2997,8 @@ export interface components {
              *     "Genera copertina" can work.
              */
             ai_cover: boolean;
+            /** @description An audiobook directory is configured. The user still needs library access. */
+            audiobooks: boolean;
             /** @description Deezer is on (the setting `deezer.enabled`). */
             deezer: boolean;
             /** @description The radio catalog has stations. */
@@ -2786,6 +3062,15 @@ export interface components {
             entries: components["schemas"]["FolderEntry"][];
             /** @description Relative to the music folder; empty for the music folder. */
             path: string;
+        };
+        /** @description Indexed audiobook files among the paths listed inside the audiobook root. */
+        FolderBookFile: {
+            /** Format: int64 */
+            book_id: number;
+            /** Format: int64 */
+            duration_ms: number;
+            name: string;
+            title: string;
         };
         /** @description An entry of a folder. */
         FolderEntry: {
@@ -3063,6 +3348,11 @@ export interface components {
             id: number;
             key: string;
             name: string;
+        };
+        NewAudiobookBookmark: {
+            note?: string | null;
+            /** Format: int64 */
+            position_ms: number;
         };
         /** @description The body of a new key. */
         NewKey: {
@@ -3361,6 +3651,13 @@ export interface components {
          * @enum {string}
          */
         Place: "home" | "away";
+        /** @description Order of requests from one page. No device clocks or persistent browser identifiers. */
+        PlaybackOrder: {
+            /** Format: int64 */
+            client_id: number;
+            /** Format: int64 */
+            sequence: number;
+        };
         /**
          * @description What the player does.
          * @enum {string}
@@ -3615,6 +3912,11 @@ export interface components {
         Rating: {
             /** Format: int32 */
             rating?: number | null;
+        };
+        RecentAudiobookBookmark: components["schemas"]["AudiobookBookmark"] & {
+            /** Format: int64 */
+            book_id: number;
+            book_title: string;
         };
         /** @description What the user sees of a link. */
         ResetInfo: {
@@ -4292,6 +4594,40 @@ export interface operations {
                 content: {
                     "application/json": string[];
                 };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    admin_confirm_audiobook_removal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No audiobook root configured */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description An error: 4xx or 5xx, with its code */
             default: {
@@ -5408,6 +5744,384 @@ export interface operations {
             };
         };
     };
+    audiobooks_list: {
+        parameters: {
+            query?: {
+                status?: "not_started" | "in_progress" | "finished";
+                sort?: "title" | "author" | "recent" | "added" | "duration";
+                q?: string;
+                narrator?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudiobookPage"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    audiobooks_recent_bookmarks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecentAudiobookBookmark"][];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    audiobooks_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudiobookDetail"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    audiobooks_bookmarks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudiobookBookmark"][];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    audiobooks_bookmark_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAudiobookBookmark"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudiobookBookmark"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    audiobooks_bookmark_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                bookmark_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    audiobooks_bookmark_edit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                bookmark_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AudiobookNote"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudiobookBookmark"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    audiobooks_cover: {
+        parameters: {
+            query: {
+                /** @description 64, 128, 256, 512 or 1024 */
+                size: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": unknown;
+                };
+            };
+            /** @description Not modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    audiobooks_stream: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The highest quality the player wants: `auto` (the default: the user's maximum), `original`,
+                 *     `320` or `128`. It can only lower the user's maximum quality; the server decides.
+                 */
+                quality?: "auto" | "original" | "320" | "128";
+                /**
+                 * @description The container of Opus the player plays (`canPlayType`): `ogg`, `webm` (Safari) or `none`
+                 *     (the default).
+                 */
+                opus?: "ogg" | "webm" | "none";
+                /**
+                 * @description Where a transcode starts, in seconds, 0 or more: a transcode has no ranges, so the player
+                 *     seeks with it. The original file ignores it. Not a number at all: 400 `bad_request`.
+                 */
+                offset?: number;
+                /**
+                 * @description The formats the player cannot decode, comma-separated, such as `alac,aiff,wavpack,ape`
+                 *     (`canPlayType`): a file in one of them plays as a transcode. The names are those of
+                 *     `melodico_media::policy::format`; others are ignored.
+                 */
+                unplayable?: string;
+            };
+            header?: never;
+            path: {
+                id: number;
+                file_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/*": unknown;
+                };
+            };
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/*": unknown;
+                };
+            };
+            /** @description Not modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid range */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Transcoder busy or unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    audiobooks_progress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AudiobookPosition"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudiobookProgress"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     login_login: {
         parameters: {
             query?: never;
@@ -5780,7 +6494,7 @@ export interface operations {
     folders_show: {
         parameters: {
             query?: {
-                /** @description Relative to the music folder, `/` between names; empty or absent for the music folder. */
+                /** @description Relative to the library root, `/` between names; empty or absent for the root. */
                 path?: string;
             };
             header?: never;
@@ -5796,6 +6510,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Folder"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    folders_audiobooks: {
+        parameters: {
+            query?: {
+                /** @description Relative to the library root, `/` between names; empty or absent for the root. */
+                path?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudiobookFolder"];
                 };
             };
             /** @description An error: 4xx or 5xx, with its code */

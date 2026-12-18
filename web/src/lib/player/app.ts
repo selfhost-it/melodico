@@ -1,3 +1,4 @@
+import { appBook, connectBook } from '../audiobooks/player.svelte';
 import { userData } from '../api/events.svelte';
 import { playsChanged, queryClient } from '../api/queries';
 import { appRadio, connectRadio } from '../radio/listen.svelte';
@@ -29,6 +30,7 @@ export function appPlayer(): Player {
       if (['paused', 'idle', 'error'].includes(engine.state)) counter?.finish();
       // The music starts: the radio stops and gives the player back.
       if (engine.state === 'loading' || engine.state === 'playing') {
+        void appBook().stop();
         appRadio().stop();
         appRadio().expanded = false;
       }
@@ -40,7 +42,7 @@ export function appPlayer(): Player {
  * Starts the player of the signed-in app: the queue saved on the server comes back paused, each change
  * is saved, Shift+Enter in the palette plays, the system media keys drive it. Returns the stop.
  * Without `queue`, for a user without the music library, the server keeps no queue: it would answer
- * 403, and such a user plays the radio only.
+ * 403, and such a user can still play books or radio.
  */
 export function startPlayer({ queue }: { queue: boolean }): () => void {
   const player = appPlayer();
@@ -49,6 +51,7 @@ export function startPlayer({ queue }: { queue: boolean }): () => void {
   flushQueue = sync?.flush;
   const stopSession = connectMediaSession(player);
   const stopRadio = connectRadio(player);
+  const stopBook = connectBook(player, appRadio());
   // The page closes or hides while a track plays: what it listened to so far counts too.
   const finish = () => counter?.finish();
   const hidden = () => document.visibilityState === 'hidden' && finish();
@@ -59,6 +62,7 @@ export function startPlayer({ queue }: { queue: boolean }): () => void {
   return () => {
     disconnect();
     stopSession();
+    stopBook();
     stopRadio();
     removeEventListener('pagehide', finish);
     document.removeEventListener('visibilitychange', hidden);
@@ -81,8 +85,10 @@ export async function stopPlayer(): Promise<void> {
   // The queue first: its save reads the position, which the stop puts back to the start.
   const queue = flushQueue?.();
   instance?.engine.stop();
-  const heard = Promise.all([queue, nowPlaying?.settled(), counter?.settled()]);
+  const heard = Promise.all([appBook().stop(), queue, nowPlaying?.settled(), counter?.settled()]);
   await Promise.race([heard, new Promise((done) => setTimeout(done, SEND_TIMEOUT_MS))]);
+  // A timed-out save and any progress behind it still belong to the old session.
+  appBook().setAllowed(false);
   // A play that failed again would retry after the sign-out.
   counter?.dispose();
 }

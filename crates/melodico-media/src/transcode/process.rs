@@ -38,12 +38,13 @@ struct Running {
 pub(super) fn run(
     ffmpeg: &Path,
     args: Vec<OsString>,
+    stdin: Stdio,
     slot: [OwnedSemaphorePermit; 2],
     idle: Duration,
 ) -> io::Result<impl Stream<Item = io::Result<Bytes>> + Send + 'static> {
     let mut child = Command::new(ffmpeg)
         .args(args)
-        .stdin(Stdio::null())
+        .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)

@@ -6,6 +6,7 @@
   import DeezerSearch from '../../../../lib/deezer/DeezerSearch.svelte';
   import EmptyState from '../../../../lib/components/EmptyState.svelte';
   import Icon from '../../../../lib/components/Icon.svelte';
+  import BookFolder from '../../../../lib/folders/BookFolder.svelte';
   import FolderActions from '../../../../lib/folders/FolderActions.svelte';
   import FolderTable from '../../../../lib/folders/FolderTable.svelte';
   import FolderTree from '../../../../lib/folders/FolderTree.svelte';
@@ -27,7 +28,15 @@
   const me = meQuery();
   const server = serverQuery();
   const names = $derived(namesOf(path));
-  const folder = folderQuery(() => path);
+  const music = $derived(me.data?.libraries.includes('music'));
+  const books = $derived(me.data?.libraries.includes('audiobooks'));
+  const configured = $derived(server.data?.features?.audiobooks);
+  const selectedRoot = $derived(page.url.searchParams.get('library'));
+  const bookRoot = $derived(selectedRoot === 'audiobooks' || (!selectedRoot && !music && books));
+  const folder = folderQuery(
+    () => path,
+    () => !!music && !bookRoot
+  );
   // A folder that is not there, or out of the music folder.
   const missing = $derived(
     folder.error instanceof ApiError && [400, 404].includes(folder.error.status)
@@ -56,87 +65,123 @@
 </script>
 
 <Page title={m.nav_folders()}>
-  <Totals />
-  <div class="panel">
-    <FolderTree current={names} />
-    <div class="main">
-      <nav class="crumbs" aria-label={m.folders_breadcrumb()}>
-        {#if names.length}
-          <a class="up" href={folderHref(names.slice(0, -1))} aria-label={m.folders_up()}>
-            <Icon name="chevron-up" size={16} />
-          </a>
-        {/if}
-        <ol>
-          {#each crumbs as crumb, i (i)}
-            <li>
-              {#if i}<span class="sep" aria-hidden="true">
-                  <Icon name="chevron-right" size={14} />
-                </span>{/if}
-              <a
-                href={folderHref(crumb.names)}
-                aria-current={i === crumbs.length - 1 ? 'page' : undefined}
-              >
-                {crumb.name}
-              </a>
-            </li>
-          {/each}
-        </ol>
-      </nav>
-
-      {#if missing}
-        <EmptyState
-          icon="folder"
-          title={m.folders_missing_title()}
-          description={m.folders_missing_description()}
-        />
-      {:else}
-        <PageState
-          loading={folder.isPending}
-          error={folder.isError}
-          empty={folder.data?.entries.length === 0}
-          emptyIcon="folder"
-          emptyTitle={m.folders_empty()}
-          onretry={() => folder.refetch()}
-        >
-          {#if folder.data}
-            <div class="folder">
-              <header>
-                <span class="art"><Icon name="folder" size={40} /></span>
-                <div class="title">
-                  <h2>{name}</h2>
-                  <p class="mono">/{path}</p>
-                  {#if summary}<p class="sum">{summary}</p>{/if}
-                </div>
-                <FolderActions
-                  {path}
-                  {name}
-                  {playable}
-                  albumId={folder.data.album?.id}
-                  canScan={!!me.data?.permissions.includes('start_scan')}
-                />
-              </header>
-              <Metadata {entry}>
-                {#snippet action()}
-                  {#if folder.data?.album && searchable(me.data, server.data?.features)}
-                    <DeezerSearch albumId={folder.data.album.id} />
-                  {/if}
-                {/snippet}
-              </Metadata>
-              <FolderTable
-                entries={folder.data.entries}
-                {names}
-                {selected}
-                onselect={(name) => (chosen = { path, name })}
-              />
-            </div>
+  {#if music && books && configured}
+    <nav class="libraries" aria-label={m.nav_library()}>
+      <a aria-current={!bookRoot ? 'page' : undefined} href={folderHref([])}>{m.lib_music()}</a>
+      <a
+        aria-current={bookRoot ? 'page' : undefined}
+        href={resolve('/(app)/folders/[...path]?library=audiobooks', { path: '' })}
+      >
+        {m.nav_audiobooks()}
+      </a>
+    </nav>
+  {/if}
+  {#if bookRoot && books && configured === false}
+    <EmptyState icon="folder" title={m.folders_missing_title()} />
+  {:else if bookRoot && books}
+    {#if configured}<BookFolder {path} />{/if}
+  {:else if bookRoot || !music}<p>{m.api_forbidden_library()}</p>
+  {:else}
+    <Totals />
+    <div class="panel">
+      <FolderTree current={names} />
+      <div class="main">
+        <nav class="crumbs" aria-label={m.folders_breadcrumb()}>
+          {#if names.length}
+            <a class="up" href={folderHref(names.slice(0, -1))} aria-label={m.folders_up()}>
+              <Icon name="chevron-up" size={16} />
+            </a>
           {/if}
-        </PageState>
-      {/if}
+          <ol>
+            {#each crumbs as crumb, i (i)}
+              <li>
+                {#if i}<span class="sep" aria-hidden="true">
+                    <Icon name="chevron-right" size={14} />
+                  </span>{/if}
+                <a
+                  href={folderHref(crumb.names)}
+                  aria-current={i === crumbs.length - 1 ? 'page' : undefined}
+                >
+                  {crumb.name}
+                </a>
+              </li>
+            {/each}
+          </ol>
+        </nav>
+
+        {#if missing}
+          <EmptyState
+            icon="folder"
+            title={m.folders_missing_title()}
+            description={m.folders_missing_description()}
+          />
+        {:else}
+          <PageState
+            loading={folder.isPending}
+            error={folder.isError}
+            empty={folder.data?.entries.length === 0}
+            emptyIcon="folder"
+            emptyTitle={m.folders_empty()}
+            onretry={() => folder.refetch()}
+          >
+            {#if folder.data}
+              <div class="folder">
+                <header>
+                  <span class="art"><Icon name="folder" size={40} /></span>
+                  <div class="title">
+                    <h2>{name}</h2>
+                    <p class="mono">/{path}</p>
+                    {#if summary}<p class="sum">{summary}</p>{/if}
+                  </div>
+                  <FolderActions
+                    {path}
+                    {name}
+                    {playable}
+                    albumId={folder.data.album?.id}
+                    canScan={!!me.data?.permissions.includes('start_scan')}
+                  />
+                </header>
+                <Metadata {entry}>
+                  {#snippet action()}
+                    {#if folder.data?.album && searchable(me.data, server.data?.features)}
+                      <DeezerSearch albumId={folder.data.album.id} />
+                    {/if}
+                  {/snippet}
+                </Metadata>
+                <FolderTable
+                  entries={folder.data.entries}
+                  {names}
+                  {selected}
+                  onselect={(name) => (chosen = { path, name })}
+                />
+              </div>
+            {/if}
+          </PageState>
+        {/if}
+      </div>
     </div>
-  </div>
+  {/if}
 </Page>
 
 <style>
+  .libraries {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 18px;
+  }
+  .libraries a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    border: 1px solid var(--white-18);
+    border-radius: 24px;
+    padding-inline: 16px;
+    font-weight: 600;
+  }
+  .libraries a[aria-current] {
+    background: var(--text);
+    color: var(--bg);
+  }
   /* The tree beside the folder; on a phone the folder alone. */
   .panel {
     display: flex;

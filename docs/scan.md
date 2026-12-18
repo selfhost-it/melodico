@@ -343,3 +343,27 @@ seconds). Without `start_scan` the answer is 403 `forbidden_permission` ([permis
 
 The metrics `melodico_scan_duration_seconds` and `melodico_scan_tracks_total` count the scans that ended
 well ([metrics.md](metrics.md)).
+
+## Audiobook catalog
+
+Set `audiobooks_dir` to a separate read-only library root. A full scan also discovers that root,
+and its file watcher queues a scan limited to the changed audiobook folders. The
+configured `ffprobe_path` reads additional metadata from the files. A book is a folder, with its
+audio files ordered by disc, track number, and natural file name. A file numbered zero comes first
+within its disc. CUE sheets and Audible DRM containers are outside the catalog.
+
+The scanner retains an audiobook's ID when the same files move to another folder. When a content
+match is unambiguous, it also follows the book if another book takes its former path. Updating tags on
+a single file keeps its ID when its path, title, author and duration still agree. Confirmed
+removals hide the book and keep its identity available if the files return. A root that cannot be
+read is protected from updates, and an empty catalog or a scan that would lose more than a quarter
+of the known files needs confirmation. If a file in a book cannot be read, that book is left as it was.
+
+MP4 audiobook containers and MP3 files can contain embedded chapters. Otherwise each file contributes
+one chapter, using its tagged title when available. Chapter start and end are milliseconds from the
+beginning of the book, and each chapter also records its start within the underlying file to support
+seeking.
+
+The guard publishes `audiobooks.unmounted` to admins. An admin can confirm a wanted audiobook removal
+with `POST /api/admin/audiobooks/confirm-removal`; this applies to the next full audiobook scan only, even if the root is unavailable on that run.
+The music catalog uses its own confirmation and event.

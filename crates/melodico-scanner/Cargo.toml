@@ -13,8 +13,8 @@ workspace = true
 [dependencies]
 hex = "0.4.3"
 jwalk = "0.8.1"
-melodico-core = { version = "0.1.0-rc.11", path = "../melodico-core" }
-melodico-media = { version = "0.1.0-rc.11", path = "../melodico-media" }
+melodico-core = { version = "0.1.0-rc.13", path = "../melodico-core" }
+melodico-media = { version = "0.1.0-rc.13", path = "../melodico-media" }
 lofty = "0.26.0"
 notify = "9.0.0"
 rayon = "1.12.0"
@@ -31,7 +31,7 @@ unicode-normalization = "0.1.26"
 utoipa = "6.0.0"
 
 [dev-dependencies]
-melodico-core = { version = "0.1.0-rc.11", path = "../melodico-core", features = ["test-util"] }
-synthlib = { version = "0.1.0-rc.11", path = "../../tools/synthlib" }
+melodico-core = { version = "0.1.0-rc.13", path = "../melodico-core", features = ["test-util"] }
+synthlib = { version = "0.1.0-rc.13", path = "../../tools/synthlib" }
 tempfile = "3"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }

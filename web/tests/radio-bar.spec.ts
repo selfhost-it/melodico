@@ -3,12 +3,20 @@ import { newUser } from './accounts';
 import { checkA11y, expect, test } from './fixtures';
 import { bar, catalog, chosen } from './radio';
 
-// The bar of the radio page: one selector per level, under the map, on the catalog of tests/radio.sql.
+// The bar of the radio page: one selector per level, above the map, on the catalog of tests/radio.sql.
 // Each test has a user of its own: "never heard" is per user.
 test.use({ locale: 'it-IT' });
 
 const level = (page: Page, name: string | RegExp) => bar(page).getByRole('combobox', { name });
 const option = (page: Page, name: string) => page.getByRole('option', { name, exact: true });
+
+async function expectBarAboveMap(page: Page): Promise<void> {
+  const map = page.getByRole('region', { name: 'Mappa delle radio' });
+  await expect(map).toBeVisible();
+  const barBounds = (await bar(page).boundingBox())!;
+  const mapTop = (await map.boundingBox())!.y;
+  expect(barBounds.y + barBounds.height).toBeLessThanOrEqual(mapTop);
+}
 
 async function open(page: Page, name: string, url = '/radio'): Promise<void> {
   await newUser(page, name);
@@ -21,6 +29,7 @@ test('the bar leads to a place from the keyboard, and the map and the list follo
   browserName
 }) => {
   await open(page, `radio-keys-${browserName}`);
+  await expectBarAboveMap(page);
   /** Opens the selector `of`, goes down to the entry `to` and takes it. */
   const take = async (of: RegExp, to: string) => {
     await level(page, of).focus();
@@ -184,11 +193,13 @@ test.describe('on a phone', () => {
     );
     await open(page, `radio-many-${browserName}`, '/radio?country=IT&place=Roma');
     await chosen(page, ['Europa', 'Italia', 'Roma']);
+    await expectBarAboveMap(page);
     const sideways = () =>
       page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(await sideways()).toBeLessThanOrEqual(0);
 
-    await level(page, /^Luogo in Italia/).click();
+    await level(page, /^Luogo in Italia/).focus();
+    await page.keyboard.press('Enter');
     // "Tutti i luoghi", the 60, and Roma, which has fewer stations.
     await expect(page.getByRole('option')).toHaveCount(62);
     await expect(option(page, 'Roma 2')).toHaveAttribute('aria-selected', 'true');

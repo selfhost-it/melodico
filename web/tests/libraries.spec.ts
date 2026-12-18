@@ -1,34 +1,10 @@
-import type { APIRequestContext, Page } from '@playwright/test';
-import { newUser } from './accounts';
-import { checkA11y, expect, homeHeading, signIn, test } from './fixtures';
+import type { Page } from '@playwright/test';
+import { userWith } from './accounts';
+import { checkA11y, expect, homeHeading, test } from './fixtures';
 
 // A user without some of the libraries: the pages ask the server for none of
 // their data, so no request gets 403.
 test.use({ locale: 'it-IT' });
-
-const headers = { 'sec-fetch-site': 'same-origin' };
-
-/** Signs `page` in as a new user with only `libraries`, set by the admin through `request`. */
-async function userWith(
-  page: Page,
-  request: APIRequestContext,
-  prefix: string,
-  libraries: { music: boolean; audiobooks: boolean; radio: boolean }
-): Promise<void> {
-  const username = await newUser(page, prefix);
-  const admin = { request };
-  await signIn(admin);
-  const list = await admin.request.get('/api/admin/users', { headers });
-  const { users } = (await list.json()) as { users: { id: number; username: string }[] };
-  const id = users.find((user) => user.username === username)?.id;
-  const changed = await admin.request.patch(`/api/admin/users/${id}`, {
-    data: { libraries },
-    headers
-  });
-  expect(changed.status()).toBe(204);
-  await admin.request.post('/api/auth/logout', { headers });
-  await admin.request.dispose();
-}
 
 /** The requests of `page` that got 403 from now on. */
 function refused(page: Page): string[] {

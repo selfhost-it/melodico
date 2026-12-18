@@ -59,7 +59,7 @@ pub(crate) async fn track_file(
 ) -> Result<Response, ApiError> {
     let track = tracks::file(&state.db, id).await?;
     let name = download::track_name(None, track.number, &track.title, &track.path);
-    let mut response = stream::send(state, id, &track, headers).await?;
+    let mut response = stream::send(state, &track, headers).await?;
     response
         .headers_mut()
         .insert(CONTENT_DISPOSITION, attachment(&name));

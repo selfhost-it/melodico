@@ -82,6 +82,12 @@ pub(super) fn routes() -> Vec<Route> {
         route(M::PUT, "/me/queue", listen, queue::put),
         route(M::POST, "/me/queue", listen, queue::beacon),
         route(M::GET, "/folders", listen, folders::show),
+        route(
+            M::GET,
+            "/folders/audiobooks",
+            require_library(Library::Audiobooks),
+            folders::audiobooks,
+        ),
         // Listening counts, for a listener too.
         route(M::POST, "/plays", listen, plays::record),
         route(M::PUT, "/me/now-playing", listen, now_playing::update),

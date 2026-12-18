@@ -129,7 +129,7 @@ test.describe('on a phone', () => {
     expect(box.x + box.width).toBeLessThanOrEqual(390);
     expect(box.height).toBeLessThan(844 / 2);
     const drawing = (await map.locator('svg').first().boundingBox())!;
-    for (const name of ['Ingrandisci la mappa', 'Sposta la vista a sinistra']) {
+    for (const name of ['Ingrandisci la mappa', 'Sposta la vista a sinistra', 'Sorprendimi']) {
       const button = (await map.getByRole('button', { name }).boundingBox())!;
       expect(button.y).toBeGreaterThanOrEqual(drawing.y + drawing.height);
       expect(button.height).toBeGreaterThanOrEqual(44);

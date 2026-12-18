@@ -162,3 +162,32 @@ pub async fn known(db: &Db, path: &str, files: &[String]) -> Result<Known, Error
         tracks,
     })
 }
+
+/// Indexed audiobook files among the paths listed inside the audiobook root.
+#[derive(Debug, Serialize, utoipa::ToSchema, sqlx::FromRow)]
+pub struct FolderBookFile {
+    pub name: String,
+    pub book_id: i64,
+    pub title: String,
+    pub duration_ms: i64,
+}
+
+/// Paths are relative to the audiobook root. Match them exactly, including case and punctuation.
+pub async fn book_files(db: &Db, paths: &[String]) -> Result<Vec<FolderBookFile>, Error> {
+    let paths = serde_json::to_string(paths).expect("paths serialize");
+    let mut files = sqlx::query_as::<_, FolderBookFile>(
+        "SELECT f.path AS name, f.book_id, b.title, f.duration_ms
+         FROM audiobook_files f JOIN audiobooks b ON b.id = f.book_id
+         WHERE b.missing_since IS NULL AND f.path IN (SELECT value FROM json_each(?))
+         ORDER BY f.path COLLATE NOCASE",
+    )
+    .bind(paths)
+    .fetch_all(db.read())
+    .await?;
+    for file in &mut files {
+        if let Some((_, name)) = file.name.rsplit_once('/') {
+            file.name = name.to_owned();
+        }
+    }
+    Ok(files)
+}

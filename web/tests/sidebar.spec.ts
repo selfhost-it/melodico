@@ -20,8 +20,7 @@ test('the sidebar links the sections and marks the current one', async ({ page }
     'aria-current',
     'page'
   );
-  // Audiobooks have no pages yet.
-  await expect(nav.getByRole('link', { name: 'Audiolibri' })).toHaveCount(0);
+  await expect(nav.getByRole('link', { name: 'Audiolibri' })).toBeVisible();
   await expect(nav.getByRole('button', { name: 'Nuova playlist' })).toBeEnabled();
   await expect(nav.getByRole('link', { name: 'Playlist', exact: true })).toHaveAttribute(
     'href',

@@ -38,7 +38,7 @@ pub(super) async fn cover_art(
 ) -> Result<Response, Error> {
     music(me)?;
     let id = params.require("id")?;
-    let size = size(number(params, "size")?);
+    let size = requested_size(params)?;
     let source = match Id::parse(id)? {
         Id::Album(album) => {
             let saved = covers::album(&state.db, album).await;
@@ -51,9 +51,21 @@ pub(super) async fn cover_art(
         Id::Artist(artist) => picture(state, artist).await?,
         Id::Playlist(playlist) => playlist_cover(state, me.user_id, playlist).await?,
     };
-    let Some(Source { hash, load }) = source else {
-        return Err(no_image());
-    };
+    let Source { hash, load } = source.ok_or_else(no_image)?;
+    respond(state, size, headers, hash, load).await
+}
+
+pub(super) fn requested_size(params: &Params) -> Result<u32, Error> {
+    Ok(size(number(params, "size")?))
+}
+
+pub(super) async fn respond(
+    state: &AppState,
+    size: u32,
+    headers: &HeaderMap,
+    hash: String,
+    load: impl FnOnce() -> io::Result<Vec<u8>> + Send + 'static,
+) -> Result<Response, Error> {
     let etag = format!("\"{hash}-{size}\"");
     let validators = [(ETAG, etag.clone()), (CACHE_CONTROL, CACHE.to_owned())];
     if fresh(headers, &etag) {
@@ -63,7 +75,7 @@ pub(super) async fn cover_art(
         Ok(image) => image,
         Err(ImageError::Internal(e)) => return Err(Error::internal(e)),
         Err(e) => {
-            tracing::warn!(id, error = %e, "no image for a cover of the apps");
+            tracing::warn!(error = %e, "no image for a cover of the apps");
             return Err(no_image());
         }
     };

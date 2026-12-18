@@ -4,7 +4,6 @@
 //! docs/streaming.md.
 
 use std::io;
-use std::path::Path;
 
 use axum::body::{Body, Bytes};
 use axum::http::header::{ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, RETRY_AFTER};
@@ -15,7 +14,7 @@ use melodico_core::access;
 use melodico_core::metrics::metrics;
 use melodico_media::original::CHUNK;
 use melodico_media::policy::{Refusal, Request};
-use melodico_media::transcode::{Container, Profile, Refused, Transcoder};
+use melodico_media::transcode::{Container, Input, Profile, Refused, Transcoder};
 use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 
@@ -136,14 +135,14 @@ pub(crate) fn offset(offset: Option<f64>) -> Result<f64, ApiError> {
 /// `length`, the answer has that `Content-Length` and exactly that many bytes ([`exactly`]).
 pub(crate) async fn send(
     (transcoder, user): (&Transcoder, i64),
-    file: &Path,
+    file: Input<'_>,
     profile: Profile,
     offset: f64,
     duration_ms: i64,
     length: Option<u64>,
     stopping: CancellationToken,
 ) -> Result<Response, ApiError> {
-    let chunks = match transcoder.start(user, file, profile, offset).await {
+    let chunks = match transcoder.start_input(user, file, profile, offset).await {
         Ok(chunks) => chunks,
         Err(Refused::Busy) => {
             let error = ApiError::new(

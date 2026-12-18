@@ -36,6 +36,7 @@ mod admin;
 pub mod ai;
 pub mod app_auth;
 mod app_keys;
+mod audiobooks;
 pub mod auth;
 pub mod client;
 mod connections;
@@ -154,11 +155,23 @@ pub fn job_kinds(
     music_dir: Option<&Path>,
     radio_browser: Option<Vec<url::Url>>,
 ) -> Vec<(&'static str, JobFn)> {
+    job_kinds_with_audiobooks(db, events, data_dir, music_dir, None, radio_browser)
+}
+
+/// Registers the full scan with the optional audiobook root and its configured metadata probe.
+pub fn job_kinds_with_audiobooks(
+    db: &Db,
+    events: &Events,
+    data_dir: &Path,
+    music_dir: Option<&Path>,
+    books: Option<(PathBuf, PathBuf)>,
+    radio_browser: Option<Vec<url::Url>>,
+) -> Vec<(&'static str, JobFn)> {
     let music_dir = music_dir.map(Path::to_path_buf);
     vec![
         (
             melodico_scanner::KIND,
-            melodico_scanner::job::job(db.clone(), events.clone(), music_dir),
+            melodico_scanner::job::with_audiobooks(db.clone(), events.clone(), music_dir, books),
         ),
         ("backup", backup::job(db.clone(), data_dir)),
         ("export", export::job(db.clone(), data_dir)),

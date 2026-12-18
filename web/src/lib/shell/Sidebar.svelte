@@ -27,8 +27,6 @@
   }: { me: Me; collapsed?: boolean; ontoggle?: () => void } = $props();
 
   const has = (library: Me['libraries'][number]) => me.libraries.includes(library);
-  // shortcut: audiobooks have no pages yet; turn the link on when they come.
-  const audiobooksReady = false;
 
   // The user's playlists and the shared ones; playlist.changed reloads them.
   const playlists = playlistsQuery(() => has('music'));
@@ -82,13 +80,20 @@
     {/if}
   </div>
 
-  {#if has('music')}
+  {#if has('music') || has('audiobooks')}
     <div class="group">
       <p class="section" class:visually-hidden={collapsed}>{m.nav_library()}</p>
-      <NavLink href={resolve('/(app)/albums')} icon="album" label={m.nav_albums()} {collapsed} />
-      <NavLink href={resolve('/(app)/artists')} icon="artist" label={m.nav_artists()} {collapsed} />
-      <NavLink href={resolve('/(app)/tracks')} icon="track" label={m.nav_tracks()} {collapsed} />
-      {#if audiobooksReady && has('audiobooks')}
+      {#if has('music')}
+        <NavLink href={resolve('/(app)/albums')} icon="album" label={m.nav_albums()} {collapsed} />
+        <NavLink
+          href={resolve('/(app)/artists')}
+          icon="artist"
+          label={m.nav_artists()}
+          {collapsed}
+        />
+        <NavLink href={resolve('/(app)/tracks')} icon="track" label={m.nav_tracks()} {collapsed} />
+      {/if}
+      {#if has('audiobooks')}
         <NavLink
           href={resolve('/(app)/audiobooks')}
           icon="audiobook"

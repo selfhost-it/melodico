@@ -248,7 +248,7 @@ fn no_cover() -> ApiError {
 }
 
 /// The `size` asked for: one of [`SIZES`], else 400.
-fn size(params: &Params) -> Result<u32, ApiError> {
+pub(crate) fn size(params: &Params) -> Result<u32, ApiError> {
     params
         .size
         .as_deref()
@@ -265,7 +265,7 @@ fn size(params: &Params) -> Result<u32, ApiError> {
 
 /// The image of `hash` at `size` as a WebP, with its `ETag`: `immutable` when `v` names the
 /// version of the image, 304 when the client has it. `load` reads the source if the cache lacks the image.
-async fn respond(
+pub(crate) async fn respond(
     state: &AppState,
     hash: &str,
     size: u32,

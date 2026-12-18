@@ -176,6 +176,11 @@
           <h2 id="radio-explore">{m.radio_explore_title()}</h2>
           <p>{m.radio_explore_description()}</p>
           <div class="card">
+            <PlaceBar
+              overview={summary.data}
+              places={here}
+              bind:spot={() => now, (next) => (spot = next)}
+            />
             <RadioMap
               overview={summary.data}
               places={here}
@@ -185,11 +190,6 @@
                 <Button icon="shuffle" onclick={surprise_}>{m.radio_surprise()}</Button>
               {/snippet}
             </RadioMap>
-            <PlaceBar
-              overview={summary.data}
-              places={here}
-              bind:spot={() => now, (next) => (spot = next)}
-            />
             <FreshStations spot={now}>
               {#snippet actions(station)}<StationActions {station} />{/snippet}
             </FreshStations>
@@ -228,7 +228,7 @@
   }
 
   .explore {
-    scroll-margin-top: var(--space-4);
+    scroll-margin-top: calc(var(--covered) + var(--space-4));
   }
 
   .explore h2 {

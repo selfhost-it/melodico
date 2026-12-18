@@ -5,10 +5,11 @@
   import { m } from '../paraglide/messages';
   import { setPageScroller } from '../virtual/scroller';
   import Page from './Page.svelte';
+  import { getTopBarHeight } from './topbar';
 
   /**
    * A page around one long list, as Albums and Artists: from the top bar to the last row everything is in
-   * one scroll area, and the bar with the title and the `controls` stays at its top. Once the `intro`
+   * one scroll area, and the title and the `controls` stay below the player. Once the `intro`
    * has scrolled away the bar is compact: the title is small, `facts` sums the intro up in a line, and
    * the `genre` that filters the list is a chip that takes the filter away.
    */
@@ -33,6 +34,8 @@
   let root: HTMLDivElement | undefined = $state();
   let head: HTMLDivElement | undefined = $state();
   let bar = $state(0);
+  const topbar = getTopBarHeight();
+  const covered = $derived(bar + (topbar?.() ?? 0));
   let compact = $state(false);
   // The content column of the shell scrolls while this page is in it (the styles below).
   const scroller = $derived(root?.closest<HTMLElement>('.content') ?? undefined);
@@ -42,7 +45,7 @@
       return scroller;
     },
     get bar() {
-      return bar;
+      return covered;
     }
   });
 
@@ -64,14 +67,14 @@
     // in one call: the last one counts.
     const observer = new IntersectionObserver(
       (entries) => (compact = !entries.at(-1)!.isIntersecting),
-      { root: scroller, rootMargin: `-${bar + 2}px 0px 0px` }
+      { root: scroller, rootMargin: `-${covered + 2}px 0px 0px` }
     );
     observer.observe(head);
     return () => observer.disconnect();
   });
 </script>
 
-<div class="list-page" bind:this={root} style:--bar="{bar}px">
+<div class="list-page" bind:this={root} style:--bar="{covered}px">
   <div class="bar" class:compact bind:offsetHeight={bar}>
     <div class="lead">
       <Page {title} />
@@ -109,7 +112,7 @@
   .bar {
     position: sticky;
     z-index: 20;
-    top: 0;
+    top: var(--topbar-height);
     display: flex;
     flex-wrap: wrap;
     align-items: center;

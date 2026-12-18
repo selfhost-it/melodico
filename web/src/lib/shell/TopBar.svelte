@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { page } from '$app/state';
+  import { search } from '../audiobooks/listen.svelte';
+  import { appBook } from '../audiobooks/player.svelte';
+  import SearchField from '../components/SearchField.svelte';
   import Icon from '../components/Icon.svelte';
   import { m } from '../paraglide/messages';
   import Island from '../player/island/Island.svelte';
@@ -9,8 +13,9 @@
    * The top bar: back and forward, the search of the library and, on the right, the
    * player island with its keyboard shortcuts. On narrow screens it opens the sidebar as a drawer.
    */
-  let { ondrawer }: { ondrawer: () => void } = $props();
+  let { ondrawer, height = $bindable(0) }: { ondrawer: () => void; height?: number } = $props();
 
+  const books = $derived(page.route.id === '/(app)/audiobooks');
   let palette = $state(false);
   const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -18,14 +23,15 @@
   function shortcut(event: KeyboardEvent) {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
-      palette = true;
+      if (books) document.getElementById('book-search')?.focus();
+      else palette = true;
     }
   }
 </script>
 
 <svelte:window onkeydown={shortcut} />
 
-<header class="topbar">
+<header class="topbar" class:reading={!!appBook().detail} bind:offsetHeight={height}>
   <button
     type="button"
     class="btn btn-icon drawer-button"
@@ -55,18 +61,29 @@
       <Icon name="chevron-right" />
     </button>
   </div>
-  <!-- The search pill of the design opens the palette. -->
-  <button
-    type="button"
-    class="search"
-    aria-haspopup="dialog"
-    aria-keyshortcuts="Meta+K Control+K"
-    onclick={() => (palette = true)}
-  >
-    <Icon name="search" size={18} />
-    <span class="placeholder">{m.search_placeholder()}</span>
-    <kbd aria-hidden="true">{mac ? m.search_shortcut_mac() : m.search_shortcut()}</kbd>
-  </button>
+  {#if books}
+    <div class="book-search">
+      <SearchField
+        id="book-search"
+        bind:value={search.value}
+        label={m.book_search()}
+        placeholder={m.book_search()}
+      />
+    </div>
+  {:else}
+    <!-- The search pill of the design opens the palette. -->
+    <button
+      type="button"
+      class="search"
+      aria-haspopup="dialog"
+      aria-keyshortcuts="Meta+K Control+K"
+      onclick={() => (palette = true)}
+    >
+      <Icon name="search" size={18} />
+      <span class="placeholder">{m.search_placeholder()}</span>
+      <kbd aria-hidden="true">{mac ? m.search_shortcut_mac() : m.search_shortcut()}</kbd>
+    </button>
+  {/if}
   <div class="island"><Island /></div>
 </header>
 <Palette bind:open={palette} />
@@ -74,10 +91,14 @@
 
 <style>
   .topbar {
+    position: sticky;
+    z-index: 25;
+    top: 0;
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 20px 40px 0;
+    padding: 20px 40px var(--space-2);
+    background: var(--bg);
   }
 
   .drawer-button {
@@ -90,6 +111,11 @@
     color: var(--text-3);
   }
 
+  .book-search {
+    flex: 1 1 280px;
+    min-width: 0;
+    max-width: 520px;
+  }
   .search {
     display: flex;
     flex: 1 1 280px;
@@ -154,12 +180,18 @@
   /* Above a phone the search keeps room for its icon and the start of its text: from 801 px with the
      sidebar open the island (440 px) would take the rest. */
   @media (min-width: 601px) {
+    .book-search,
     .search {
       min-width: 180px;
     }
   }
 
   /* On a phone the island shows only its record and Play/Pause (Island.svelte): it keeps that room. */
+  @media (max-width: 500px) {
+    .reading .history {
+      display: none;
+    }
+  }
   @media (max-width: 600px) {
     .island {
       flex: none;

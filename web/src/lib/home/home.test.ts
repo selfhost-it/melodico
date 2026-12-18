@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   albumCover,
+  bookStats,
   dayTotals,
   formatChange,
   greeting,
@@ -9,6 +10,7 @@ import {
   peakHour,
   peakText,
   weekdays,
+  welcome,
   type Mix
 } from './home';
 
@@ -102,4 +104,23 @@ describe('the peak and the week', () => {
   it('signs the change of the week', () => {
     expect([18, -5, 0].map(formatChange)).toEqual(['+18%', '−5%', '0%']);
   });
+});
+
+it('includes an unfinished audiobook in the greeting with or without new albums', () => {
+  expect(welcome(0, true)).toBe('Hai un audiolibro a metà.');
+  expect(welcome(1, true)).toBe('Hai 1 album nuovo dall’ultima scansione e un audiolibro a metà.');
+  expect(welcome(3, true)).toBe('Hai 3 album nuovi dall’ultima scansione e un audiolibro a metà.');
+  expect(welcome(0, false)).toBe('Nessun album nuovo dall’ultima scansione.');
+  expect(welcome(1, false)).toBe('Hai 1 album nuovo dall’ultima scansione.');
+});
+
+it('reports absolute time remaining and one-based chapters using live or saved progress', () => {
+  const book = { duration_ms: 20000, progress: { position_ms: 12345, chapter_idx: 6 } };
+  expect(bookStats(book)).toEqual({ position: 12345, number: 7, remaining: 7655 });
+  expect(bookStats(book, { position: 0, chapter: { idx: 0 } })).toEqual({
+    position: 0,
+    number: 1,
+    remaining: 20000
+  });
+  expect(bookStats(book, { position: 20000, chapter: { idx: 8 } }).remaining).toBe(0);
 });

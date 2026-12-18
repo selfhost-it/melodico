@@ -1,11 +1,21 @@
 import type { Page } from '@playwright/test';
 import { mute, newUser } from './accounts';
-import { checkA11y, expect, signIn, test } from './fixtures';
+import { checkA11y, expect, serverInfo, signIn, test } from './fixtures';
 import { trackId } from './library';
 
 // The Folders page on the edge library of the test server (tests/server.sh):
 // "Pittori" holds an album per subfolder, "Senza tag" six files without tags.
 test.use({ locale: 'it-IT' });
+
+test('a server without an audiobook directory offers only music folders', async ({ page }) => {
+  await signIn(page);
+  await serverInfo(page, { features: { audiobooks: false } });
+  await page.goto('/folders');
+  await expect(table(page)).toBeVisible();
+  await expect(page.locator('main a[href*="library=audiobooks"]')).toHaveCount(0);
+  await page.goto('/folders?library=audiobooks');
+  await expect(page.getByRole('heading', { name: 'Cartella non trovata' })).toBeVisible();
+});
 
 const table = (page: Page) => page.getByRole('table', { name: 'Contenuto della cartella' });
 const row = (page: Page, name: string) =>

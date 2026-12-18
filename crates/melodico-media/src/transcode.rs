@@ -11,6 +11,7 @@ use std::ffi::OsString;
 use std::io;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -73,6 +74,12 @@ impl Profile {
             Profile::Opus128(Container::Webm) => ["-c:a", "libopus", "-b:a", "128k", "-f", "webm"],
         }
     }
+}
+
+/// An input by path or a securely opened, seekable file.
+pub enum Input<'a> {
+    Path(&'a Path),
+    Open(std::fs::File),
 }
 
 /// The arguments of ffmpeg that send the first audio stream of `file` in `profile` to stdout,
@@ -159,6 +166,18 @@ impl Transcoder {
         profile: Profile,
         offset: f64,
     ) -> Result<impl Stream<Item = io::Result<Bytes>> + Send + 'static, Refused> {
+        self.start_input(user, Input::Path(file), profile, offset)
+            .await
+    }
+
+    /// Like [`Self::start`], also accepting an open file without resolving its path again.
+    pub async fn start_input(
+        &self,
+        user: i64,
+        input: Input<'_>,
+        profile: Profile,
+        offset: f64,
+    ) -> Result<impl Stream<Item = io::Result<Bytes>> + Send + 'static, Refused> {
         let mine = self.user_slots(user);
         let slots = async {
             let mine = mine.acquire_owned().await?;
@@ -168,8 +187,16 @@ impl Transcoder {
             .await
             .map_err(|_| Refused::Busy)?
             .map_err(|_| Refused::Busy)?;
-        process::run(&self.ffmpeg, args(file, profile, offset), slots, self.idle)
-            .map_err(Refused::Spawn)
+        let (args, stdin) = match input {
+            Input::Path(path) => (args(path, profile, offset), Stdio::null()),
+            Input::Open(file) => {
+                // fd: keeps seeking on a regular file. Disable nested network and file URLs.
+                let mut argv = args(Path::new("fd:"), profile, offset);
+                argv.splice(0..0, ["-protocol_whitelist".into(), "fd".into()]);
+                (argv, Stdio::from(file))
+            }
+        };
+        process::run(&self.ffmpeg, args, stdin, slots, self.idle).map_err(Refused::Spawn)
     }
 
     /// The slots of `user`.

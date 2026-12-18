@@ -33,7 +33,7 @@
   /**
    * The map of the radio: the choices of the next level of the spot (continents, the countries of one,
    * the places of one), each a button with its stations. Buttons zoom and move it (MapControls), a drag
-   * too; the wheel and the trackpad scroll the page. The bar below (PlaceBar) makes the same choices.
+   * too; the wheel and the trackpad scroll the page. The place bar (PlaceBar) makes the same choices.
    * Labels that would cover a label of more stations wait for a closer zoom, where they may stand next
    * to their point.
    */
@@ -218,6 +218,8 @@
         </button>
       {/each}
     </div>
+  </div>
+  <div class="extras">
     <div class="corner">{@render corner?.()}</div>
     <p class="hint" aria-live="polite">{hint}</p>
   </div>
@@ -336,5 +338,23 @@
     background: var(--surface-menu);
     color: var(--text-2);
     font-size: var(--font-size-sm);
+  }
+
+  /* Keep the shuffle button and hint clear of map markers on small screens. */
+  @container (max-width: 640px) {
+    .extras {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-2);
+      padding: var(--space-2);
+      background: var(--white-04);
+    }
+
+    .corner,
+    .hint {
+      position: static;
+    }
   }
 </style>

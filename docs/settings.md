@@ -1,10 +1,13 @@
 # Server settings
 
-An admin sees how the server is and changes the settings of the UI on the page "Impostazioni"
-(`/settings`). Those settings live in the `settings` table of the database; `melodico.toml` is never
-written. The values of the TOML show on the
-page read-only, with a note: change them in `melodico.toml` or with the `MELODICO_*` variables, then
-restart melodico ([configuration.md](configuration.md)). The code is in
+Admins open Settings (`/settings`) from the account menu to view server information and change
+the settings available in the web app. **Users** opens account management (`/users`).
+**Sign in as another user** ends the current session on this device and opens the sign-in page.
+
+The settings live in the `settings` table of the database. melodico never writes `melodico.toml`.
+Values from the TOML file are read-only on the page. To change them, edit `melodico.toml` or set
+the corresponding `MELODICO_*` environment variables, then restart melodico
+([configuration.md](configuration.md)). The code is in
 `crates/melodico-server/src/settings/`, `crates/melodico-server/src/info/` and `web/src/lib/settings/`.
 
 ## API

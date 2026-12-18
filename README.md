@@ -20,6 +20,10 @@ public on Docker Hub, [`slfhst/melodico`](https://hub.docker.com/r/slfhst/melodi
   they are, or transcoded with ffmpeg to MP3 320 or Opus 128 kbps; albums download as ZIP files. Users
   have roles and permissions, and sign in with a password or with an OIDC provider such as Authentik.
   The interface is in English and Italian.
+- **Audiobooks.** Keep a separate [audiobook folder](docs/configuration.md#audiobooks_dir) for
+  chaptered M4B files and books split across several audio files. Browse by author, series or
+  narrator. Listen at your own speed, save notes with bookmarks and resume on another device.
+  Your music queue stays in place. See [Subsonic](docs/subsonic.md) for compatible apps.
 - **Smart playlists.** Rules on ratings, plays, genres, years, favorites and more, with an order and a
   limit. A smart playlist is evaluated each time it opens, so it follows your library.
 - **Import from Deezer.** Album and artist data, covers and artist pictures from the public Deezer API,

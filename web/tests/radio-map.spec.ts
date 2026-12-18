@@ -5,7 +5,7 @@ import { COUNTRIES, catalog, chosen, europe, overlaps, spotOf } from './radio';
 
 // The map of the radio page on the catalog of tests/radio.sql: six stations in Italy,
 // France, the United States and Brazil. Each test has a user of its own: "never heard" is per user.
-// The bar under the map has its own tests (radio-bar.spec.ts).
+// The bar above the map has its own tests (radio-bar.spec.ts).
 test.use({ locale: 'it-IT' });
 
 test('the map leads from a continent to a country, a place and its stations', async ({

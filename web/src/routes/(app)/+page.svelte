@@ -1,12 +1,13 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import { appBook } from '../../lib/audiobooks/player.svelte';
   import { can } from '../../lib/actions/actions';
   import Card from '../../lib/components/Card.svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import { currentAlbum, nowOf, toggle } from '../../lib/albums/now';
   import { formatRelative } from '../../lib/i18n/format';
   import { artistName } from '../../lib/i18n/names';
-  import { albumCover, greeting } from '../../lib/home/home';
+  import { albumCover, greeting, welcome } from '../../lib/home/home';
   import MixTile from '../../lib/home/MixTile.svelte';
   import RadioTile from '../../lib/home/RadioTile.svelte';
   import ResumeTile from '../../lib/home/ResumeTile.svelte';
@@ -15,7 +16,7 @@
   import WeekTile from '../../lib/home/WeekTile.svelte';
   import { m } from '../../lib/paraglide/messages';
   import { getLocale } from '../../lib/paraglide/runtime';
-  import { homeQuery, mixesQuery } from '../../lib/home/queries';
+  import { homeQuery, mixesQuery, resumeQuery } from '../../lib/home/queries';
   import PlaylistCard from '../../lib/playlists/PlaylistCard.svelte';
   import PageState from '../../lib/shell/PageState.svelte';
   import { meQuery } from '../../lib/shell/session';
@@ -23,12 +24,18 @@
   /**
    * The Home: the greeting and what is new, then the bento of the mixes,
    * "Riprendi", the last radio, the rhythm of listening and this week, then the albums added last and
-   * the playlists of the user. A new user sees each part empty. Without the music library only the
-   * radio is there; without the radio library, no radio.
+   * the playlists of the user. Only the libraries of this account appear here.
    */
   const me = meQuery();
   const music = $derived(me.data?.libraries.includes('music') ?? false);
   const radio = $derived(me.data?.libraries.includes('radio') ?? false);
+  const books = $derived(me.data?.libraries.includes('audiobooks') ?? false);
+  const recent = resumeQuery(() => books);
+  const player = appBook();
+  // A new book can be playing before the first periodic save.
+  const book = $derived(
+    books ? (player.playing ? player.detail?.book : recent.data?.items[0]) : undefined
+  );
   const home = homeQuery();
   const mixes = mixesQuery(() => music);
   const contribute = $derived(can(me.data).contribute);
@@ -49,9 +56,9 @@
   <h1 class="page-title" tabindex="-1">
     {greeting(now.getHours())}{#if me.data}, <span class="name">{me.data.display_name}</span>{/if}
   </h1>
-  {#if home.data && music}
+  {#if (home.data && music) || book}
     <p class="welcome">
-      {newAlbums ? m.home_welcome_new({ count: newAlbums }) : m.home_welcome_none()}
+      {welcome(music ? newAlbums : 0, !!book)}
     </p>
   {/if}
 </header>
@@ -63,11 +70,27 @@
       <div class="bento">
         {#if music}
           <MixTile
+            rows={1 + Number(radio) + Number(!!book && !!data.resume)}
             mixes={mixes.data}
             loading={mixes.isPending}
             error={mixes.isError}
             onretry={() => mixes.refetch()}
           />
+        {/if}
+        {#if book}
+          <ResumeTile {book} count={recent.data?.total} />
+        {:else if books && !music && !radio}
+          <PageState
+            loading={recent.isPending}
+            error={recent.isError}
+            onretry={() => recent.refetch()}
+          >
+            <a class="btn btn-secondary browse" href={resolve('/(app)/audiobooks')}>
+              {m.home_book_browse()}
+            </a>
+          </PageState>
+        {/if}
+        {#if music && (data.resume || !book)}
           <ResumeTile resume={data.resume} />
         {/if}
         {#if radio}<RadioTile station={data.last_radio} />{/if}
@@ -190,6 +213,7 @@
     gap: 20px;
   }
 
+  .browse,
   .none {
     grid-column: 1 / -1;
     color: var(--text-muted);

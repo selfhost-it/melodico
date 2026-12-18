@@ -139,14 +139,26 @@ impl TestApp {
 
     /// Starts the app as `launch` says.
     pub async fn launch(launch: Launch) -> TestApp {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        Self::with_listener(launch, Some(listener)).await
+    }
+
+    /// The same state without a TCP listener, for in-process requests to the router.
+    pub async fn in_process(launch: Launch) -> TestApp {
+        Self::with_listener(launch, None).await
+    }
+
+    async fn with_listener(launch: Launch, listener: Option<TcpListener>) -> TestApp {
         let (mut site, oidc) = (launch.site, launch.oidc);
         let (streams, clicks) = launch.radio.unwrap_or_else(no_radio);
         let data_dir = tempfile::Builder::new()
             .prefix("melodico-test-")
             .tempdir()
             .unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
+        let base = listener.as_ref().map_or_else(
+            || "http://localhost".to_owned(),
+            |listener| format!("http://{}", listener.local_addr().unwrap()),
+        );
         // OIDC sends the browser back to the public URL.
         if site.public_url.is_none() && oidc.is_configured() {
             site.public_url = Some(base.parse().unwrap());
@@ -214,17 +226,7 @@ impl TestApp {
             ),
             ai: launch.ai,
         };
-        let shutdown = async move {
-            stopped.await.ok();
-            stopping.cancel();
-        };
-        let app = melodico_server::app(state.clone());
-        let server = tokio::spawn(melodico_server::serve(
-            listener,
-            app,
-            shutdown,
-            melodico_server::GRACE,
-        ));
+        let server = Self::serve(listener, &state, stopped, stopping);
         let client = client(Arc::new(Jar::default()));
         TestApp {
             base,
@@ -238,6 +240,32 @@ impl TestApp {
             data_dir,
             stop,
             server,
+        }
+    }
+
+    fn serve(
+        listener: Option<TcpListener>,
+        state: &AppState,
+        stopped: oneshot::Receiver<()>,
+        stopping: CancellationToken,
+    ) -> JoinHandle<io::Result<()>> {
+        let shutdown = async move {
+            stopped.await.ok();
+            stopping.cancel();
+        };
+        if let Some(listener) = listener {
+            let app = melodico_server::app(state.clone());
+            tokio::spawn(melodico_server::serve(
+                listener,
+                app,
+                shutdown,
+                melodico_server::GRACE,
+            ))
+        } else {
+            tokio::spawn(async move {
+                shutdown.await;
+                Ok(())
+            })
         }
     }
 
@@ -276,6 +304,13 @@ impl TestApp {
         user_agent: Option<&str>,
         ip: Option<&str>,
     ) -> reqwest::Client {
+        let cookie = self.cookie(id, user_agent, ip).await;
+        let jar = Jar::default();
+        jar.add_cookie_str(&cookie, &self.base.parse().unwrap());
+        client(Arc::new(jar))
+    }
+
+    pub async fn cookie(&self, id: i64, user_agent: Option<&str>, ip: Option<&str>) -> String {
         let (token, session) = sessions::new_token();
         let new = NewSession {
             user_id: id,
@@ -288,12 +323,7 @@ impl TestApp {
         sessions::create(&self.db, &session, new, now())
             .await
             .unwrap();
-        let jar = Jar::default();
-        jar.add_cookie_str(
-            &format!("melodico_session={token}"),
-            &self.base.parse().unwrap(),
-        );
-        client(Arc::new(jar))
+        format!("melodico_session={token}")
     }
 
     /// A new key of an app of the user of `client`, a client of [`TestApp::user`]: its id and the key.

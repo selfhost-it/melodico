@@ -23,7 +23,7 @@ export async function catalog(page: Page): Promise<void> {
   }).toPass();
 }
 
-/** The bar of the place chosen, under the map: one selector per level. */
+/** The bar of the place chosen, above the map: one selector per level. */
 export const bar = (page: Page) => page.getByRole('group', { name: 'Luogo scelto' });
 
 /** Waits for the selectors of the bar to show `names`, from the continent down. */

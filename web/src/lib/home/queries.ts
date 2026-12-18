@@ -1,4 +1,5 @@
 import { createQuery } from '@tanstack/svelte-query';
+import { booksKey, listBooks } from '../audiobooks/api';
 import { api, keys } from '../api';
 import { toast } from '../components/toast.svelte';
 import { m } from '../paraglide/messages';
@@ -18,6 +19,14 @@ export const homeQuery = () =>
     queryKey: [...keys.home, 'stats'],
     queryFn: async () =>
       body(await api.GET('/api/me/home', { params: { query: { tz: timeZone() } } }))
+  }));
+
+/** Latest unfinished book and total in progress. Progress writes invalidate this library key. */
+export const resumeQuery = (enabled: () => boolean) =>
+  createQuery(() => ({
+    queryKey: [...booksKey, 'resume'],
+    queryFn: () => listBooks('status=in_progress&sort=recent&limit=1'),
+    enabled: enabled()
   }));
 
 /** The mixes of today; only with the music library (`enabled`). */

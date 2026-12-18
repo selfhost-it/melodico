@@ -182,7 +182,11 @@ for (const [width, height] of [
       await newUser(page, `utenti-gestore-${width}-${browserName}`, 'admin');
       await page.goto('/users');
       await page.getByLabel('Cerca utente').fill(user);
-      await page.getByRole('list', { name: 'Elenco utenti' }).getByRole('button').first().click();
+      // The live activity above the results can move a row during a pointer click.
+      const results = page.getByRole('list', { name: 'Elenco utenti' });
+      await expect(results.getByRole('button')).toHaveCount(1);
+      await results.getByRole('button', { name: new RegExp(other) }).press('Enter');
+      await expect(page.getByRole('heading', { level: 2, name: other })).toBeVisible();
       const section = page.getByRole('region', { name: `Elimina ${other}` });
       await expect(section).toBeVisible();
       expect(await outside(page, '.panel .title', '.panel')).toEqual([]);

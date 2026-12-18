@@ -170,3 +170,23 @@ async fn only_an_admin_confirms_the_removal_of_missing_tracks() {
     assert_eq!(value, "true");
     app.stop().await;
 }
+
+#[tokio::test]
+async fn audiobook_removal_confirmation_has_its_own_scope() {
+    let app = TestApp::launch(common::Launch {
+        audiobooks: true,
+        ..common::Launch::default()
+    })
+    .await;
+    let path = "/api/admin/audiobooks/confirm-removal";
+    let admin = only_admins(&app, Method::POST, path).await;
+    assert_eq!(send(&app, &admin, Method::POST, path).await.status(), 204);
+    let keys = sqlx::query_scalar::<_, String>(
+        "SELECT key FROM settings WHERE key IN ('scan.confirm_removal', 'scan.confirm_audiobook_removal')",
+    )
+    .fetch_all(app.db.read())
+    .await
+    .unwrap();
+    assert_eq!(keys, ["scan.confirm_audiobook_removal"]);
+    app.stop().await;
+}

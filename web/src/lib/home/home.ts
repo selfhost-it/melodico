@@ -92,3 +92,22 @@ export function peakText(peak: Peak): string {
 export function formatChange(percent: number): string {
   return percent > 0 ? `+${percent}%` : percent < 0 ? `−${-percent}%` : '0%';
 }
+
+/** One translated sentence, including accounts that only have audiobooks. */
+export function welcome(count: number, book: boolean): string {
+  if (book) return count ? m.home_welcome_book({ count }) : m.home_book_only();
+  return count ? m.home_welcome_new({ count }) : m.home_welcome_none();
+}
+
+/** Content time left in the whole book. Seeking changes progress, never music listening time. */
+export function bookStats(
+  book: { duration_ms: number; progress?: { position_ms: number; chapter_idx: number } | null },
+  live?: { position: number; chapter?: { idx: number } }
+) {
+  const position = live?.position ?? book.progress?.position_ms ?? 0;
+  return {
+    position,
+    number: (live?.chapter?.idx ?? book.progress?.chapter_idx ?? 0) + 1,
+    remaining: Math.max(0, book.duration_ms - position)
+  };
+}

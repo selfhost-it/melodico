@@ -1,6 +1,7 @@
 //! Library scanner of melodico: walks the music folder, reads tags and keeps the identity of
 //! files. See docs/scan.md.
 
+mod audiobooks;
 pub mod changes;
 pub mod cleanup;
 pub mod covers;
@@ -24,7 +25,7 @@ pub mod walk;
 pub mod watch;
 pub mod write;
 
-pub use guard::confirm_removal;
+pub use guard::{confirm_audiobook_removal, confirm_removal};
 pub use job::KIND;
 pub use scan::{BATCH, Report, ScanError, scan, scan_with};
 pub use scope::Scope;

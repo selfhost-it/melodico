@@ -16,7 +16,7 @@ use tokio::time::{Instant, sleep_until};
 
 use crate::KIND;
 use crate::folders::album_dir;
-use crate::walk::{SKIPPED_DIRS, is_audio};
+use crate::walk::{SKIPPED_DIRS, is_audio, is_audiobook_audio};
 use crate::write::dir_of;
 
 /// The setting that turns the watcher off with `false`; read at start.
@@ -68,10 +68,28 @@ pub async fn run(
         tracing::info!("file watcher off (setting {SETTING})");
         return;
     }
-    match Watcher::start(root.clone(), jobs).await {
-        Ok(watcher) => {
+    run_root(root, jobs, status, stop, false).await;
+}
+
+/// Adds the audiobook root to the same debounced scan queue when the watcher is enabled.
+pub async fn run_audiobooks(db: Db, jobs: Jobs, root: PathBuf, stop: impl Future<Output = ()>) {
+    if enabled(&db).await {
+        run_root(root, jobs, Status::default(), stop, true).await;
+    }
+}
+
+async fn run_root(
+    root: PathBuf,
+    jobs: Jobs,
+    status: Status,
+    stop: impl Future<Output = ()>,
+    audiobooks: bool,
+) {
+    match Watcher::start(root, jobs).await {
+        Ok(mut watcher) => {
+            watcher.audiobooks = audiobooks;
             status.set(State::Running);
-            tracing::info!(path = %root.display(), "watching the music folder");
+            tracing::info!(path = %watcher.root.display(), "watching library folder");
             if let Some(e) = watcher.run(stop).await {
                 status.set(State::Failed);
                 off(&e);
@@ -104,6 +122,7 @@ pub struct Watcher {
     jobs: Jobs,
     events: UnboundedReceiver<notify::Result<Event>>,
     _handle: RecommendedWatcher,
+    audiobooks: bool,
 }
 
 impl Watcher {
@@ -126,6 +145,7 @@ impl Watcher {
             jobs,
             events,
             _handle: started,
+            audiobooks: false,
         })
     }
 
@@ -143,7 +163,10 @@ impl Watcher {
                     Some(Ok(event)) if matches!(event.kind, EventKind::Access(_)) => {}
                     Some(Ok(event)) => {
                         let before = pending.len();
-                        pending.extend(event.paths.iter().filter_map(|p| folder_of(&self.root, p)));
+                        pending.extend(event.paths.iter().filter_map(|p| {
+                            if self.audiobooks { audiobook_folder_of(&self.root, p) }
+                            else { folder_of(&self.root, p) }
+                        }));
                         if pending.len() > before || due.is_some() {
                             due = Some(Instant::now() + DEBOUNCE);
                         }
@@ -160,7 +183,11 @@ impl Watcher {
 
     /// Starts the scan of `pending`. True if a scan is running: it is tried again later.
     async fn scan(&self, pending: &mut BTreeSet<String>) -> bool {
-        let folders = json!({ "folders": pending });
+        let folders = if self.audiobooks {
+            json!({ "audiobooks": true, "folders": pending })
+        } else {
+            json!({ "folders": pending })
+        };
         match self.jobs.start_with(KIND, Trigger::Watcher, folders).await {
             Ok(id) => tracing::info!(job = id, folders = pending.len(), "watcher: scan started"),
             Err(StartError::AlreadyRunning(_)) => return true,
@@ -197,6 +224,31 @@ fn folder_of(root: &Path, path: &Path) -> Option<String> {
         relative
     };
     Some(album_dir(dir).to_owned())
+}
+
+fn audiobook_folder_of(root: &Path, path: &Path) -> Option<String> {
+    let relative = path.strip_prefix(root).ok()?.to_str()?;
+    if relative
+        .split('/')
+        .any(|name| name.starts_with('.') || SKIPPED_DIRS.contains(&name))
+    {
+        return None;
+    }
+    let cover = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .is_some_and(|stem| {
+            ["cover", "folder", "front"]
+                .iter()
+                .any(|name| stem.eq_ignore_ascii_case(name))
+        });
+    if is_audiobook_audio(relative) || cover {
+        Some(dir_of(relative).to_owned())
+    } else if path.is_file() {
+        None
+    } else {
+        Some(relative.to_owned())
+    }
 }
 
 #[cfg(test)]

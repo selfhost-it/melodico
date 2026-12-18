@@ -3,6 +3,33 @@
 Every release of melodico: what changed for the people who install and use it. Versions follow
 [SemVer](https://semver.org).
 
+## [0.1.0-rc.13] - 2026-12-17
+
+### Fixes
+
+- On phones, the first account form shows the hint above the action button so that both the
+  button label and the Back button stay visible.
+- Links to the audiobook library stay on one line beside series and author headings on phones.
+- Deleting a user while music is playing no longer triggers an error loading their devices.
+
+## [0.1.0-rc.12] - 2026-12-17
+
+### Features
+
+- Keep audiobooks in a separate library. Scan M4B chapters or folders of audio files and browse
+  books by author, series and narrator. An administrator can enable the library for each listener.
+- Resume a book from Home or another device. Change playback speed, jump between chapters and
+  save bookmarks with notes. Your music queue stays where you left it.
+- Compatible Subsonic apps can browse the audiobook library and sync your listening position.
+
+### Fixes
+
+- The player and page headings stay in view when you scroll. The compact album heading keeps the
+  album name visible, and the keyboard focus stays below the controls.
+- Choose a country or city above the Radio map. On phones the shuffle button leaves markers visible.
+- Open Profile or sign out from the account menu. Administrators can manage users and switch accounts
+  in Settings.
+
 ## [0.1.0-rc.11] - 2026-12-16
 
 ### Features

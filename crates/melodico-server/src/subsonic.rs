@@ -4,6 +4,7 @@
 
 mod annotation;
 mod auth;
+mod books;
 mod browse;
 mod cover;
 mod ids;
@@ -168,6 +169,9 @@ async fn answer(
         user_id: key.user_id,
         access: key.access,
     };
+    if books::selected(method, params)? {
+        return books::answer(state, &me, method, params, headers).await;
+    }
     if let Some(file) = media::answer(state, &me, method, params, headers).await {
         return file.map(Answer::File);
     }

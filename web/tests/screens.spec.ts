@@ -68,6 +68,7 @@ test('the top bar fits a phone, and its island plays and opens the player', asyn
   const user = drawer.getByRole('button', { name: /screens-/ });
   await expect(user).toBeInViewport({ ratio: 1 });
   await user.click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Profilo', 'Esci']);
   await expect(page.getByRole('menuitem', { name: 'Esci' })).toBeInViewport({ ratio: 1 });
 });
 

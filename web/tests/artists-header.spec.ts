@@ -45,7 +45,8 @@ for (const list of ['grid', 'list']) {
     await expect(genres).not.toBeInViewport();
     await expect(page.getByRole('group', { name: 'Ordina gli artisti' })).toBeInViewport();
     await expect(view(page)).toBeInViewport({ ratio: 1 });
-    expect((await bar(page).boundingBox())!.y).toBe(0);
+    const topbar = (await page.getByRole('banner').boundingBox())!;
+    expect((await bar(page).boundingBox())!.y).toBeCloseTo(topbar.y + topbar.height, 0);
     expect(await stray(page)).toEqual([0, 0]);
     await checkA11y(page);
 

@@ -18,6 +18,7 @@ export const icons = {
   album: [circle(12, 12, 9), circle(12, 12, 2.5)],
   artist: [rect(9, 3, 6, 11, 3), 'M5 11a7 7 0 0 0 14 0M12 18v3'],
   track: ['M9 18V5l11-2v13', circle(6, 18, 3), circle(17, 16, 3)],
+  bookmark: ['M6 3h12v18l-6-4-6 4z'],
   audiobook: [
     'M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z',
     'M4 19.5V21h16v-4',

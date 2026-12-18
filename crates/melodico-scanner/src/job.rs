@@ -2,7 +2,7 @@
 //! the schedule or the start, or of some folders, from the file watcher. Its progress and counters
 //! go to the clients as `job.progress`; cancelling it stops it between batches. See docs/scan.md.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -13,6 +13,7 @@ use melodico_core::metrics::metrics;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::audiobooks;
 use crate::scan::{Report, ScanError, scan_with};
 use crate::scope::Scope;
 
@@ -22,30 +23,67 @@ pub const KIND: &str = "scan";
 /// The work of the job `scan` in `music_dir`. Its parameters are `{"folders": [...]}` for a
 /// partial scan, relative to the music folder; anything else scans the whole folder.
 pub fn job(db: Db, events: Events, music_dir: Option<PathBuf>) -> JobFn {
+    with_audiobooks(db, events, music_dir, None)
+}
+
+/// Runs a full scan for both configured roots. A folder scan still targets only the music root;
+/// the audiobook watcher targets only its own root with the same serialized scan job.
+pub fn with_audiobooks(
+    db: Db,
+    events: Events,
+    music_dir: Option<PathBuf>,
+    books: Option<(PathBuf, PathBuf)>,
+) -> JobFn {
+    let books = books.map(|(root, ffprobe)| (Arc::<Path>::from(root), Arc::<Path>::from(ffprobe)));
     Arc::new(move |job: Job| {
-        let (db, events, music_dir) = (db.clone(), events.clone(), music_dir.clone());
+        let (db, events, music_dir, books) =
+            (db.clone(), events.clone(), music_dir.clone(), books.clone());
         Box::pin(async move {
-            let music_dir = music_dir
-                .ok_or_else(|| "no music folder: set music_dir in the configuration".to_owned())?;
+            let only_books = job.params().get("audiobooks").and_then(Value::as_bool) == Some(true);
             let scope = scope_of(job.params());
-            let estimate = if scope.is_full() {
-                last_files(&db).await
-            } else {
-                None
-            };
-            let started = Instant::now();
-            match scan_with(&db, &events, &music_dir, &scope, estimate, &job).await {
-                Ok(report) => {
-                    let label = if scope.is_full() { "full" } else { "partial" };
-                    metrics().scan(label, started.elapsed(), &changes(&report));
-                    Ok(())
-                }
-                // The job ends `cancelled`.
-                Err(ScanError::Cancelled) => Ok(()),
-                Err(e) => Err(e.to_string()),
+            let scoped = job.params().get("folders").is_some();
+            let mut result = Ok(());
+            if !only_books && let Some(music_dir) = music_dir.as_deref() {
+                result = music(&db, &events, music_dir, &scope, &job).await;
             }
+            if !job.is_cancelled()
+                && (only_books || !scoped)
+                && let Some((root, ffprobe)) = &books
+            {
+                let scanned =
+                    audiobooks::scan(&db, &events, root, ffprobe, &scope, !only_books, &job).await;
+                return result.and(scanned);
+            }
+            if music_dir.is_none() && books.is_none() {
+                return Err("no music folder: set music_dir in the configuration".to_owned());
+            }
+            result
         })
     })
+}
+
+async fn music(
+    db: &Db,
+    events: &Events,
+    root: &Path,
+    scope: &Scope,
+    job: &Job,
+) -> Result<(), String> {
+    let estimate = if scope.is_full() {
+        last_files(db).await
+    } else {
+        None
+    };
+    let started = Instant::now();
+    match scan_with(db, events, root, scope, estimate, job).await {
+        Ok(report) => {
+            let label = if scope.is_full() { "full" } else { "partial" };
+            metrics().scan(label, started.elapsed(), &changes(&report));
+            Ok(())
+        }
+        Err(ScanError::Cancelled) => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 /// The scope in the parameters of a job.

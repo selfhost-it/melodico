@@ -16,7 +16,7 @@
   /**
    * The place chosen, one selector per level: continent, country, place. Each lists the places of its
    * level with their stations, the most first, and choosing one clears the levels below. The total of
-   * the place is the title of the stations below the bar (FreshStations).
+   * the place is the accessible name of the station list (FreshStations).
    */
   let {
     overview,
@@ -107,7 +107,7 @@
     align-items: center;
     gap: var(--space-2);
     padding: var(--space-3) var(--space-5);
-    border-block: 1px solid var(--white-08);
+    border-bottom: 1px solid var(--white-08);
     background: var(--surface-raised);
   }
 

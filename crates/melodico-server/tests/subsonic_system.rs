@@ -64,9 +64,18 @@ async fn the_music_folder_follows_the_libraries_of_the_user() {
     let (id, params) = app_of(&app, "giulia", "user").await;
     assert_eq!(
         call(&app, "getMusicFolders", &params).await["musicFolders"],
-        json!({ "musicFolder": [{ "id": 1, "name": "Musica" }] })
+        json!({ "musicFolder": [{ "id": 1, "name": "Musica" }, { "id": 2, "name": "Audiolibri" }] })
     );
     sqlx::query("UPDATE users SET lib_music = 0 WHERE id = ?")
+        .bind(id)
+        .execute(app.db.write())
+        .await
+        .unwrap();
+    assert_eq!(
+        call(&app, "getMusicFolders", &params).await["musicFolders"],
+        json!({ "musicFolder": [{ "id": 2, "name": "Audiolibri" }] })
+    );
+    sqlx::query("UPDATE users SET lib_audiobooks = 0 WHERE id = ?")
         .bind(id)
         .execute(app.db.write())
         .await
@@ -93,7 +102,7 @@ async fn get_user_maps_the_permissions_to_roles() {
     app_of(&app, "marco", "listener").await;
     let expected = |name: &str, admin: bool, download: bool, contributes: bool| {
         json!({
-            "username": name, "folder": [1], "scrobblingEnabled": true, "streamRole": true,
+            "username": name, "folder": [1,2], "scrobblingEnabled": true, "streamRole": true,
             "adminRole": admin, "settingsRole": admin, "coverArtRole": admin,
             "downloadRole": download, "playlistRole": contributes, "commentRole": contributes,
             "uploadRole": false, "podcastRole": false, "jukeboxRole": false, "shareRole": false,

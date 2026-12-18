@@ -10,7 +10,7 @@ The apps (Substreamer, Symfonium, Feishin) use the Subsonic 1.16.1 API with the 
    shown once.
 2. In the app, add a Subsonic server (OpenSubsonic where the app offers it) with the address of
    melodico (`public_url`, without `/rest`), the username, and the key as the password.
-3. A user needs the permission `app_access` for keys and the Music library for the library methods.
+3. A user needs the permission `app_access` for keys and access to each library they use.
 
 Apps that offer a key (`apiKey`) use it alone; the others send the key as the password, as a salted
 token or in clear. The password of the account never works on `/rest`.
@@ -73,7 +73,8 @@ element, an object is a child element and an array gives one child element per i
 | `ping` | Nothing but the envelope: the sign-in works. |
 | `getLicense` | `license` with `valid` `true`. |
 | `getOpenSubsonicExtensions` | `apiKeyAuthentication`, `formPost`, `indexBasedQueue` and `transcodeOffset`, each in version 1. Public: it needs no sign-in, `c` or `v`. |
-| `getMusicFolders` | The folder `1` "Musica" (the music library) if the user has the Music library, else none. |
+| `getMusicFolders` | Only the enabled folders, `1` "Musica" and `2` "Audiolibri". |
+| `getBookmarks`, `createBookmark`, `deleteBookmark` | Read, update or clear audiobook progress ([Audiobooks](#audiobooks)). |
 | `getUser` | The user `username`: one's own, or anyone's for an admin; another user is error 50 for others, an unknown user error 70 for an admin. |
 | `stream` | The track `id` within the user's maximum quality ([Streams and downloads](#streams-and-downloads)). |
 | `download` | The original file of the track `id`, or the ZIP of the album `al-…` ([Streams and downloads](#streams-and-downloads)). |
@@ -113,8 +114,25 @@ element, an object is a child element and an array gives one child element per i
 | `createInternetRadioStation`, `updateInternetRadioStation`, `deleteInternetRadioStation` | Error 50: the stations are managed in the web app. |
 | any other | Error 0: not supported. |
 
-The methods of the library (`getIndexes` and those after it) need the Music library: else error 50.
-`musicFolderId` is ignored: there is one folder.
+The library methods check the selected library on every request. Access without the library
+returns error 50. Browsing without a folder selection defaults to music.
+
+### Audiobooks
+
+Use `musicFolderId=2` for `getIndexes`, `getArtists`, `search2`, `search3`, `getAlbumList` or
+`getAlbumList2`. Album lists support newest, alphabeticalByName, alphabeticalByArtist and byGenre.
+The first author groups books like an artist. Open an author with `getArtist` or
+`getMusicDirectory`, a book with `getAlbum` or `getMusicDirectory`. A file appears as one
+song of type `audiobook`, including a whole M4B with internal chapters. Use the file id for
+`getSong` and `stream`. The usual quality limits, ranges and `timeOffset` apply. Either the book
+or file id works for `getCoverArt`. A folder selection cannot override an id from the other library.
+
+Each book with progress has one entry in `getBookmarks`. Its `position` and the `position`
+sent to `createBookmark` are milliseconds within the file named by `entry.id` and `id`,
+respectively. The song field `bookmarkPosition` is in whole seconds. A write moves the same
+resume position as the [web player](library-api.md#audiobooks). When it crosses to another
+file the entry follows it. `deleteBookmark` clears progress only if the given file still holds
+that position. The web player's personal notes are separate and stay private.
 
 ### Folders and indexes
 
@@ -320,6 +338,9 @@ it signed. Creating, changing or deleting a station from an app is error 50.
 | `al-42` | The album 42 and its folder |
 | `ar-42` | The artist 42 |
 | `pl-42` | The playlist 42 |
+| `ba-42` | The author group whose first present book has id 42 |
+| `ab-42` | Audiobook 42 |
+| `bf-42` | Audiobook file 42 |
 
 Any other id, as `42`, `al-` or `xy-1`, names nothing: error 70.
 
@@ -407,9 +428,9 @@ Symfonium are not: their suites follow the methods they are known to use.
 
 ## Known limits
 
-- One music folder; `musicFolderId` is ignored. Audiobooks come in a later version.
+- Audiobook bookmarks represent resume positions. Subsonic has no access to the web notes.
 - No HLS (`hls.m3u8`), no avatars, no biographies or album notes, no lyrics.
-- No podcasts, internet radio stations, shares, bookmarks, chat, jukebox or video, and no user management
+- No podcasts, internet radio stations, shares, chat, jukebox or video, and no user management
   through `/rest`: these methods are error 0. An app hides or skips them.
 - `stream` transcodes to MP3 or Opus only; the extension `transcoding` (`getTranscodeDecision`,
   `getTranscodeStream`) is not there, so Feishin plays the original file or asks for `format` and

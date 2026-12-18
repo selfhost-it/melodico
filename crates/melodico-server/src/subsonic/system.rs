@@ -17,9 +17,9 @@ const EXTENSIONS: [&str; 4] = [
     "indexBasedQueue",
     "transcodeOffset",
 ];
-/// The folder of the music library, the only folder of the apps. Audiobooks have no folder yet.
+/// Library identifiers shared by `getUser` and `getMusicFolders`.
 const MUSIC_FOLDER: i64 = 1;
-const MUSIC_FOLDER_NAME: &str = "Musica";
+pub(super) const BOOKS_FOLDER: i64 = 2;
 
 pub(super) fn ping() -> Payload {
     Payload::new()
@@ -39,11 +39,11 @@ pub(super) fn extensions() -> Payload {
     payload(json!({ "openSubsonicExtensions": list }))
 }
 
-/// The folders that `me` sees: the music library, if enabled for the user.
+/// The libraries enabled for `me`.
 pub(super) fn music_folders(me: &CurrentUser) -> Payload {
     let folders: Vec<Value> = folders(me.access)
         .into_iter()
-        .map(|id| json!({ "id": id, "name": MUSIC_FOLDER_NAME }))
+        .map(|id| json!({ "id": id, "name": if id == MUSIC_FOLDER {"Musica"} else {"Audiolibri"} }))
         .collect();
     payload(json!({ "musicFolders": { "musicFolder": folders } }))
 }
@@ -51,7 +51,12 @@ pub(super) fn music_folders(me: &CurrentUser) -> Payload {
 /// The ids of the folders of a user with `access`.
 fn folders(access: Access) -> Vec<i64> {
     let music = access.libraries.contains(Library::Music);
-    music.then_some(MUSIC_FOLDER).into_iter().collect()
+    let books = access.libraries.contains(Library::Audiobooks);
+    music
+        .then_some(MUSIC_FOLDER)
+        .into_iter()
+        .chain(books.then_some(BOOKS_FOLDER))
+        .collect()
 }
 
 /// The user `username` with its roles: one's own, or anyone's for an admin (else error 50).

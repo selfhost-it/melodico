@@ -12,7 +12,7 @@ use crate::users::{self, NewUser};
 
 /// The tables that hold no user data: server settings, job history, migrations, the sessions and the
 /// keys of the apps, which hold only secrets, the library read from the files, and the radio catalog.
-const NOT_USER_DATA: [&str; 26] = [
+const NOT_USER_DATA: [&str; 30] = [
     "_sqlx_migrations",
     "jobs",
     "sessions",
@@ -27,6 +27,10 @@ const NOT_USER_DATA: [&str; 26] = [
     "genres",
     "albums",
     "tracks",
+    "audiobooks",
+    "audiobook_files",
+    "audiobook_chapters",
+    "audiobook_save_order", // Request sequence numbers, independent of the listening position.
     "track_artists",
     "track_genres",
     "album_genres",
@@ -323,4 +327,23 @@ async fn the_latest_export_is_the_newest_complete_one() {
         latest(dir.path()).await.unwrap(),
         Some(dir.path().join("melodico-export-20261203-120000.json.gz"))
     );
+}
+
+#[tokio::test]
+async fn audiobook_data_is_exported_without_source_paths() {
+    let (dir, db) = temp_db().await;
+    sqlx::raw_sql("INSERT INTO users (id,username,display_name) VALUES(1,'ada','Ada');
+        INSERT INTO audiobooks (id,folder_path,title,kind,duration_ms) VALUES(1,'secret-folder','Story','files',3000);
+        INSERT INTO audiobook_progress(user_id,book_id,chapter_idx,position_ms,finished) VALUES(1,1,1,1250,0);
+        INSERT INTO audiobook_bookmarks(user_id,book_id,chapter_idx,position_ms,note) VALUES(1,1,0,120,'a note');")
+        .execute(db.write()).await.unwrap();
+    let file = export(&db, &dir.path().join("exports"), SECTIONS, || false)
+        .await
+        .unwrap();
+    let sections = &read(&file).await["sections"];
+    let row = &sections["audiobook_progress"][0];
+    assert_eq!(row["position_ms"], 1250);
+    assert_eq!(row["title"], "Story");
+    assert_eq!(sections["audiobook_bookmarks"][0]["note"], "a note");
+    assert!(!sections.to_string().contains("secret-folder"));
 }

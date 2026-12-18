@@ -5,6 +5,7 @@ mod fallback;
 mod name;
 
 use std::fs::File;
+use std::io::Seek;
 use std::path::Path;
 
 use lofty::ape::{ApeFile, ApeTag};
@@ -99,9 +100,14 @@ pub struct Audio {
     pub container: &'static str,
 }
 
+/// Whether the scanner's codec name denotes a lossless source.
+pub fn is_lossless(codec: &str) -> bool {
+    matches!(codec, "flac" | "alac" | "pcm" | "wavpack" | "ape")
+}
+
 impl Audio {
     pub fn is_lossless(&self) -> bool {
-        matches!(self.codec, "flac" | "alac" | "pcm" | "wavpack" | "ape")
+        is_lossless(self.codec)
     }
 
     /// Lossless, over 16 bits or 48 kHz.
@@ -138,6 +144,11 @@ fn read_file(path: &Path) -> Result<Read, String> {
     // Without the pictures: only the choice of a cover needs one, and reads it then.
     let file = Probe::open(path)
         .and_then(|probe| {
+            // The extension alone identifies .ogg as Vorbis and leaves .oga unidentified.
+            let probe = match probe.file_type() {
+                Some(FileType::Vorbis) | None => probe.guess_file_type()?,
+                _ => probe,
+            };
             probe
                 .options(ParseOptions::new().read_cover_art(false))
                 .read()
@@ -243,16 +254,20 @@ pub fn year(date: &str) -> Option<i32> {
 }
 
 /// The APE tag of an APE or `WavPack` file, read again: lofty's generic tag leaves out its pictures.
-pub(crate) fn ape_tag(path: &Path, file_type: FileType) -> Option<ApeTag> {
+pub(crate) fn ape_tag(file: &mut File, file_type: FileType) -> Option<ApeTag> {
     match file_type {
-        FileType::Ape => File::open(path)
-            .ok()
-            .and_then(|mut f| ApeFile::read_from(&mut f, ParseOptions::new()).ok())
-            .and_then(|f| f.ape().cloned()),
-        FileType::WavPack => File::open(path)
-            .ok()
-            .and_then(|mut f| WavPackFile::read_from(&mut f, ParseOptions::new()).ok())
-            .and_then(|f| f.ape().cloned()),
+        FileType::Ape => {
+            file.rewind().ok()?;
+            ApeFile::read_from(file, ParseOptions::new())
+                .ok()?
+                .remove_ape()
+        }
+        FileType::WavPack => {
+            file.rewind().ok()?;
+            WavPackFile::read_from(file, ParseOptions::new())
+                .ok()?
+                .remove_ape()
+        }
         _ => None,
     }
 }

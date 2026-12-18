@@ -15,7 +15,7 @@ use melodico_core::db::Db;
 use melodico_media::{color, images};
 use sha2::{Digest, Sha256};
 
-pub use embedded::embedded;
+pub use embedded::{embedded, embedded_from};
 pub use update::update;
 
 /// Names of a folder image, the preferred first, compared without case.

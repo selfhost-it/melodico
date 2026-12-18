@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { api } from '../api';
+  import { api, keys, queryClient } from '../api';
   import Button from '../components/Button.svelte';
   import Dialog from '../components/Dialog.svelte';
   import { toast } from '../components/toast.svelte';
   import { m } from '../paraglide/messages';
   import Panel from './Panel.svelte';
-  import { failed, refresh, type User } from './users';
+  import { failed, type User } from './users';
 
   /** "Elimina {name}": what goes with the user, then a confirmation. */
   let { user, ondeleted }: { user: User; ondeleted: () => void } = $props();
@@ -22,7 +22,8 @@
     } catch (error) {
       failed(error, m.users_failed());
     }
-    await refresh();
+    // The old panel can still be mounted. Never reload the deleted user's sessions.
+    await queryClient.invalidateQueries({ queryKey: keys.userList });
   }
 </script>
 

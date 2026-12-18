@@ -1,5 +1,9 @@
 <script lang="ts">
   import { afterNavigate } from '$app/navigation';
+  import { cover } from '../../audiobooks/format';
+  import Cover from '../../components/Cover.svelte';
+  import BookPanel from './BookPanel.svelte';
+  import { appBook } from '../../audiobooks/player.svelte';
   import { tick } from 'svelte';
   import Icon from '../../components/Icon.svelte';
   import { m } from '../../paraglide/messages';
@@ -19,6 +23,7 @@
    * the track on air, no progress; previous and next go round the favorites, and its own full player
    * opens in the same place.
    */
+  const book = appBook();
   const player = appPlayer();
   const engine = player.engine;
   const track = $derived(player.queue.current);
@@ -28,18 +33,20 @@
   const song = $derived(radio.title ? songOf(radio.title) : null);
   const percent = $derived(engine.duration > 0 ? (engine.position / engine.duration) * 100 : 0);
 
+  let showBook = $state(false);
   let open = $state(false);
   let wrap: HTMLElement | undefined = $state();
   let opener: HTMLButtonElement | undefined = $state();
 
-  afterNavigate(() => (open = radio.expanded = false));
+  afterNavigate(() => (showBook = open = radio.expanded = false));
   $effect(() => {
-    if (station) open = false;
+    if (station || book.detail) open = false;
+    if (!book.detail) showBook = false;
   });
 
   /** Closes the full player; `focus` gives the focus back to the island (Escape, "Riduci il player"). */
   async function close(focus: boolean) {
-    open = radio.expanded = false;
+    showBook = open = radio.expanded = false;
     if (!focus) return;
     await tick();
     opener?.focus();
@@ -47,7 +54,8 @@
 
   // A click outside closes the full player, as a popover does.
   function outside(event: PointerEvent) {
-    if ((open || radio.expanded) && wrap && !wrap.contains(event.target as Node)) void close(false);
+    if ((showBook || open || radio.expanded) && wrap && !wrap.contains(event.target as Node))
+      void close(false);
   }
 
   /** It holds the text of the island in its order, as who speaks to the browser reads it (WCAG 2.5.3). */
@@ -62,9 +70,41 @@
 
 <svelte:document onpointerdown={outside} />
 
-{#if station || track}
+{#if book.detail || station || track}
   <div class="wrap" bind:this={wrap}>
-    {#if station}
+    {#if book.detail}
+      {@const current = book.detail.book}
+      {@const label = m.book_player_short({ n: (book.chapter?.idx ?? 0) + 1 })}
+      <div class="island">
+        <button
+          bind:this={opener}
+          type="button"
+          class="open"
+          aria-label={m.player_open_track({ title: label + ' · ' + current.title })}
+          aria-expanded={showBook}
+          aria-controls="player-panel"
+          onclick={() => (showBook = !showBook)}
+        >
+          <div class="mini"><Cover src={cover(current, 64)} seed={current.title} /></div>
+          <span class="text"><strong>{label}</strong> · {current.title}</span>
+          <span class="eq" class:paused={!book.playing} aria-hidden="true">
+            <span></span><span></span><span></span>
+          </span>
+        </button>
+        <button
+          type="button"
+          class="btn btn-icon toggle"
+          aria-label={book.playing ? m.player_pause() : m.player_play()}
+          aria-keyshortcuts="Space"
+          onclick={() => book.toggle()}
+        >
+          <Icon name={book.playing ? 'pause' : 'play'} size={18} filled />
+        </button>
+        <span class="progress" aria-hidden="true">
+          <span style:width="{(100 * book.position) / (current.duration_ms || 1)}%"></span>
+        </span>
+      </div>
+    {:else if station}
       <div class="island">
         <button
           bind:this={opener}
@@ -151,7 +191,9 @@
         <span class="progress" aria-hidden="true"><span style:width="{percent}%"></span></span>
       </div>
     {/if}
-    {#if radio.expanded && radio.station}
+    {#if showBook && book.detail}
+      <BookPanel {player} onclose={() => close(true)} />
+    {:else if radio.expanded && radio.station}
       <RadioPanel {player} station={radio.station} onclose={() => close(true)} />
     {:else if open && track}
       <Panel {player} {track} onclose={() => close(true)} />
@@ -160,6 +202,11 @@
 {/if}
 
 <style>
+  .mini {
+    width: 32px;
+    flex: none;
+  }
+
   .wrap {
     position: relative;
     min-width: 0;

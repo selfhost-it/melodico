@@ -10,6 +10,7 @@ use sqlx::SqliteConnection;
 
 /// The setting an admin sets to confirm a removal: the next scan applies it, and clears it.
 pub const CONFIRM_REMOVAL: &str = "scan.confirm_removal";
+pub(crate) const CONFIRM_AUDIOBOOK_REMOVAL: &str = "scan.confirm_audiobook_removal";
 
 /// The event for the admins when a scan stops.
 pub const EVENT: &str = "library.unmounted";
@@ -72,13 +73,21 @@ pub fn check(root_readable: bool, files: usize, missing: usize, known: usize) ->
     })
 }
 
-/// Confirms the removal: the next scan marks the tracks missing even if it looks like an
-/// unmounted folder.
+/// Confirms the next full music scan may mark tracks missing.
 pub async fn confirm_removal(db: &Db) -> sqlx::Result<()> {
+    confirm(db, CONFIRM_REMOVAL).await
+}
+
+/// Confirms the next audiobook scan may mark books missing.
+pub async fn confirm_audiobook_removal(db: &Db) -> sqlx::Result<()> {
+    confirm(db, CONFIRM_AUDIOBOOK_REMOVAL).await
+}
+
+async fn confirm(db: &Db, key: &str) -> sqlx::Result<()> {
     sqlx::query!(
         "INSERT INTO settings (key, value) VALUES (?, 'true')
          ON CONFLICT (key) DO UPDATE SET value = 'true', updated_at = unixepoch()",
-        CONFIRM_REMOVAL
+        key
     )
     .execute(db.write())
     .await?;
@@ -87,12 +96,16 @@ pub async fn confirm_removal(db: &Db) -> sqlx::Result<()> {
 
 /// True if an admin confirmed the removal; the confirmation is cleared, so it counts once.
 pub async fn take_confirmation(db: &mut SqliteConnection) -> sqlx::Result<bool> {
-    let value = sqlx::query_scalar!(
-        "DELETE FROM settings WHERE key = ? RETURNING value",
-        CONFIRM_REMOVAL
-    )
-    .fetch_optional(&mut *db)
-    .await?;
+    take_confirmation_for(db, CONFIRM_REMOVAL).await
+}
+
+pub(crate) async fn take_confirmation_for(
+    db: &mut SqliteConnection,
+    key: &str,
+) -> sqlx::Result<bool> {
+    let value = sqlx::query_scalar!("DELETE FROM settings WHERE key = ? RETURNING value", key)
+        .fetch_optional(&mut *db)
+        .await?;
     Ok(value.is_some_and(|v| v == "true"))
 }
 

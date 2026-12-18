@@ -9,6 +9,7 @@ use axum::middleware::from_fn_with_state;
 use axum::routing::{MethodFilter, MethodRouter, on};
 use melodico_core::access::{Library, Permission};
 
+mod audiobooks;
 mod library;
 mod playlists;
 
@@ -138,6 +139,7 @@ pub fn table() -> Vec<Route> {
     ];
     table.extend(admin_routes());
     table.extend(radio_routes());
+    table.extend(audiobooks::routes());
     table.extend(library::routes().into_iter().chain(playlists::routes()));
     table
 }
@@ -216,6 +218,12 @@ fn admin_routes() -> Vec<Route> {
             "/admin/radio/catalog",
             Admin,
             admin::radio_catalog_state,
+        ),
+        route(
+            M::POST,
+            "/admin/audiobooks/confirm-removal",
+            Admin,
+            admin::confirm_audiobook_removal,
         ),
         route(
             M::POST,

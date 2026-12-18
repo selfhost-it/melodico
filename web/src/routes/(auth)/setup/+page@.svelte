@@ -325,5 +325,23 @@
       padding-right: 20px;
       padding-left: 20px;
     }
+
+    footer {
+      align-items: flex-end;
+    }
+
+    .next {
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+      text-align: right;
+    }
+  }
+
+  @media (max-width: 375px) {
+    .back,
+    .primary {
+      padding-inline: 14px;
+    }
   }
 </style>

@@ -3,7 +3,8 @@
   import { resolve } from '$app/paths';
   import { page, updated } from '$app/state';
   import { Dialog } from 'bits-ui';
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
+  import { appBook } from '../../lib/audiobooks/player.svelte';
   import { toast } from '../../lib/components/toast.svelte';
   import Toaster from '../../lib/components/Toaster.svelte';
   import DeezerSearch from '../../lib/deezer/DeezerSearch.svelte';
@@ -16,6 +17,7 @@
   import { setupPwa } from '../../lib/pwa/pwa';
   import { listen, meQuery, prefsQuery, savePrefs, serverQuery } from '../../lib/shell/session';
   import Sidebar from '../../lib/shell/Sidebar.svelte';
+  import { setTopBarHeight } from '../../lib/shell/topbar';
   import TopBar from '../../lib/shell/TopBar.svelte';
   import type { LayoutProps } from './$types';
 
@@ -62,12 +64,22 @@
     if (signedIn) return startPlayer({ queue: music });
   });
 
+  // The account can lose access while a file is still buffered.
+  $effect(() => {
+    const allowed = me.data?.libraries.includes('audiobooks') ?? false;
+    untrack(() => appBook().setAllowed(allowed));
+  });
+
+  onDestroy(() => appBook().setAllowed(false));
+
   // Installable only over HTTPS.
   $effect(() => {
     if (server.data) void setupPwa(server.data.secure_context);
   });
 
   let drawer = $state(false);
+  let topbarHeight = $state(0);
+  setTopBarHeight(() => topbarHeight);
   afterNavigate(() => (drawer = false));
 
   // SvelteKit polls for a new build (kit.version.pollInterval), and a new service worker asks at once
@@ -89,6 +101,18 @@
       deezer?.show();
     })
   );
+
+  // WebKit can leave the keyboard focus under a sticky heading even with scroll-margin-top.
+  // Correct only an obscured control, after native focus scrolling and outside virtual lists.
+  function revealFocus({ target }: FocusEvent) {
+    if (!(target instanceof HTMLElement) || target.closest('.list-page, .scroller')) return;
+    requestAnimationFrame(() => {
+      if (!target.matches(':focus-visible')) return;
+      const margin = parseFloat(getComputedStyle(target).scrollMarginTop);
+      const top = target.getBoundingClientRect().top;
+      if (margin > 0 && top < margin) window.scrollBy(0, top - margin);
+    });
+  }
 
   function skip(event: MouseEvent) {
     event.preventDefault();
@@ -113,9 +137,9 @@
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
-    <div class="content">
-      <TopBar ondrawer={() => (drawer = true)} />
-      <main id="main" tabindex="-1">
+    <div class="content" style:--topbar-height="{topbarHeight}px">
+      <TopBar bind:height={topbarHeight} ondrawer={() => (drawer = true)} />
+      <main id="main" tabindex="-1" onfocusin={revealFocus}>
         <Banners admin={me.data.role === 'admin'} />
         {@render children()}
       </main>
@@ -160,8 +184,24 @@
   }
 
   main {
+    --title-height: 3.25rem;
+    --covered: var(--topbar-height);
     padding: 40px 40px 56px;
     outline: none;
+  }
+
+  main:has(> :global(h1.pinned)) {
+    /* Anchoring to the content below a shrinking two-line title can undo the scroll
+       and repeatedly switch the title between its full and compact sizes. */
+    overflow-anchor: none;
+    --covered: calc(var(--topbar-height) + var(--title-height));
+  }
+
+  /* The pinned title already sits below the player. Giving it a margin would scroll the
+     page on Back. ListPage and virtual rows manage focus in their own scroll areas. */
+  main:not(:has(> :global(.list-page)))
+    :global(:is(a, button, input, textarea, select, [tabindex]):not(.pinned, .scroller *)) {
+    scroll-margin-top: calc(var(--covered) + var(--space-2));
   }
 
   :global(.drawer) {

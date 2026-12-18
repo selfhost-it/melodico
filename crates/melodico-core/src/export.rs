@@ -17,6 +17,7 @@ use tokio::io::{AsyncWriteExt, BufWriter};
 use crate::db::Db;
 use crate::jobs::{Job, JobFn, Progress};
 
+mod audiobooks;
 mod deezer;
 mod playlists;
 mod radio;
@@ -56,6 +57,8 @@ pub const SECTIONS: &[Section] = &[
     radio::RADIO_STATIONS,
     radio::RADIO_FAVORITES,
     radio::RADIO_HISTORY,
+    audiobooks::PROGRESS,
+    audiobooks::BOOKMARKS,
 ];
 
 /// The users, without their password hashes.

@@ -11,6 +11,7 @@ trap 'rm -rf "$dir"' EXIT
 # the EXIT trap runs.
 trap 'exit 143' TERM INT
 "$root/target/debug/synthlib" --profile edge --out "$dir/music" >/dev/null
+"$root/target/debug/synthlib" --profile audiobooks --out "$dir/books" >/dev/null
 # A tone of 60 s for the player (tests/player.spec.ts): the tracks of the edge profile last 1 to 3 s.
 mkdir "$dir/music/Player"
 ffmpeg -nostdin -loglevel error -f lavfi -i sine=frequency=440:duration=60 -metadata title=Lungo \
@@ -27,6 +28,7 @@ MELODICO_RADIO_BROWSER__SERVERS='["http://127.0.0.1:9/"]' \
   MELODICO_DEEZER__API_URL=http://127.0.0.1:9/ \
   MELODICO_JOBS__SCHEDULED=false \
   MELODICO_DATA_DIR="$dir/data" \
+  MELODICO_AUDIOBOOKS_DIR="$dir/books" \
   MELODICO_MUSIC_DIR="$dir/music" \
   MELODICO_LISTEN="127.0.0.1:$port" \
   MELODICO_INITIAL_ADMIN__USERNAME="$E2E_USERNAME" \

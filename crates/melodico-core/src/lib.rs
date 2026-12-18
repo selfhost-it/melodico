@@ -3,6 +3,7 @@
 pub mod access;
 pub mod ai;
 pub mod app_keys;
+pub mod audiobooks;
 pub mod backup;
 pub mod catalog;
 pub mod color;

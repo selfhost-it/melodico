@@ -1,5 +1,7 @@
 //! The `melodico` binary.
 
+mod libraries;
+
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -18,7 +20,6 @@ use melodico_media::radio::Streams;
 use melodico_media::transcode::Transcoder;
 use melodico_providers::deezer::{self, Archive, Deezer};
 use melodico_providers::radio_browser::Clicks;
-use melodico_scanner::watch::Status;
 use melodico_server::ai::Ai;
 use melodico_server::limits::Limits;
 use melodico_server::oidc::Oidc;
@@ -143,22 +144,6 @@ fn providers(db: &Db, config: &Config) -> Result<(Arc<Logos>, Arc<Streams>, Arch
     Ok((Arc::new(logos), Arc::new(streams), deezer(db, config)?))
 }
 
-/// The file watcher of the music folder, if there is one, and its status.
-fn watch(config: &Config, db: &Db, jobs: &Jobs, stopping: &CancellationToken) -> Status {
-    let status = Status::default();
-    if let Some(music_dir) = config.music_dir.clone() {
-        let stop = stopping.clone().cancelled_owned();
-        tokio::spawn(melodico_scanner::watch::run(
-            db.clone(),
-            jobs.clone(),
-            music_dir,
-            status.clone(),
-            stop,
-        ));
-    }
-    status
-}
-
 /// The transcoder, if ffmpeg and its encoders are there; else tracks play as their original
 /// files, and the log says why.
 async fn transcoder(config: &Config) -> Option<Arc<Transcoder>> {
@@ -237,9 +222,7 @@ async fn serve(config: &Config) -> ExitCode {
     };
     // Once the address is ours: a second instance that cannot listen leaves the jobs alone.
     let events = Events::default();
-    let (data_dir, music_dir) = (&config.data_dir, config.music_dir.as_deref());
-    let radio = config.radio_browser.servers.clone();
-    let kinds = melodico_server::job_kinds(&db, &events, data_dir, music_dir, radio);
+    let kinds = libraries::kinds(&db, &events, config);
     let Ok(jobs) = Jobs::new(db.clone(), events.clone(), kinds)
         .await
         .inspect_err(|e| tracing::error!("{e}"))
@@ -255,7 +238,7 @@ async fn serve(config: &Config) -> ExitCode {
     let stopping = CancellationToken::new();
     let scheduler = tokio::spawn(schedule::run(jobs.clone(), stopping.clone(), config.jobs));
     tokio::spawn(oidc.clone().keep_discovering(stopping.clone()));
-    let watcher = watch(config, &db, &jobs, &stopping);
+    let watcher = libraries::watch(config, &db, &jobs, &stopping);
     log_listening(config, &listener);
     let metrics = metrics_listener.map(|l| serve_metrics(config, l, &db, &stopping));
     let state = AppState {

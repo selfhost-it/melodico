@@ -49,7 +49,8 @@ Each kind of user data has its section, with the tables it covers:
 | `radio_stations` | personal stations: `id`, `owner_id`, `name`, `url`, `homepage`, `logo`, `published`, `created_at` |
 | `radio_favorites` | per user: `station` (radio-browser `uuid` or the id of a personal station), `position`, `created_at` |
 | `radio_history` | one row per start of a station: `user_id`, `station`, `started_at` |
-| audiobooks | progress and bookmarks, in a later version |
+| `audiobook_progress` | per user and book, including title, zero-based chapter, absolute position in milliseconds, start and update times (Unix seconds), and finished (1 or 0) |
+| `audiobook_bookmarks` | bookmark id, user and book ids, title, zero-based chapter, absolute position in milliseconds, optional note and creation time (Unix seconds) |
 
 The section `users` holds one object per user with `id`, `username`, `display_name`, `email`,
 `role`, `perm_overrides` and `prefs` (JSON objects), `lib_music`, `lib_audiobooks` and `lib_radio` (1 or

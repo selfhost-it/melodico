@@ -228,7 +228,9 @@ radio-browser.
 
 ## Radio page
 
-The page `/radio` browses the catalog in one card: a map, a bar with the place chosen, and the stations of
+On a map up to 640 px wide, the shuffle button and the hint sit below the drawing so that all markers remain reachable.
+
+The page `/radio` browses the catalog in one card: a bar with the place chosen, a map, and the stations of
 that place. The place has three levels, continent, country and place, and the map and the bar always show
 the same one. The map is drawn in the browser with `d3-geo` (projection Natural Earth) from the countries
 of `world-atlas` 110m (TopoJSON, through `topojson-client`), bundled with the app: no CDN, no tile server.
@@ -246,7 +248,7 @@ Antarctica is left out.
   latitude on any screen. Countries and places without coordinates are in the bar only, and the bar holds
   every choice of the map. A place chosen comes to the middle, at the zoom of the map or of its country,
   whichever is closer.
-- **Place bar** (`web/src/lib/radio/PlaceBar.svelte`). Under the map, one selector per level: each lists the
+- **Place bar** (`web/src/lib/radio/PlaceBar.svelte`). Above the map, one selector per level: each lists the
   places of its level with their stations, the most first, after "Tutti i continenti", "Tutti i paesi" or
   "Tutti i luoghi". A choice clears the levels below it. The last selector lists the 60 places of the
   country with the most stations, and the place chosen when it has fewer; "Tutti i luoghi" also holds the

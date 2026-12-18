@@ -6,10 +6,7 @@
   import { m } from '../paraglide/messages';
   import { signOut, type Me } from './session';
 
-  /**
-   * The user at the bottom of the sidebar and their menu: the Users page (admins), sign in as another
-   * user, profile and preferences, sign out.
-   */
+  /** The account menu at the bottom of the sidebar. Only admins manage the server. */
   let { me, collapsed = false }: { me: Me; collapsed?: boolean } = $props();
 
   const roles = { admin: m.role_admin, user: m.role_user, listener: m.role_listener };
@@ -27,20 +24,17 @@
   </DropdownMenu.Trigger>
   <DropdownMenu.Portal>
     <DropdownMenu.Content class="menu user-menu" side="top" align="start" sideOffset={8}>
-      {#if me.role === 'admin'}
-        <!-- For privacy the menu lists no users of the server. The admin gets this item, which opens
-             the Users page; "Cambia utente" signs out and opens the sign-in page. -->
-        <DropdownMenu.Item class="menu-item" onSelect={() => goto(resolve('/(app)/users'))}>
-          <Icon name="users" size={18} />{m.user_users()}
-        </DropdownMenu.Item>
-        <DropdownMenu.Separator class="menu-separator" />
-      {/if}
-      <DropdownMenu.Item class="menu-item" onSelect={signOut}>
-        <Icon name="plus" size={18} />{m.user_switch()}
-      </DropdownMenu.Item>
       <DropdownMenu.Item class="menu-item" onSelect={() => goto(resolve('/(app)/profile'))}>
-        <Icon name="user" size={18} />{m.user_profile()}
+        <Icon name="user" size={18} />{m.nav_profile()}
       </DropdownMenu.Item>
+      {#if me.role === 'admin'}
+        <DropdownMenu.Item
+          class="menu-item"
+          onSelect={() => goto(resolve('/(app)/settings/[...section]', { section: '' }))}
+        >
+          <Icon name="settings" size={18} />{m.nav_settings()}
+        </DropdownMenu.Item>
+      {/if}
       <DropdownMenu.Item class="menu-item" onSelect={signOut}>
         <Icon name="sign-out" size={18} />{m.user_sign_out()}
       </DropdownMenu.Item>

@@ -57,6 +57,11 @@ impl Original {
     /// Opens the file at `path`.
     pub async fn open(path: &Path) -> io::Result<Original> {
         let file = File::open(path).await?;
+        Self::from_file(file).await
+    }
+
+    /// Prepare a file already opened under its library root.
+    pub async fn from_file(file: File) -> io::Result<Original> {
         let meta = file.metadata().await?;
         if !meta.is_file() {
             return Err(io::Error::new(io::ErrorKind::NotFound, "not a file"));

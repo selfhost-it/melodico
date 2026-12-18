@@ -1,3 +1,4 @@
+import { appBook } from '../audiobooks/player.svelte';
 import { appRadio, type Radio } from '../radio/listen.svelte';
 import type { Player } from './player.svelte';
 
@@ -59,10 +60,30 @@ export function shortcutOf(event: Key): Shortcut | undefined {
  * Does `shortcut` on `player`, or on the station `radio` shows (no seek, previous and next
  * go round the favorites); `help` is the caller's. False when there is nothing to do.
  */
-export function run(shortcut: Shortcut, player: Player, radio: Radio = appRadio()): boolean {
+export function run(
+  shortcut: Shortcut,
+  player: Player,
+  radio: Radio = appRadio(),
+  book = appBook()
+): boolean {
   const engine = player.engine;
-  const station = radio.live(!!engine.track);
-  if (shortcut === 'help' || !(engine.track || station)) return false;
+  if (book.detail) {
+    if (shortcut === 'toggle') {
+      book.toggle();
+      return true;
+    }
+    if (
+      shortcut === 'back' ||
+      shortcut === 'forward' ||
+      shortcut === 'previous' ||
+      shortcut === 'next'
+    ) {
+      book.move(shortcut);
+      return true;
+    }
+  }
+  const station = book.detail ? null : radio.live(!!engine.track);
+  if (shortcut === 'help' || !(book.detail || engine.track || station)) return false;
   const volume = (step: number) => engine.setVolume(Math.round((engine.volume + step) * 100) / 100);
   if (station) {
     if (shortcut === 'back' || shortcut === 'forward') return false;

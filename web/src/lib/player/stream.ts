@@ -44,8 +44,12 @@ export function support(audio: Audio): Support {
  * between the original file and a transcode. `offset` (seconds) starts a transcode there.
  */
 export function streamUrl(id: number, { opus, unplayable }: Support, offset = 0): string {
+  return `/api/tracks/${id}/stream?${streamQuery({ opus, unplayable }, offset)}`;
+}
+
+export function streamQuery({ opus, unplayable }: Support, offset = 0): string {
   const query = new URLSearchParams({ quality: 'auto', opus });
   if (unplayable.length) query.set('unplayable', unplayable.join(','));
   if (offset > 0) query.set('offset', offset.toFixed(3));
-  return `/api/tracks/${id}/stream?${query}`;
+  return query.toString();
 }

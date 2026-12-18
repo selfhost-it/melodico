@@ -34,6 +34,7 @@
     display: flex;
     align-items: flex-end;
     justify-content: space-between;
+    column-gap: 12px;
   }
 
   h2 {
@@ -45,6 +46,7 @@
     display: flex;
     align-items: center;
     min-height: 44px;
+    white-space: nowrap;
     color: var(--text-3);
     font-size: var(--font-size-md);
     font-weight: 600;

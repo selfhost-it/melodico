@@ -467,3 +467,28 @@ client is slow, so the memory stays that of a few chunks, whatever the size of t
   server, ends the answer with an error, so the client sees a failed download, never a cut ZIP that
   looks whole.
 - The download has no API timeout; it ends when the client leaves or the server shuts down.
+
+## Audiobook playback
+
+The web app pauses music and keeps its queue and position when a book starts. A separate audio
+element shares the volume and mute settings. Starting music or radio releases the book.
+
+Book positions are absolute milliseconds. Within a chapter the file position is the book position
+minus the chapter start plus its file offset. At an exact boundary the next chapter owns the
+position. An internal chapter uses the same stream. At the end of a file playback opens the next
+file at its first chapter. Seeking uses the same stream negotiation as music.
+
+The browser writes changed progress every 15 seconds, on pause and on completion. On page hide,
+a keepalive PUT sends any unsaved change. Viewing a book does not change progress.
+
+Open the audiobook player in the top bar to see the current chapter, elapsed and remaining chapter
+time, a seek bar, bookmarks, volume and the chapter list. Left and Right move back 15 seconds and
+forward 30 seconds across chapter and file boundaries. Shift with those arrows selects the previous
+or next chapter. Space toggles playback outside controls. The speed selector ranges from 0.75× to
+2.5× in steps of 0.25×. The browser preserves pitch and the rate follows the book across files and
+pauses in this session. Music and radio keep their normal speed.
+
+On browsers with Media Session, the chapter is the track, the book is the album and the authors
+are the artists. The system timeline seeks within the chapter. The system skip and chapter buttons
+follow the same rules as the keyboard. Return to music closes the book and reveals the paused
+queue. Play resumes that queue. Losing access to Audiobooks releases a buffered book too.

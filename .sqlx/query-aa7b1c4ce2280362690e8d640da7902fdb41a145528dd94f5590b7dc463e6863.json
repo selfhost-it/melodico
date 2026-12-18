@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT json_object(\n            'user_id', p.user_id, 'book_id', p.book_id, 'title', b.title,\n            'position_ms', p.position_ms, 'chapter_idx', p.chapter_idx,\n            'started_at', p.started_at, 'updated_at', p.updated_at, 'finished', p.finished\n        ) AS \"row!: String\"\n        FROM audiobook_progress p JOIN audiobooks b ON b.id=p.book_id\n        ORDER BY p.user_id,p.book_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "row!: String",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "aa7b1c4ce2280362690e8d640da7902fdb41a145528dd94f5590b7dc463e6863"
+}
