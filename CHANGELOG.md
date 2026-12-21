@@ -3,6 +3,13 @@
 Every release of melodico: what changed for the people who install and use it. Versions follow
 [SemVer](https://semver.org).
 
+## [0.1.0-rc.15] - 2026-12-21
+
+### Features
+
+- The image is also tagged `latest` on Docker Hub and GHCR, and `latest` follows every release,
+  release candidates included: `docker pull slfhst/melodico:latest` gets the newest version.
+
 ## [0.1.0-rc.14] - 2026-12-21
 
 ### Features

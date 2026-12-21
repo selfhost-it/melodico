@@ -106,9 +106,10 @@ Each release publishes the image for `linux/amd64` and `linux/arm64` on Docker H
 docker pull slfhst/melodico:<version>     # for example 0.1.0; no login
 ```
 
-A stable version also moves `:<major>.<minor>` and `:latest`; a release candidate (`0.1.0-rc.N`) moves
-nothing else. Pin a version: `latest` changes under you at the next release. The same image, with the same
-digest, is also `ghcr.io/selfhost-it/melodico:<version>` ([release.md](../release.md#release-pipeline)).
+Every release also moves `:latest`, release candidates (`0.1.0-rc.N`) included, and a stable version also
+moves `:<major>.<minor>`. `latest` is the quickest way to try melodico, but it changes under you at the next
+release: pin a version to choose when you upgrade. The same image, with the same digest, is also
+`ghcr.io/selfhost-it/melodico:<version>` ([release.md](../release.md#release-pipeline)).
 
 ## Permissions
 

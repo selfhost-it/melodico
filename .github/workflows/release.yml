@@ -3,8 +3,8 @@
 # - the tests, natively on x86_64 and on aarch64 (a real ARM runner);
 # - the binaries for x86_64 and aarch64 Linux, in tar.gz archives with SHA256SUMS;
 # - the image ghcr.io/<owner>/melodico for linux/amd64 and linux/arm64: each architecture builds natively and
-#   pushes by digest, then one manifest gets the tags <version>, and for a stable version <major.minor> and
-#   latest. Nothing is tagged before the tests pass;
+#   pushes by digest, then one manifest gets the tags <version> and latest, and for a stable version also
+#   <major.minor>. Nothing is tagged before the tests pass;
 # - the same manifest, copied as it is, to Docker Hub as DOCKER_HUB_IMAGE with the same tags, with the
 #   secrets DOCKER_HUB_USR and DOCKER_HUB_PWD of the repository: without them the job fails;
 # - the GitHub Release, with the section of the version in CHANGELOG.md and the archives.

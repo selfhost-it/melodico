@@ -3,8 +3,8 @@
 # run and are tested outside GitHub too. Run from anywhere in the repository:
 #   tools/release-ci version <tag>                       the version of a release tag, vX.Y.Z or vX.Y.Z-rc.N;
 #                                                        fails unless it is the version in Cargo.toml
-#   tools/release-ci image-tags <image> <version>        the image tags, one per line: <version>, and for a
-#                                                        stable version also <major.minor> and latest
+#   tools/release-ci image-tags <image> <version>        the image tags, one per line: <version>, for a stable
+#                                                        version also <major.minor>, and latest
 #   tools/release-ci notes <version> [<image>]...        the section of <version> in CHANGELOG.md, then a
 #                                                        Docker section with docker pull <image>:<version>
 #   tools/release-ci docker-hub-login                    docker login to Docker Hub with the variables
@@ -28,11 +28,11 @@ usage() { die "usage: tools/release-ci version|image-tags|notes|docker-hub-login
 manifest() { docker buildx imagetools inspect --format '{{json .Manifest}}' "$1"; }
 image_tags() {
   echo "$1:$2"
-  # A pre-release moves no other tag.
+  # A pre-release moves latest too, but not major.minor.
   if [[ $2 != *-* ]]; then
     echo "$1:${2%.*}"
-    echo "$1:latest"
   fi
+  echo "$1:latest"
 }
 
 cmd=${1:-}

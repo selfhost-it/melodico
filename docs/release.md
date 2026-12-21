@@ -53,20 +53,23 @@ and its package:
    gh release edit v0.1.0 --prerelease --title 'Withdrawn: melodico 0.1.0' --notes-file notes.md
    ```
 
-2. A stable version moved `:latest` and `:<major>.<minor>` on both registries: point them back at the
-   previous good version until the fix is out, logged in to both (`docker login ghcr.io`, `docker login
-   docker.io`):
+2. Every version moved `:latest` on both registries, and a stable version `:<major>.<minor>` too. Until the
+   fix is out, point `:latest` back at the previous good version, release candidate or stable, and
+   `:<major>.<minor>` at the previous stable version of the same `<major>.<minor>`, never at a release
+   candidate; without one, leave `:<major>.<minor>` where it is. Logged in to both (`docker login ghcr.io`,
+   `docker login docker.io`):
 
    ```sh
    for image in ghcr.io/selfhost-it/melodico docker.io/slfhst/melodico; do
-     docker buildx imagetools create --tag "$image:latest" --tag "$image:<major>.<minor>" \
-       "$image:<previous version>"
+     docker buildx imagetools create --tag "$image:latest" "$image:<previous good version>"
+     # Only with a previous stable version of the same <major>.<minor>:
+     docker buildx imagetools create --tag "$image:<major>.<minor>" "$image:<previous stable version>"
    done
    ```
 
-   With a previous good version of another `<major>.<minor>`, move `:latest` only, and leave
-   `:<major>.<minor>` of the withdrawn version where it is. The tag of the version itself stays, so that
-   installs pinned to it keep working and can be upgraded on purpose.
+   The tag of the version itself stays, so that installs pinned to it keep working and can be upgraded on
+   purpose. An install that follows `:latest` and already started a version that migrated its database
+   cannot start the older one: see [upgrade.md](upgrade.md#going-back).
 3. A vulnerability also gets a GitHub security advisory ([SECURITY.md](../SECURITY.md)), published with the
    fixed version. Only when the image itself does harm, delete that version from the package settings of
    GHCR and from the tags of `slfhst/melodico` on Docker Hub, and say so in the advisory.
@@ -83,7 +86,7 @@ action and no secret besides `GITHUB_TOKEN`, `DOCKER_HUB_USR` and `DOCKER_HUB_PW
 | Tests | `cargo nextest run --workspace` on `ubuntu-24.04` and on the ARM runner `ubuntu-24.04-arm`; nextest, `ffmpeg`, `wavpack` and `mac` come from the nixpkgs of `flake.lock` |
 | Binary | `cargo build --release` natively on both runners; `melodico-<version>-<x86_64\|aarch64>-linux.tar.gz` with the binary, `LICENSE`, `README.md` and the examples of `deploy/` (configuration, environment file, systemd unit) |
 | Image | The [Dockerfile](../Dockerfile) built natively for `linux/amd64` and `linux/arm64`, each pushed to GHCR by digest, untagged |
-| Image tags | After the tests: one multi-arch manifest `ghcr.io/selfhost-it/melodico:<version>`; a stable version also moves `:<major>.<minor>` and `:latest`, a release candidate moves nothing else. Then the same manifest, copied as it is (no new build), to `docker.io/slfhst/melodico` with the same tags; each tag checked for the digest of GHCR, `linux/amd64` and `linux/arm64` |
+| Image tags | After the tests: one multi-arch manifest `ghcr.io/selfhost-it/melodico:<version>`, which also moves `:latest`, release candidates included; a stable version also moves `:<major>.<minor>`. Then the same manifest, copied as it is (no new build), to `docker.io/slfhst/melodico` with the same tags; each tag checked for the digest of GHCR, `linux/amd64` and `linux/arm64` |
 | Pull and run | `docker pull` and `melodico --version` of the new tag on amd64 and arm64, from GHCR and from Docker Hub without login |
 | GitHub Release | The archives, `SHA256SUMS` and, as notes, the section of the version in `CHANGELOG.md` and the `docker pull` of Docker Hub, then of GHCR; a release candidate is a pre-release |
 
