@@ -12,6 +12,7 @@
     hint,
     error,
     invalid = false,
+    size = 'md',
     autocomplete
   }: {
     label: string;
@@ -19,6 +20,7 @@
     hint?: string;
     error?: string;
     invalid?: boolean;
+    size?: 'md' | 'lg';
     autocomplete: 'current-password' | 'new-password';
   } = $props();
 
@@ -27,7 +29,7 @@
   const note = $derived(error ?? hint);
 </script>
 
-<div class="field">
+<div class="field" class:large={size === 'lg'}>
   <label for={id}>{label}</label>
   <div class="box">
     <input
@@ -86,6 +88,19 @@
     border-color: var(--danger);
   }
 
+  .large input {
+    height: var(--control-height-lg);
+    padding: 0 56px 0 16px;
+    border-radius: var(--radius-2xl);
+    font-size: 1rem;
+  }
+
+  .large input:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+  }
+
   .eye {
     position: absolute;
     top: 2px;
@@ -99,6 +114,11 @@
     background: transparent;
     color: var(--text-muted);
     cursor: pointer;
+  }
+
+  .large .eye {
+    top: 4px;
+    right: 4px;
   }
 
   .eye:hover {

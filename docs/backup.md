@@ -31,13 +31,51 @@ rsync…):
 | --- | --- | --- |
 | The snapshots | `{data_dir}/backups/` | The database: library, users, plays, ratings, playlists, settings. Copy a snapshot, not the live `melodico.db`, which changes while you copy it |
 | The master key | `{data_dir}/secrets/master.key`, the file of `master_key_file` or `MELODICO_MASTER_KEY` | Opens the secrets stored in the database (the keys of the Subsonic apps) |
-| Files of melodico | `{data_dir}/deezer/`, `{data_dir}/playlists/covers/`, `{data_dir}/radio/`, `{data_dir}/exports/` | Imported Deezer data and covers, playlist covers, the radio catalog, the exports of the users |
+| Files of melodico | `{data_dir}/deezer/`, `{data_dir}/openlibrary/`, `{data_dir}/playlists/covers/`, `{data_dir}/audiobooks/authors/`, `{data_dir}/radio/`, `{data_dir}/exports/` | Imported Deezer and Open Library data and images, playlist covers, author portraits, the radio catalog, the exports of the users |
 | The configuration | `melodico.toml` and the environment file, or the NixOS configuration | The settings that are not in the database, and the secrets |
 
 `{data_dir}/cache/` needs no backup: melodico builds it again. Your music is yours to back up: melodico
 only reads it.
 
 ## Restore
+
+### On a running server
+
+The backup directory can be a symbolic link to another disk. Only readable, regular snapshot
+files are offered. Hard links are supported, but a symbolic link to a file is skipped.
+
+1. As an administrator, open **Settings → Library management → Backup**.
+2. Under **Restore**, check the time of the latest server backup and the number of copies kept.
+   Restore is unavailable until a snapshot exists. A JSON export cannot restore the database.
+3. Choose **Restore…** and check the time again. Press Escape or choose **Cancel** to leave the
+   database alone. Choose **Restore now** to replace it. Playback stops during the restart.
+4. Keep the browser tab open. When the app reconnects it reports the outcome, even if you have
+   left Settings. Reloading the tab resumes tracking. Signing out clears the pending notification
+   without stopping the server job. If the restored database predates your session, sign in
+   again as an administrator in the same tab to see the result.
+
+Only the process that applied the backup can confirm it. If the server restarts again before
+you sign back in, the page can report that the backup was not applied even if it succeeded.
+Check the startup log and compare the accounts and settings with the snapshot before retrying.
+
+The server checks a private copy, then backs up the current database under the usual retention policy. Allow
+space for both copies. The safety backup becomes the newest snapshot, even with one copy kept.
+A backup in the same minute can reuse the selected name. To go back, restore the newest snapshot
+before the next backup runs. The startup backup is skipped on this restart.
+
+If preparation fails, the server stays online with the current database. Otherwise it shuts down
+cleanly and exits with code 75. Docker Compose with `restart: unless-stopped` and the supplied systemd
+and NixOS services restart it automatically. If you run the binary directly, start it again with
+the same configuration. On startup melodico replaces the database, clears its old SQLite journals
+and applies any pending migrations. If replacement fails, check the log and the file ending in
+`.failed` in the data directory. The previous database stays in use.
+
+Accounts, settings, sessions and app keys return to their state at the time of the snapshot.
+Sessions and keys created since then disappear, and revocations made since then can be undone.
+You may have to sign in again. The master key, audio files and other files outside the database
+stay as they are.
+
+### Manual restore
 
 On a new server, first put back the files of [What to back up](#what-to-back-up), then:
 

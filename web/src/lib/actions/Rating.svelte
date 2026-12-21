@@ -6,7 +6,7 @@
   import { rate, shown, type Kind } from './userdata.svelte';
 
   /**
-   * "Il tuo voto" of a track, an album or an artist: saved at once, back on a refusal. A listener does
+   * "Il tuo voto" of a track, album, artist or audiobook: saved at once, back on a refusal. A listener does
    * not see it. `label` names the group (by default "Voto per {title}").
    */
   let {

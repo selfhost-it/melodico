@@ -12,7 +12,7 @@ use rustix::fs::{Mode, OFlags, openat};
 use std::{
     fs::File,
     io::{self, Read},
-    path::{Component, Path as FsPath},
+    path::{Component, Path as FsPath, PathBuf},
 };
 
 use crate::{
@@ -27,11 +27,15 @@ use crate::{
 };
 
 /// Walk by directory descriptor, never following a symlink, including at the last component.
-async fn open(state: &AppState, path: String) -> Result<File, ApiError> {
+pub(super) async fn open(state: &AppState, path: impl Into<PathBuf>) -> Result<File, ApiError> {
     let root = state.audiobooks_dir.clone().ok_or(Error::NotFound)?;
+    open_beneath(root, path.into()).await
+}
+
+async fn open_beneath(root: PathBuf, path: PathBuf) -> Result<File, ApiError> {
     tokio::task::spawn_blocking(move || {
         let mut file = File::open(root).ok()?;
-        let mut parts = FsPath::new(&path).components().peekable();
+        let mut parts = path.components().peekable();
         while let Some(part) = parts.next() {
             let Component::Normal(name) = part else {
                 return None;
@@ -145,7 +149,18 @@ pub(crate) async fn image(
     ApiError,
 > {
     let (source, path, hash) = audiobooks::cover(&state.db, id).await?;
-    let file = open(state, path).await?;
+    let file = if source == "openlibrary" {
+        if path.is_empty() || !path.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(Error::NotFound.into());
+        }
+        open_beneath(
+            state.data_dir.clone(),
+            format!("openlibrary/covers/{path}.jpg").into(),
+        )
+        .await?
+    } else {
+        open(state, path).await?
+    };
     let expected = hash.clone();
     Ok((hash, move || {
         let missing = || io::Error::from(io::ErrorKind::NotFound);

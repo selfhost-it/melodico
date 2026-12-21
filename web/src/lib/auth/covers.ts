@@ -58,3 +58,22 @@ export function madeUpCover(colors: number, shape: number) {
   // The rings of shape 4 cut the background out of the first circle.
   return { bg, first: style(s1, c1), second: style(s2, shape === 4 ? bg : c2) };
 }
+
+/** Size the grid around the inverse-rotated viewport, with room for its gaps and drift. */
+export function wallLayout(width: number, height: number, phone: boolean) {
+  const angle = (8 * Math.PI) / 180;
+  const wallHeight = phone ? 200 : height;
+  const gap = Math.min(20, Math.max(10, width * 0.01));
+  const tiltedWidth = width * Math.cos(angle) + wallHeight * Math.sin(angle);
+  const tiltedHeight = wallHeight * Math.cos(angle) + width * Math.sin(angle);
+  const insetX = Math.ceil(Math.max(phone ? 40 : 60, (tiltedWidth - width) / 2 + gap));
+  const insetY = Math.ceil(Math.max(phone ? 0 : 80, (tiltedHeight - wallHeight) / 2 + gap));
+
+  const across = width + 2 * insetX;
+  const column = Math.min(220, Math.max(96, width * 0.09));
+  const columns = phone ? 5 : Math.floor((across + gap) / (column + gap));
+  const size = (across - gap * (columns - 1)) / columns;
+  const down = wallHeight + 2 * insetY + 120;
+  const count = columns * Math.ceil((down + gap) / (size + gap));
+  return { wallHeight, gap, insetX, insetY, columns, count };
+}

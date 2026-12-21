@@ -7,8 +7,8 @@
    * The card of an album, artist or playlist in a grid: cover, title link, subtitle and a
    * play button that shows on hover and focus, and always on the item that plays (`current`). The
    * cover opens the same page as the title: a pointer and touch target only, out of the tab order and
-   * the accessibility tree, so the keys and screen readers meet one link per card. `artist` links the
-   * name at the start of the subtitle to the page of the artist.
+   * the accessibility tree, so the keys and screen readers meet one link for the title. `artist`
+   * links the artist or renders a snippet for multiple credits at the start of the subtitle.
    * `overlay` adds more on the cover. `tabindex` lets a virtualized grid rove the focus.
    */
   let {
@@ -17,6 +17,7 @@
     artist,
     href,
     src,
+    ratio,
     playLabel,
     onplay,
     playing = false,
@@ -26,9 +27,10 @@
   }: {
     title: string;
     subtitle?: string;
-    artist?: { name: string; href: string };
+    artist?: { name: string; href: string } | Snippet;
     href: string;
     src?: string;
+    ratio?: string;
     playLabel?: string;
     onplay?: () => void;
     playing?: boolean;
@@ -41,7 +43,9 @@
 <article class="card" class:current={current || playing}>
   <div class="art">
     <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves href -->
-    <a {href} class="art-link" tabindex="-1" aria-hidden="true"><Cover {src} seed={title} /></a>
+    <a {href} class="art-link" tabindex="-1" aria-hidden="true">
+      <Cover {src} {ratio} seed={title} />
+    </a>
     {#if onplay}
       <button type="button" class="play" aria-label={playLabel} onclick={onplay} {tabindex}>
         <Icon name={playing ? 'pause' : 'play'} />
@@ -54,10 +58,12 @@
     <a {href} class="title" {tabindex}>{title}</a>
     {#if artist}
       <p class="subtitle">
-        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves href -->
-        <a href={artist.href} class="artist" {tabindex}>{artist.name}</a>{subtitle
-          ? ` · ${subtitle}`
-          : ''}
+        {#if typeof artist === 'function'}
+          {@render artist()}
+        {:else}
+          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves href -->
+          <a href={artist.href} class="artist" {tabindex}>{artist.name}</a>
+        {/if}{subtitle ? ` · ${subtitle}` : ''}
       </p>
     {:else if subtitle}<p class="subtitle">{subtitle}</p>{/if}
   </div>

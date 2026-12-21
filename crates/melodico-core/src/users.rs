@@ -29,6 +29,7 @@ pub struct Credentials {
 
 /// How the user signs in, for changes to the account. No `Debug`: the hash stays out of the logs.
 pub struct Account {
+    pub created_at: i64,
     pub username: String,
     /// None for a user of OIDC only.
     pub password_hash: Option<String>,
@@ -127,7 +128,7 @@ pub async fn credentials(db: &Db, username: &str) -> sqlx::Result<Option<Credent
 pub async fn account(db: &Db, id: i64) -> sqlx::Result<Option<Account>> {
     sqlx::query_as!(
         Account,
-        r#"SELECT username, password_hash, oidc_subject IS NOT NULL AS "oidc!: bool"
+        r#"SELECT username, created_at, password_hash, oidc_subject IS NOT NULL AS "oidc!: bool"
            FROM users WHERE id = ?"#,
         id
     )

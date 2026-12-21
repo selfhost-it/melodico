@@ -4,10 +4,13 @@
   import { page, updated } from '$app/state';
   import { Dialog } from 'bits-ui';
   import { onDestroy, untrack } from 'svelte';
+  import { BookPreferences } from '../../lib/audiobooks/book-prefs';
   import { appBook } from '../../lib/audiobooks/player.svelte';
   import { toast } from '../../lib/components/toast.svelte';
   import Toaster from '../../lib/components/Toaster.svelte';
   import DeezerSearch from '../../lib/deezer/DeezerSearch.svelte';
+  import AuthorMetadata from '../../lib/openlibrary/AuthorMetadata.svelte';
+  import BookMetadata from '../../lib/openlibrary/BookMetadata.svelte';
   import { onSearchMetadata } from '../../lib/deezer/panel';
   import { m } from '../../lib/paraglide/messages';
   import Banners from '../../lib/shell/Banners.svelte';
@@ -15,7 +18,9 @@
   import { applyAccent } from '../../lib/shell/accent';
   import { startPlayer } from '../../lib/player/app';
   import { setupPwa } from '../../lib/pwa/pwa';
+  import { setRestoreJob, watchRestore } from '../../lib/settings/restore-session.svelte';
   import { listen, meQuery, prefsQuery, savePrefs, serverQuery } from '../../lib/shell/session';
+  import { loadOpenGroups } from '../../lib/shell/nav';
   import Sidebar from '../../lib/shell/Sidebar.svelte';
   import { setTopBarHeight } from '../../lib/shell/topbar';
   import TopBar from '../../lib/shell/TopBar.svelte';
@@ -56,6 +61,12 @@
   $effect(() => {
     if (signedIn && shown) return listen();
   });
+  $effect(() => {
+    // The restored database can predate this session. Wait for sign-in to check the role.
+    if (signedOut || !signedIn || !me.data) return;
+    if (me.data.role !== 'admin') setRestoreJob(undefined);
+    else if (shown) return watchRestore();
+  });
 
   // The player of the app: one for every page, so the music goes on across them. Its queue
   // stays on the server for a user with the music library only.
@@ -65,9 +76,12 @@
   });
 
   // The account can lose access while a file is still buffered.
+  const reader = $derived(me.data?.libraries.includes('audiobooks') ? me.data.id : undefined);
   $effect(() => {
-    const allowed = me.data?.libraries.includes('audiobooks') ?? false;
-    untrack(() => appBook().setAllowed(allowed));
+    const user = reader;
+    const book = appBook();
+    untrack(() => book.setAllowed(user !== undefined));
+    if (user !== undefined) book.preferences = new BookPreferences(user, () => prefs.data);
   });
 
   onDestroy(() => appBook().setAllowed(false));
@@ -77,6 +91,9 @@
     if (server.data) void setupPwa(server.data.secure_context);
   });
 
+  // The desktop sidebar and the drawer share the choice, even with browser storage disabled.
+  const userId = $derived(me.data?.id);
+  let openGroups = $derived(userId === undefined ? undefined : loadOpenGroups(userId));
   let drawer = $state(false);
   let topbarHeight = $state(0);
   setTopBarHeight(() => topbarHeight);
@@ -124,16 +141,21 @@
 
 <a class="skip-link" href="#main" onclick={skip}>{m.skip_to_content()}</a>
 
-{#if me.data}
+{#if me.data && openGroups}
   <div class="shell">
     <div class="side">
-      <Sidebar me={me.data} {collapsed} ontoggle={() => savePrefs({ nav_collapsed: !collapsed })} />
+      <Sidebar
+        me={me.data}
+        bind:open={openGroups}
+        {collapsed}
+        ontoggle={() => savePrefs({ nav_collapsed: !collapsed })}
+      />
     </div>
     <Dialog.Root bind:open={drawer}>
       <Dialog.Portal>
         <Dialog.Overlay class="dialog-overlay" />
         <Dialog.Content class="drawer" aria-label={m.nav_label()}>
-          <Sidebar me={me.data} />
+          <Sidebar me={me.data} bind:open={openGroups} />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -146,6 +168,8 @@
     </div>
   </div>
   <DeezerSearch albumId={deezerAlbum} button={false} bind:this={deezer} />
+  <BookMetadata />
+  <AuthorMetadata />
 {/if}
 <Toaster dismissLabel={m.close()} />
 
@@ -175,7 +199,6 @@
     top: 0;
     flex: none;
     height: 100dvh;
-    overflow-y: auto;
   }
 
   .content {
@@ -208,7 +231,6 @@
     position: fixed;
     z-index: 41;
     inset: 0 auto 0 0;
-    overflow-y: auto;
   }
 
   @media (max-width: 800px) {

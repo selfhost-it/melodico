@@ -47,7 +47,7 @@ test('the top bar fits a phone, and its island plays and opens the player', asyn
   await saveQueue(page, await listener(page, `screens-${browserName}`, browserName));
   const top = page.getByRole('banner');
   const opener = top.getByRole('button', { name: /^Apri il player/ });
-  for (const path of ['/', '/albums', '/profile']) {
+  for (const path of ['/', '/albums', '/settings/preferences']) {
     await page.goto(path);
     await expect(opener).toBeInViewport({ ratio: 1 });
     expect(await overflow(page)).toBe(0);
@@ -68,7 +68,7 @@ test('the top bar fits a phone, and its island plays and opens the player', asyn
   const user = drawer.getByRole('button', { name: /screens-/ });
   await expect(user).toBeInViewport({ ratio: 1 });
   await user.click();
-  await expect(page.getByRole('menuitem')).toHaveText(['Profilo', 'Esci']);
+  await expect(page.getByRole('menuitem')).toHaveText(['Profilo', 'Preferenze', 'Esci']);
   await expect(page.getByRole('menuitem', { name: 'Esci' })).toBeInViewport({ ratio: 1 });
 });
 
@@ -190,9 +190,9 @@ test.describe('on a tablet held sideways', () => {
     await signIn(page);
     await page.goto('/');
     const featured = page.getByRole('region', { name: 'Album in evidenza' });
-    const resume = page.getByRole('region', { name: 'Riprendi' });
-    await expect(resume).toBeVisible();
-    const [a, b] = [(await featured.boundingBox())!, (await resume.boundingBox())!];
+    const rhythm = page.getByRole('region', { name: 'Il tuo ritmo di ascolto' });
+    await expect(rhythm).toBeVisible();
+    const [a, b] = [(await featured.boundingBox())!, (await rhythm.boundingBox())!];
     expect(b.y).toBeGreaterThanOrEqual(a.y + a.height);
     expect(Math.round(b.width)).toBe(Math.round(a.width));
     expect(await overflow(page)).toBe(0);
@@ -211,7 +211,7 @@ test.describe('on a desktop', () => {
     browserName
   }) => {
     await saveQueue(page, await listener(page, `screens-${browserName}`, browserName));
-    await page.goto('/profile');
+    await page.goto('/settings/preferences');
     // A page longer than the window, whatever the library holds.
     await page.locator('#main').evaluate((main) => (main.style.minHeight = '3000px'));
     await page.getByRole('button', { name: /^Apri il player/ }).click();

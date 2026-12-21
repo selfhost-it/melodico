@@ -1,52 +1,79 @@
 <script lang="ts">
-  import { goto } from '$app/navigation';
+  import { afterNavigate } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import { DropdownMenu } from 'bits-ui';
-  import { can } from '../actions/actions';
+  import { page } from '$app/state';
+  import { onMount } from 'svelte';
   import Icon from '../components/Icon.svelte';
-  import MenuItems from '../components/MenuItems.svelte';
-  import type { MenuItem } from '../components/menu';
   import { m } from '../paraglide/messages';
-  import { newPlaylist } from '../playlists/edit';
-  import { playlistsQuery } from '../playlists/queries';
   import Logo from './Logo.svelte';
+  import { activeHref, saveOpenGroups, type NavGroupKey, type OpenGroups } from './nav';
+  import NavGroup from './NavGroup.svelte';
   import NavLink from './NavLink.svelte';
-  import ServerCard from './ServerCard.svelte';
   import type { Me } from './session';
+  import SidebarPlaylists from './SidebarPlaylists.svelte';
   import UserMenu from './UserMenu.svelte';
 
   /**
-   * The sidebar: logo, Home and Radio, the library, the playlists, the server card and
+   * The sidebar: logo, Home and Radio, the library, the playlists and
    * the user. `ontoggle` shows the button that collapses it to its icons (232 px to 76 px); the
    * drawer of narrow screens has none.
    */
   let {
     me,
+    open = $bindable(),
     collapsed = false,
     ontoggle
-  }: { me: Me; collapsed?: boolean; ontoggle?: () => void } = $props();
+  }: { me: Me; open: OpenGroups; collapsed?: boolean; ontoggle?: () => void } = $props();
 
   const has = (library: Me['libraries'][number]) => me.libraries.includes(library);
 
-  // The user's playlists and the shared ones; playlist.changed reloads them.
-  const playlists = playlistsQuery(() => has('music'));
-  // A listener creates no playlist.
-  const contribute = $derived(can(me).contribute);
-  // The + of the playlists: a manual playlist or a smart one, as the tiles of the Playlists page.
-  const create = $derived<MenuItem[]>([
+  const home = resolve('/(app)');
+  const radio = resolve('/(app)/radio');
+  const groups = $derived([
     {
-      label: m.playlists_create(),
-      hint: m.playlists_create_hint(),
-      icon: 'list',
-      onSelect: () => void newPlaylist()
+      key: 'music',
+      label: m.nav_music(),
+      icon: 'track',
+      items: [
+        { href: resolve('/(app)/albums'), icon: 'album', label: m.nav_albums() },
+        { href: resolve('/(app)/artists'), icon: 'artist', label: m.nav_artists() },
+        { href: resolve('/(app)/tracks'), icon: 'track', label: m.nav_tracks() }
+      ]
     },
     {
-      label: m.playlists_create_smart(),
-      hint: m.playlists_create_smart_hint(),
-      icon: 'smart',
-      onSelect: () => void goto(resolve('/(app)/playlists/new-smart'))
+      key: 'audiobooks',
+      label: m.nav_audiobooks(),
+      icon: 'audiobook',
+      items: [
+        { href: resolve('/(app)/audiobooks'), icon: 'audiobook', label: m.nav_books() },
+        { href: resolve('/(app)/authors'), icon: 'user', label: m.nav_authors() }
+      ]
     }
+  ] as const);
+  const visible = $derived(groups.filter((group) => has(group.key)));
+  const hrefs = $derived([
+    home,
+    radio,
+    ...visible.flatMap((group) => group.items.map((item) => item.href))
   ]);
+  const current = $derived(activeHref(page.url.pathname, hrefs));
+
+  function toggle(key: NavGroupKey) {
+    open = { ...open, [key]: !open[key] };
+    saveOpenGroups(me.id, open);
+  }
+
+  // Only the persistent sidebar follows navigation. The drawer mounts on every
+  // opening and must keep the user's choice until the next navigation.
+  function revealCurrentGroup() {
+    if (!ontoggle) return;
+    const group = visible.find(({ items }) => items.some(({ href }) => href === current));
+    if (group && !open[group.key]) toggle(group.key);
+  }
+
+  // The account can finish loading after the initial navigation.
+  onMount(revealCurrentGroup);
+  afterNavigate(revealCurrentGroup);
 </script>
 
 <nav class="sidebar" class:collapsed aria-label={m.nav_label()}>
@@ -74,88 +101,34 @@
   </div>
 
   <div class="group">
-    <NavLink href={resolve('/(app)')} icon="home" label={m.nav_home()} {collapsed} />
+    <NavLink href={home} icon="home" label={m.nav_home()} current={current === home} {collapsed} />
     {#if has('radio')}
-      <NavLink href={resolve('/(app)/radio')} icon="radio" label={m.nav_radio()} {collapsed} />
-    {/if}
-  </div>
-
-  {#if has('music') || has('audiobooks')}
-    <div class="group">
-      <p class="section" class:visually-hidden={collapsed}>{m.nav_library()}</p>
-      {#if has('music')}
-        <NavLink href={resolve('/(app)/albums')} icon="album" label={m.nav_albums()} {collapsed} />
-        <NavLink
-          href={resolve('/(app)/artists')}
-          icon="artist"
-          label={m.nav_artists()}
-          {collapsed}
-        />
-        <NavLink href={resolve('/(app)/tracks')} icon="track" label={m.nav_tracks()} {collapsed} />
-      {/if}
-      {#if has('audiobooks')}
-        <NavLink
-          href={resolve('/(app)/audiobooks')}
-          icon="audiobook"
-          label={m.nav_audiobooks()}
-          {collapsed}
-        />
-      {/if}
       <NavLink
-        href={resolve('/(app)/folders/[...path]', { path: '' })}
-        icon="folder"
-        label={m.nav_folders()}
+        href={radio}
+        icon="radio"
+        label={m.nav_radio()}
+        current={current === radio}
         {collapsed}
       />
-    </div>
-  {/if}
+    {/if}
+    {#each visible as group (group.key)}
+      <NavGroup
+        label={group.label}
+        icon={group.icon}
+        items={group.items}
+        {current}
+        open={open[group.key]}
+        ontoggle={() => toggle(group.key)}
+        {collapsed}
+      />
+    {/each}
+  </div>
 
   {#if has('music')}
-    <div class="group">
-      <div class="section-head">
-        {#if collapsed}
-          <p class="section visually-hidden">{m.nav_playlists()}</p>
-        {:else}
-          <a class="section head-link" href={resolve('/(app)/playlists')}>{m.nav_playlists()}</a>
-        {/if}
-        {#if contribute}
-          <DropdownMenu.Root>
-            <DropdownMenu.Trigger
-              class="btn btn-icon new"
-              aria-label={m.playlist_new()}
-              title={m.playlist_new()}
-            >
-              <Icon name="plus" size={18} />
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Portal>
-              <DropdownMenu.Content
-                class="menu"
-                side={collapsed ? 'right' : 'bottom'}
-                align="start"
-                sideOffset={8}
-              >
-                <MenuItems items={create} />
-              </DropdownMenu.Content>
-            </DropdownMenu.Portal>
-          </DropdownMenu.Root>
-        {/if}
-      </div>
-      {#each playlists.data ?? [] as playlist (playlist.id)}
-        <NavLink
-          href={resolve('/(app)/playlists/[id]', { id: String(playlist.id) })}
-          icon="list"
-          label={playlist.name}
-          badge={playlist.kind === 'smart' ? m.playlist_smart() : undefined}
-          {collapsed}
-        />
-      {/each}
-    </div>
+    <SidebarPlaylists {me} {collapsed} />
   {/if}
 
-  <div class="foot">
-    <ServerCard {me} {collapsed} />
-    <UserMenu {me} {collapsed} />
-  </div>
+  <UserMenu {me} {collapsed} />
 </nav>
 
 <style>
@@ -165,7 +138,11 @@
     gap: 28px;
     box-sizing: border-box;
     width: 232px;
-    min-height: 100%;
+    min-width: 0;
+    /* On short screens scroll inside the painted panel, including in the drawer. */
+    height: 100dvh;
+    overflow-y: auto;
+    scrollbar-width: thin;
     padding: 24px 14px;
     border-right: 1px solid var(--white-07);
     background: var(--surface-sidebar);
@@ -177,6 +154,11 @@
   .collapsed {
     width: 76px;
     padding-inline: 12px;
+  }
+
+  .head,
+  .group {
+    flex: none;
   }
 
   .head {
@@ -210,67 +192,5 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-  }
-
-  .section {
-    margin: 0 0 8px;
-    padding: 0 12px;
-    color: var(--text-subtle);
-    font-size: var(--font-size-xs);
-    font-weight: 600;
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
-  }
-
-  .section-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 4px 6px 0;
-  }
-
-  .collapsed .section-head {
-    justify-content: center;
-    padding: 0 0 6px;
-  }
-
-  .section-head .section {
-    margin: 0;
-  }
-
-  .head-link {
-    text-decoration: none;
-  }
-
-  .head-link:hover {
-    color: var(--text);
-  }
-
-  /* The + turns to the accent and a quarter, like the + of the creation tiles,
-     on hover and while its menu is open. */
-  .section-head :global(.new) {
-    color: var(--text-3);
-  }
-
-  .section-head :global(.new svg) {
-    transition: transform 0.3s var(--ease-out);
-  }
-
-  .section-head :global(.new:hover),
-  .section-head :global(.new[data-state='open']) {
-    background: var(--white-08);
-    color: var(--accent);
-  }
-
-  .section-head :global(.new:hover svg),
-  .section-head :global(.new[data-state='open'] svg) {
-    transform: rotate(90deg);
-  }
-
-  .foot {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    margin-top: auto;
   }
 </style>

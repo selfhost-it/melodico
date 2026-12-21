@@ -94,3 +94,52 @@ export async function longArtists(page: Page): Promise<void> {
     })
   );
 }
+
+/** Two books per author across seven catalogue pages. Orders differ for name, progress and date. */
+export async function longAuthors(page: Page): Promise<void> {
+  const items = numbers.map((n) => {
+    const name = `Ada ${letter(n)}${String(n).padStart(3, '0')}`;
+    return { id: n + 1, name, tag_name: name, image: n < 5 ? 'v1' : null };
+  });
+  const books = items.flatMap((author, n) =>
+    [0, 1].map((volume) => {
+      const ms = !volume && n < 3 ? (n + 1) * 3_600_000 : 0;
+      return {
+        id: 2 * n + volume + 1,
+        title: `Tales ${n} · ${volume + 1}`,
+        authors: [author.name],
+        author_ids: [author.id],
+        narrators: [],
+        series: null,
+        series_index: null,
+        year: null,
+        genre: genres[n % genres.length],
+        description: null,
+        cover_hash: null,
+        format_summary: null,
+        kind: 'files',
+        added_at: 1700000000 + n,
+        duration_ms: 4 * 3_600_000,
+        chapter_count: 1,
+        favorite: false,
+        status: ms ? 'in_progress' : 'not_started',
+        progress: ms
+          ? { position_ms: ms, chapter_idx: 0, started_at: 1, updated_at: 2, finished: false }
+          : null
+      };
+    })
+  );
+  await page.route('**/api/audiobooks/authors', (route) => route.fulfill({ json: { items } }));
+  await page.route('**/api/audiobooks/authors/*/image?*', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="5"><rect width="4" height="5" fill="#284457"/></svg>'
+    })
+  );
+  await page.route('**/api/audiobooks?sort=added&limit=200&offset=*', (route) => {
+    const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
+    return route.fulfill({
+      json: { items: books.slice(offset, offset + 200), total: books.length }
+    });
+  });
+}

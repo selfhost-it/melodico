@@ -15,11 +15,18 @@ replaces the hash. A new password has 10 to 128 characters and is not the userna
 | --- | --- |
 | `POST /api/auth/login` `{username, password, remember}` | 200 with the profile and a new session cookie; 401 `invalid_credentials` |
 | `POST /api/auth/logout` | 204: ends the session of the request and removes the cookie |
-| `GET /api/auth/me` | The signed-in user: `id`, `username`, `display_name`, `email`, `role`, `permissions`, `libraries`, `max_quality` ([permissions.md](permissions.md)), `oidc` (the identity provider manages the account) and `local_password` (the user has a password of melodico); 401 `unauthorized` |
+| `GET /api/auth/me` | The signed-in user: `id`, `created_at` (Unix seconds), `username`, `display_name`, `email`, `role`, `permissions`, `libraries`, `max_quality` ([permissions.md](permissions.md)), `oidc` (the identity provider manages the account) and `local_password` (the user has a password of melodico); 401 `unauthorized` |
 
 The username is matched whatever its ASCII case. An unknown user, a wrong password, a user of OIDC only
 and a disabled user get the same 401 `invalid_credentials`, after the same work: without a hash to check,
 the server checks a dummy one.
+
+## The sign-in page
+
+Before you submit the form, the sign-in page only requests `GET /api/server/info` for the
+server version, the identity provider name and whether first-time setup is pending. The
+password reset page checks the reset link. The browser draws the background covers from
+the same shapes and colors on every server. Library artwork and metadata require a signed-in session.
 
 ## Sign-in with OIDC
 
@@ -70,7 +77,11 @@ Without `[oidc]` both OIDC requests are 404 `not_found`.
   name and the email of a linked user follow the provider at each sign-in; one the provider does not
   send stays as it is (so a sign-in without an email keeps the saved one, which the admin cannot set
   for a linked account); the username stays.
-- **Role.** Only an admin of melodico sets it, on the Users page: a sign-in never changes it, and the
+- **Unlinking.** The server records when the account first links, in Unix seconds. Older links
+  have no recorded date. An admin can unlink an account that has a local password. Existing
+  sessions stay open. The next sign-in with the same verified email can link the account again
+  under the same rules, with a new date.
+- **Role.** Only an admin of melodico sets it, in Settings › Users. A sign-in never changes it, and the
   groups of the provider do not count.
 - **Password.** A linked account keeps its password of melodico, and signs in with either.
 - **Disabled users.** A user disabled in melodico does not sign in (`account_disabled`), and an
@@ -188,23 +199,37 @@ through [Keys for the apps](#keys-for-the-apps), an admin through
 
 ## Users
 
-The Users page of the admins: `melodico_core::users::admin`,
+In **Settings › Users**, admins can search by name, username or email. Select **Add user** and
+enter a username, an optional email and a password. The new account starts with the User role
+and the server defaults. Select a card to change its role, streaming quality, libraries or
+permissions. **Save** applies these changes together. **Cancel** or selecting a different
+account discards the draft.
+
+Email edits, password links and device actions take effect separately. For a linked account
+with a local password, **Unlink** removes the Authentik link immediately. It leaves sessions
+open and allows a new link at the next sign-in with the same verified email. See
+[Sign-in with OIDC](#sign-in-with-oidc). The Authentik section shows the connection status
+and opens the configuration guide.
+
+The implementation is in `melodico_core::users::admin` and
 `crates/melodico-server/src/users.rs`. Every request is for admins only: 401 without a user, 403
 `forbidden` for anyone else.
 
 | Request | What it does |
 | --- | --- |
-| `GET /api/admin/users` | Every user, by display name; `libraries`: `{tracks, audiobooks, stations}`, what each library holds; `playing`: the tracks of `now_playing`, as in the track lists, for "Connessi ora" |
-| `POST /api/admin/users` `{username, password, email?, role, overrides?, libraries?, max_quality?}` | 201 `{id}`: a new user with a password of melodico, its display name the username, no OIDC link; no session opens. The admin tells the user the password, and the user changes it from the Profile. The rights default to no override, every library, `original`. The username is trimmed: 422 `invalid_username` when empty; 422 `weak_password` ([Passwords](#passwords)); 422 `invalid_request` for an email not valid, with the rule of `PUT /api/me/profile` (empty: no email); 409 `username_taken`, with other upper and lower case letters too and for two requests at once (the unique index decides). The log names the admin, the id and the role of the new user, never the password |
+| `GET /api/admin/users` | Every user, by display name; `libraries`: `{tracks, audiobooks, stations}`, what each library holds; `playing`: the tracks of `now_playing`, as in the track lists |
+| `POST /api/admin/users` `{username, password, email?, role, overrides?, libraries?, max_quality?}` | 201 `{id}`: a new user with a password of melodico, its display name the username, no OIDC link; no session opens. The admin tells the user the password, and the user changes it in Settings › Preferences. The rights default to no override, every library, `original`. The username is trimmed: 422 `invalid_username` when empty; 422 `weak_password` ([Passwords](#passwords)); 422 `invalid_request` for an email not valid, with the rule of `PUT /api/me/profile` (empty: no email); 409 `username_taken`, with other upper and lower case letters too and for two requests at once (the unique index decides). The log names the admin, the id and the role of the new user, never the password |
 | `PATCH /api/admin/users/{id}` `{role?, overrides?, libraries?, max_quality?}` | 204: changes the rights given, the rest stays; `overrides` replaces every override. The statement writes only the columns given, so a concurrent change of another one is not undone. They apply at the next request of the user ([permissions.md](permissions.md)) |
 | `PUT /api/admin/users/{id}/email` `{email}` | 204: sets or corrects the email of the user, with the rule of `PUT /api/me/profile` (null or empty: no email; 422 `invalid_request` when not valid). The first sign-in with Authentik links the account by this email: so a user created without an email, or with a wrong one, gets the right one. 403 `managed_by_oidc` for a user linked already: the provider sets its email at each sign-in |
+| `DELETE /api/admin/users/{id}/oidc` | 204 even if already unlinked. Clears the issuer, subject and link date. 409 `no_local_password` if the account has no password of melodico, 404 `not_found` for an unknown user |
 | `POST /api/admin/users/{id}/disable` | 204: the user can no longer sign in; its sessions end, its app keys stop working |
 | `POST /api/admin/users/{id}/enable` | 204: the user can sign in again; its app keys work again |
-| `DELETE /api/admin/users/{id}` | 204: deletes the user with its sessions, app keys, ratings, favorites, plays, queue, playlists, personal stations and radio history. Its stations go with their favorites and history, published ones too ([radio.md](radio.md)). Its shared playlists go for everyone: the page asks for a confirmation and says so first (`shared_playlists`). What it plays now leaves "Connessi ora" at once: SQLite can give its id to the next user created |
+| `DELETE /api/admin/users/{id}` | 204: deletes the user with its sessions, app keys, ratings, favorites, plays, queue, playlists, personal stations and radio history. Its stations go with their favorites and history, published ones too ([radio.md](radio.md)). Its shared playlists go for everyone: the page asks for a confirmation and says so first (`shared_playlists`). The server also clears the user’s now-playing entries |
 
 Each user has `id`, `username`, `display_name`, `email` (null: "nessuna email"), `role`, `overrides`,
 `permissions` (those of the role with the overrides), `libraries`, `max_quality`, `disabled`, `oidc`
-(linked to Authentik), `local_password` (has a password of melodico: the admin can send a link for a
+(linked to Authentik), `oidc_linked_at` (Unix seconds, null for older or absent links),
+`local_password` (has a password of melodico: the admin can send a link for a
 new one), `created_at`, `last_seen_at` (the last use of a session or an app key, null if never), `online` (seen in
 the last 5 minutes, or playing), `plays`, `shared_playlists` and `now_playing` (what the user plays on
 each device; `nowplaying.changed` brings the changes). The devices, the logout from every device and the
@@ -255,6 +280,14 @@ and the parameter `c` (100 characters at most) with the key, at most once a minu
 
 ## Profile and preferences
 
+Open **Settings › Preferences** (`/settings/preferences`) to manage your account, sessions, app keys
+and preferences. The Profile menu item and `/profile` lead there too. Account shows when you joined
+and how you sign in. Changing a local password signs out other devices by default. Clear the
+checkbox to keep them signed in. Appearance and Playback save each change immediately.
+Sessions lets you disconnect another browser. Create one key per device under App keys and
+copy it before closing the dialog. See [Listening history](privacy.md#listening-history) for
+Home statistics and how to clear your plays.
+
 The preferences of the interface are kept on the server for each user, so the user finds them on
 every device (`melodico_core::prefs`, stored as JSON in `users.prefs`). The volume stays in the browser.
 
@@ -269,13 +302,31 @@ every device (`melodico_core::prefs`, stored as JSON in `users.prefs`). The volu
 | `cover_size` | `small`, `medium`, `large` | `medium` |
 | `album_view` | `grid`, `list` | `grid` |
 | `artist_view` | `grid`, `list`: the view of the Artists page | `grid` |
+| `book_view` | `grid`, `list`: the view of the Audiobooks page | `grid` |
 | `tracks_columns` | The visible columns of the tracks table, each at most once: `album`, `rating`, `plays`, `last_played`, `genre`, `year`, `added`, `duration`, `quality` | `album`, `rating`, `plays`, `duration`, `quality` |
 | `language` | `it`, `en`, `auto` (the language of the browser) | `auto` |
 | `nav_collapsed` | `true`, `false`: the sidebar is collapsed | `false` |
 | `ambient` | `true`, `false`: the background takes the color of the cover | `true` |
+| `stream_quality` | `original`, `320`, `128`, subject to the user's maximum | `original` |
+| `replay_gain` | Even volume in the web music player, one of `off`, `track`, `album` | `album` |
+| `gapless` | Play music without gaps between tracks, `true` or `false` | `true` |
+| `crossfade` | Seconds of overlap between tracks from different albums, one of `0`, `3`, `6`, `10` | `0` |
+| `book_speed` | Default audiobook speed, one of `0.8`, `1`, `1.2`, `1.5`, `2` | `1` |
+| `book_skip_back` | Seconds to skip back, one of `10`, `15`, `30` | `15` |
+| `book_skip_forward` | Seconds to skip forward, one of `15`, `30`, `60` | `30` |
+| `book_auto_finish` | For books longer than two minutes, mark a positive position with less than two minutes left as finished | `true` |
+| `listening_stats` | Update the rhythm and week on Home | `true` |
+| `listening_stats_off_at` | Unix seconds when updates stopped, or null while enabled. The server ignores the submitted value | `null` |
 
 An unknown key, an unknown value or a column given twice is a 422 `invalid_request`, and nothing
 changes. Stored preferences that a later version no longer accepts give way to the defaults.
+
+Accounts with access to audiobooks can set all four book preferences in Settings › Preferences.
+The server syncs the default speed across devices. The player uses it whenever this browser has
+no saved speed for the book, even if playback started elsewhere. Once playback starts, the browser
+stores the speed by account and book. Changing a single book’s speed affects only that browser.
+If storage is unavailable, the choice lasts for the current page session. Skip intervals apply to
+all books immediately.
 
 The user manages their own account (`crates/melodico-server/src/account.rs`):
 
@@ -290,9 +341,9 @@ The user manages their own account (`crates/melodico-server/src/account.rs`):
   the limits on failed sign-ins of the username, as a sign-in does: delays, then 429
   `too_many_attempts`.
 - A user who is not an admin keeps the email that the admin set: another email than the saved one
-  (null included) is 403 `email_admin_only`. The same email, which the Profile page sends with each new
+  (null included) is 403 `email_admin_only`. The same email, which Preferences sends with each new
   name, is fine. Otherwise a user could take the email of another account, and that account at its
-  first sign-in with Authentik. An admin sets it on the user's card of the Users page
+  first sign-in with Authentik. An admin sets it in Settings › Users
   (`PUT /api/admin/users/{id}/email`, [Users](#users)).
 - For a user of OIDC, Authentik manages the name and the email, and a user without a password of
   melodico has none to change: 403 `managed_by_oidc`.

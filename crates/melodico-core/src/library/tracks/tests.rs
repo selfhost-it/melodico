@@ -152,3 +152,28 @@ async fn the_filters_narrow_the_tracks() {
         [2]
     );
 }
+
+#[tokio::test]
+async fn by_ids_reads_replay_gain_from_the_original_file_tags() {
+    let (_dir, db) = library().await;
+    sqlx::query(
+        r#"UPDATE tracks SET file_tags = '{"replay_gain":{
+        "track_gain":-7.23,"track_peak":0.99,"album_gain":-6.5,"album_peak":1.0
+    }}' WHERE id = 1"#,
+    )
+    .execute(db.write())
+    .await
+    .unwrap();
+
+    let tracks = by_ids(&db, 1, &[1, 2]).await.unwrap();
+    assert_eq!(
+        tracks[&1].replay_gain,
+        ReplayGain {
+            track_gain: Some(-7.23),
+            track_peak: Some(0.99),
+            album_gain: Some(-6.5),
+            album_peak: Some(1.0),
+        }
+    );
+    assert_eq!(tracks[&2].replay_gain, ReplayGain::default());
+}

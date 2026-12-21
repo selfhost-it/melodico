@@ -1,7 +1,8 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import BookControls from '../../audiobooks/BookControls.svelte';
-  import Chapters from '../../audiobooks/Chapters.svelte';
+  import { formatOf } from '../../album/album';
+  import BookChapters from './BookChapters.svelte';
   import { clock, countdown, cover } from '../../audiobooks/format';
   import { appBook } from '../../audiobooks/player.svelte';
   import Cover from '../../components/Cover.svelte';
@@ -11,31 +12,55 @@
   import PanelFrame from './PanelFrame.svelte';
   import Volume from './Volume.svelte';
 
-  let { player, onclose }: { player: Player; onclose: () => void } = $props();
+  let {
+    phase,
+    player,
+    onclose,
+    onexit
+  }: { phase: 'in' | 'out'; player: Player; onclose: () => void; onexit: () => void } = $props();
   const source = appBook();
   const detail = $derived(source.detail);
   const chapter = $derived(source.chapter);
   let held = $state<number | null>(null);
+  $effect(() => {
+    void chapter;
+    held = null;
+  });
 </script>
 
 {#if detail && chapter}
   {@const book = detail.book}
   {@const length = chapter.end_ms - chapter.start_ms}
   {@const elapsed = Math.max(0, source.position - chapter.start_ms)}
-  <PanelFrame label={m.player_label()} title={chapter.title} {onclose}>
+  {@const facts = [
+    book.narrators.length ? m.book_narrated({ name: book.narrators.join(', ') }) : '',
+    book.kind === 'm4b' && !book.format_summary?.match(/^M4[AB]\b/) ? 'M4B' : '',
+    book.format_summary ? formatOf(book.format_summary) : ''
+  ]
+    .filter(Boolean)
+    .join(' · ')}
+  <PanelFrame
+    image={cover(book, 256)}
+    {phase}
+    label={m.player_label()}
+    title={chapter.title}
+    {onclose}
+  >
     {#snippet art()}
-      <div class="art"><Cover src={cover(book, 256)} seed={book.title} /></div>
+      <div class="art"><Cover src={cover(book, 256)} seed={book.title} ratio="5 / 7" /></div>
     {/snippet}
     {#snippet status()}
-      {source.playing ? m.player_playing() : m.player_paused()} ·
-      {m.book_player_chapter({ n: chapter.idx + 1, total: book.chapter_count })}
+      {source.playing
+        ? m.book_player_chapter({ n: chapter.idx + 1, total: book.chapter_count })
+        : m.book_player_paused({ n: chapter.idx + 1 })}
     {/snippet}
     {#snippet details()}
-      <p>
+      <p class="byline">
         <a href={resolve('/(app)/audiobooks/[id]', { id: String(book.id) })}>{book.title}</a>
         {#if book.authors.length}
           · {book.authors.join(', ')}{/if}
       </p>
+      {#if facts}<p class="facts">{facts}</p>{/if}
     {/snippet}
 
     {#key chapter}
@@ -43,7 +68,8 @@
         <span>{clock(held ?? elapsed)}</span>
         <Slider
           bind:value={() => (held ?? elapsed) / 1000, (v) => (held = v * 1000)}
-          max={Math.max(1, length / 1000)}
+          step={length < 10000 ? 0.1 : 1}
+          max={Math.max(0.001, length / 1000)}
           label={m.player_progress()}
           valueText={(v) =>
             m.player_position({ position: clock(v * 1000), duration: clock(length) })}
@@ -57,50 +83,57 @@
     {/key}
     <BookControls {detail} />
     <Volume {player} />
-    <button
-      class="btn btn-secondary"
-      type="button"
-      onclick={() => {
-        onclose();
-        void source.stop();
-      }}
-    >
-      {player.queue.current ? m.book_player_music() : m.book_player_exit()}
-    </button>
-    <h2>{m.book_player_chapters()}</h2>
-    <Chapters {detail} compact />
+    <BookChapters {detail} idx={chapter.idx} {onexit} />
   </PanelFrame>
 {/if}
 
 <style>
   .art {
     flex: none;
-    width: 112px;
+    width: 80px;
   }
-  p {
-    margin: 6px 0 0;
+  .art :global(.cover) {
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-cover);
+  }
+  .byline {
+    margin: 0 -4px -4px;
+    padding: 4px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     color: var(--text-3);
     font-size: var(--font-size-md);
-    overflow-wrap: anywhere;
   }
   a {
     color: inherit;
-    font-weight: 600;
+    font-weight: 700;
+  }
+  .facts {
+    margin: 6px 0 0;
+    color: var(--text-muted);
+    font-size: var(--font-size-xs);
+    overflow-wrap: anywhere;
   }
   .time {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
     color: var(--text-muted);
     font-size: var(--font-size-xs);
+    white-space: nowrap;
   }
-  h2 {
-    margin: 0;
-    font-size: var(--font-size-md);
+  .time :global(.slider) {
+    min-width: 0;
+    height: 24px;
+    margin: -4px 0;
   }
-  @media (max-width: 600px) {
-    .art {
-      width: 80px;
-    }
+  .time :global(.slider-range) {
+    background: var(--accent);
+  }
+  .time :global(.slider-thumb) {
+    width: 12px;
+    height: 12px;
+    box-shadow: none;
   }
 </style>

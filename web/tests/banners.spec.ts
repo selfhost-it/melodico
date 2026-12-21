@@ -36,7 +36,9 @@ test.describe('a server that does not answer', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: homeHeading })).toBeVisible();
     const nav = page.getByRole('navigation', { name: 'Navigazione principale' });
-    await expect(nav.getByText('Server non raggiungibile', { exact: true })).toBeVisible();
+    await nav.getByRole('button', { name: /Amministratore/ }).click();
+    await expect(page.getByRole('menu').getByText('Server non raggiungibile')).toBeVisible();
+    await page.keyboard.press('Escape');
     const banner = page.getByText('riprovo a collegarmi', { exact: false });
     await expect(banner).toHaveCount(0);
     await page.clock.runFor(11_000);
@@ -72,11 +74,15 @@ test('the warning stays after a reload, from the last scan', async ({ page }) =>
   await page.route('**/api/library/scan', (route) => route.fulfill({ json: { last } }));
   await page.goto('/');
   await expect(page.getByText('Controlla il mount, poi scegli Scansiona ora.')).toBeVisible();
-  // The card of the sidebar and the settings tell the refused scan from one that ended well.
+  // The admin menu and the settings tell the refused scan from one that ended well.
   const nav = page.getByRole('navigation', { name: 'Navigazione principale' });
-  await expect(nav.getByText(/^Scansione fermata: cartella vuota o non montata/)).toBeVisible();
+  await nav.getByRole('button', { name: /Amministratore/ }).click();
+  await expect(
+    page.getByRole('menu').getByText(/scansione fermata: cartella vuota o non montata/)
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
   await checkA11y(page);
-  await page.goto('/settings');
+  await page.goto('/settings/library');
   const library = page.getByRole('region', { name: 'Libreria' });
   await expect(library.getByText(/^Scansione fermata: cartella vuota o non montata/)).toBeVisible();
 

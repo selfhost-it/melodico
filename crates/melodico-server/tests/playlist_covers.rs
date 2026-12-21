@@ -67,7 +67,7 @@ async fn send(
 /// Uploads `bytes` as the cover of the playlist `id`: the status and the error code.
 async fn upload(app: &TestApp, client: &Client, id: i64, bytes: Vec<u8>) -> (u16, String) {
     let response = client
-        .put(app.url(&format!("/api/playlists/{id}/cover")))
+        .post(app.url(&format!("/api/playlists/{id}/covers/upload")))
         .header("sec-fetch-site", "same-origin")
         .header("content-type", "image/png")
         .body(bytes)
@@ -236,9 +236,9 @@ async fn an_uploaded_cover_stays_until_the_owner_goes_back_to_the_collage() {
     let (_, anna) = app.user("anna", "user").await;
     let (_, bruno) = app.user("bruno", "user").await;
     let id = create(&app, &anna).await;
-    let path = format!("/api/playlists/{id}/tracks");
+    let tracks = format!("/api/playlists/{id}/tracks");
     assert_eq!(
-        send(&app, &anna, M::POST, &path, json!({ "tracks": [2] })).await,
+        send(&app, &anna, M::POST, &tracks, json!({ "tracks": [2] })).await,
         204
     );
     let made = collage(&app, &anna, id, None).await;
@@ -248,7 +248,7 @@ async fn an_uploaded_cover_stays_until_the_owner_goes_back_to_the_collage() {
         upload(&app, &anna, id, text).await,
         (422, "invalid_image".into())
     );
-    let photo = png(300, 200, [10, 20, 30]);
+    let photo = png(900, 600, [10, 20, 30]);
     let files = || {
         std::fs::read_dir(app.data_dir().join("playlists/covers"))
             .unwrap()
@@ -257,22 +257,42 @@ async fn an_uploaded_cover_stays_until_the_owner_goes_back_to_the_collage() {
     let before = files();
     assert_eq!(upload(&app, &bruno, id, photo.clone()).await.0, 404);
     assert_eq!(files(), before, "a refused upload leaves no file");
-    assert_eq!(upload(&app, &anna, id, photo).await, (204, String::new()));
+    assert_eq!(upload(&app, &anna, id, photo).await, (201, String::new()));
+    let panel: Value = anna
+        .get(app.url(&format!("/api/playlists/{id}/covers")))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(panel["collage"][0]["album_id"], 2);
+    assert_eq!(panel["cover_kind"], "collage");
+    let path = format!("/api/playlists/{id}/cover");
+    let choice = json!({"mode":"image","image_id":panel["images"][0]["id"]});
+    assert_eq!(send(&app, &anna, M::PUT, &path, choice).await, 204);
     let (kind, hash) = cover(&app, &anna, id).await;
     assert_eq!(kind, "upload");
+    assert_eq!(panel["images"][0]["hash"].as_str(), hash.as_deref());
     assert_ne!(hash, made);
     assert_eq!(image(&app, &anna, id).await, (200, Some((1024, 1024))));
     // A change of the tracks keeps the upload.
     assert_eq!(
-        send(&app, &anna, M::POST, &path, json!({ "tracks": [3] })).await,
+        send(&app, &anna, M::POST, &tracks, json!({ "tracks": [3] })).await,
         204
     );
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert_eq!(cover(&app, &anna, id).await, ("upload".into(), hash));
 
-    let path = format!("/api/playlists/{id}/cover");
-    assert_eq!(send(&app, &bruno, M::DELETE, &path, Value::Null).await, 404);
-    assert_eq!(send(&app, &anna, M::DELETE, &path, Value::Null).await, 204);
+    let choice = json!({"mode":"collage"});
+    assert_eq!(send(&app, &bruno, M::PUT, &path, choice.clone()).await, 404);
+    assert_eq!(send(&app, &anna, M::PUT, &path, choice).await, 204);
+    let active: Option<i64> = sqlx::query_scalar("SELECT cover_id FROM playlists WHERE id=?")
+        .bind(id)
+        .fetch_one(app.db.read())
+        .await
+        .unwrap();
+    assert_eq!(active, None);
     // Albums 2 and 3: fewer than four, so the cover of album 2 alone, as before the upload.
     assert_eq!(collage(&app, &anna, id, None).await, made);
     app.stop().await;

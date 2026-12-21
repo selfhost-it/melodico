@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
-import { mute, newUser, saveQueue } from './accounts';
+import { mute, newUser } from './accounts';
 import { checkA11y, expect, signIn, test } from './fixtures';
-import { albumId } from './library';
+import { albumId, trackId } from './library';
 import { catalog } from './radio';
 
 // The Home against the test server (tests/server.sh, synthlib "edge"):
@@ -48,27 +48,25 @@ test('a new user sees every part of the Home empty', async ({ page, browserName 
   await expect(featured.getByRole('heading', { name: 'Mai ascoltati' })).toBeVisible();
   await expect(featured.getByRole('button', { name: 'Riproduci Mai ascoltati' })).toBeVisible();
   await expect(featured.getByRole('group')).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Riprendi' })).toContainText(
-    'Gli album che ascolti compaiono qui'
-  );
-  const radio = page.getByRole('region', { name: 'Ultima radio' });
-  await expect(radio).toContainText('Non hai ancora ascoltato una radio.');
-  await expect(radio.getByRole('link', { name: 'Esplora la radio' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Ultima radio' })).toHaveCount(0);
 
   const rhythm = page.getByRole('region', { name: 'Il tuo ritmo di ascolto' });
-  await expect(rhythm).toContainText('Ancora nessun ascolto');
+  await expect(rhythm).toContainText('Ascolta ancora un po’ per vedere il tuo ritmo.');
   await expect(
     rhythm.getByRole('img', { name: 'Mappa di calore degli ascolti per giorno e ora' })
   ).toBeVisible();
-  const days = rhythm.getByRole('list', { name: 'Ascolti per giorno' }).getByRole('listitem');
+  const days = rhythm.getByRole('list', { name: 'Ascolto per giorno' }).getByRole('listitem');
   await expect(days).toHaveCount(7);
   await expect(days.first()).toHaveText('lunedì: nessun ascolto');
-  const week = page.getByRole('region', { name: 'Questa settimana' });
+  const week = page.getByRole('region', { name: 'La tua settimana' });
   await expect(week).toContainText('0 min');
-  await expect(week.getByText('Nessun ascolto questo mese')).toHaveCount(2);
+  await expect(week.getByText('Nessun ascolto questo mese')).toHaveCount(3);
+  await expect(
+    week.getByText(/^Libreria: .+ album · .+ brani · .+ ore · \d+% senza perdita$/)
+  ).toBeVisible();
 
   const added = page.getByRole('region', { name: 'Aggiunti di recente' });
-  await expect(added.getByRole('listitem')).toHaveCount(5);
+  await expect(added.getByRole('listitem')).toHaveCount(6);
   await expect(added.getByRole('link', { name: 'Vedi tutti' })).toHaveAttribute('href', '/albums');
   const playlists = page.getByRole('region', { name: 'Le tue playlist' });
   await expect(playlists.getByRole('listitem')).toHaveCount(1);
@@ -81,8 +79,76 @@ test('a new user sees every part of the Home empty', async ({ page, browserName 
   // The cover of a recent album opens it, as its title does.
   const recent = added.getByRole('listitem').first();
   const href = await recent.getByRole('link').getAttribute('href');
-  await recent.locator('a[aria-hidden="true"]').click();
+  await recent.click({ position: { x: 50, y: 50 } });
   await expect(page).toHaveURL(new RegExp(`${href}$`));
+});
+
+test('a week frozen on Saturday still ends on Saturday the following Tuesday', async ({ page }) => {
+  await newUser(page, 'home-frozen');
+  await page.clock.setFixedTime(new Date('2026-12-15T12:00:00Z'));
+  await page.route(/\/api\/me\/home\?/, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.week = {
+      listened_ms: 3_600_000,
+      previous_ms: 0,
+      change_percent: null,
+      day_index: 5,
+      days_ms: [600_000, 600_000, 600_000, 600_000, 600_000, 600_000, 0]
+    };
+    await route.fulfill({ response, json });
+  });
+  await page.goto('/');
+  const week = page.getByRole('region', { name: 'La tua settimana' });
+  await expect(week).toContainText('1 h');
+  const chart = week.getByRole('img', { name: /Minuti di ascolto/ });
+  await expect(chart.locator('circle')).toHaveCount(6);
+  await expect(chart.locator('circle').last()).toHaveAttribute('r', '5');
+  await expect(chart.locator('polyline')).toHaveAttribute('points', /^(\S+ ){5}\S+$/);
+  const days = week
+    .getByRole('list', { name: /Ascolto di questa settimana/ })
+    .getByRole('listitem');
+  await expect(days).toHaveCount(6);
+  await expect(days.last()).toHaveText('sabato: 10 min');
+  await checkA11y(page);
+});
+
+test('the two columns line up and stack without overflow on a phone', async ({ page }) => {
+  await signIn(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const featured = page.getByRole('region', { name: 'Album in evidenza' });
+  await expect(featured.getByRole('heading', { level: 3 })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const a = (await featured.boundingBox())!;
+  const b = (await page.getByRole('region', { name: 'Il tuo ritmo di ascolto' }).boundingBox())!;
+  const c = (await page.getByRole('region', { name: /settimana$/i }).boundingBox())!;
+  expect(a.x).toBe(b.x);
+  expect(Math.round(c.x - a.x - a.width)).toBe(20);
+  expect(Math.round(a.width / c.width)).toBe(2);
+  expect(Math.abs(b.y + b.height - c.y - c.height)).toBeLessThanOrEqual(1);
+  await checkA11y(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await checkA11y(page);
+});
+
+test('the first album takes the place of an empty mix list', async ({ page }) => {
+  await signIn(page);
+  await albumId(page, 'Ospiti');
+  const {
+    items: [album]
+  } = await (await page.request.get('/api/albums?limit=1')).json();
+  await page.route(/\/api\/me\/mixes\?/, (route) => route.fulfill({ json: [] }));
+  await page.goto('/');
+  const tile = page.getByRole('region', { name: 'Album in evidenza' });
+  await expect(tile.getByRole('link', { name: album.title })).toHaveAttribute(
+    'href',
+    '/albums/' + album.id
+  );
+  await expect(tile.getByRole('button', { name: 'Riproduci ' + album.title })).toBeVisible();
+  await expect(tile.getByRole('group')).toHaveCount(0);
+  await checkA11y(page);
 });
 
 test.describe('when the mixes fail', () => {
@@ -114,12 +180,9 @@ test('a user with a history sees the Home filled', async ({ page, browserName })
   expect(tracks.length).toBeGreaterThan(1);
   // Two days ago, for the artist radio of today; then the first track again, the last play.
   for (const track of tracks) await played(page, track, 2 * 86_400);
+  // A full minute in one cell. The other synthetic tracks last only a few seconds.
+  await played(page, { id: await trackId(page, 'Lungo'), duration_ms: 60_000 }, 120);
   await played(page, tracks[0], 60);
-  // "Riprendi" goes by the saved queue: the whole album, at its first track.
-  await saveQueue(
-    page,
-    tracks.map((track) => track.id)
-  );
   // The radio of the test catalog leads nowhere, so no listen of it is recorded: the Home gets one.
   await page.route(/\/api\/me\/home\?/, async (route) => {
     const response = await route.fetch();
@@ -135,37 +198,21 @@ test('a user with a history sees the Home filled', async ({ page, browserName })
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: greeting })).toBeVisible();
 
-  const resume = page.getByRole('region', { name: 'Riprendi' });
-  await expect(resume.getByRole('link', { name: 'Ospiti' })).toBeVisible();
-  await expect(resume.getByText(/^\d+%$/)).toBeVisible();
-  await expect(resume.getByText('Lena Varo', { exact: true })).toBeVisible();
-  await expect(resume).toContainText(`traccia 1 di ${tracks.length}`);
-  await expect(resume.getByRole('button', { name: 'Riprendi Ospiti' })).toBeVisible();
   const radio = page.getByRole('region', { name: 'Ultima radio' });
   await expect(radio.getByRole('link', { name: 'Harbor FM' })).toBeVisible();
   await expect(radio).toContainText('In diretta');
   await expect(radio.getByRole('button', { name: 'Ascolta Harbor FM' })).toBeVisible();
-  // The blue glow of the design (#0B3954): an invalid background would leave the tile transparent.
-  await expect(radio).toHaveCSS('background-image', /rgb\(11, 57, 84\)/);
-
-  // The cover and the logo are as large as each other, smaller in a tile under 400 px.
-  const pictures = [resume.locator('.cover'), radio.locator('.art img')];
-  for (const [width, height, side] of [
-    [1440, 900, 132],
-    [1280, 720, 96],
-    [390, 844, 96]
+  await expect(radio).toHaveCSS('background-image', /linear-gradient/);
+  for (const [width, height] of [
+    [1440, 900],
+    [1280, 720],
+    [390, 844]
   ]) {
     await page.setViewportSize({ width, height });
-    for (const picture of pictures) {
-      await expect(picture).toHaveCSS('width', `${side}px`);
-      await expect(picture).toHaveCSS('height', `${side}px`);
-    }
-    for (const tile of [resume, radio]) {
-      const box = (await tile.boundingBox())!;
-      const button = (await tile.getByRole('button').boundingBox())!;
-      expect(button.x + button.width).toBeLessThan(box.x + box.width);
-      expect(button.y + button.height).toBeLessThan(box.y + box.height);
-    }
+    await expect(radio.locator('img')).toHaveCSS('width', '72px');
+    const box = (await radio.boundingBox())!;
+    const button = (await radio.getByRole('button').boundingBox())!;
+    expect(button.x + button.width).toBeLessThan(box.x + box.width);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(wide).toBeLessThanOrEqual(width);
   }
@@ -177,7 +224,15 @@ test('a user with a history sees the Home filled', async ({ page, browserName })
   await expect(
     rhythm.getByRole('listitem').filter({ hasText: /di più all(e|’una)/ })
   ).not.toHaveCount(0);
-  const week = page.getByRole('region', { name: 'Questa settimana' });
+  const week = page.getByRole('region', { name: 'La tua settimana' });
+  await expect(week.getByRole('img', { name: /Minuti di ascolto/ })).toBeVisible();
+  await expect(
+    week
+      .getByRole('list', { name: /Ascolto di questa settimana/ })
+      .getByRole('listitem')
+      .first()
+  ).toHaveText(/^lunedì:/);
+  await expect(week.getByRole('listitem').filter({ hasText: /Pop.*%/ })).toBeVisible();
   await expect(week.getByRole('link', { name: 'Lena Varo' })).toBeVisible();
   await expect(week.getByRole('link', { name: 'Ospiti' })).toBeVisible();
   await checkA11y(page);

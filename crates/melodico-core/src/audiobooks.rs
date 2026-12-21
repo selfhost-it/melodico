@@ -1,9 +1,12 @@
 //! Audiobook catalogue. Only the media handlers ever need a complete file reference.
 
+pub mod authors;
 pub mod bookmarks;
+pub mod favorites;
 mod progress;
+pub mod ratings;
 pub mod subsonic;
-pub use progress::{AudiobookProgress, PlaybackOrder, save};
+pub use progress::{AudiobookProgress, PlaybackOrder, clear, save};
 
 use std::path::{Component, Path};
 
@@ -11,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{QueryBuilder, Row, Sqlite, sqlite::SqliteRow};
 use utoipa::ToSchema;
 
+use crate::color;
 use crate::db::Db;
 use crate::library::Error;
 
@@ -58,6 +62,8 @@ pub struct Audiobook {
     pub id: i64,
     pub title: String,
     pub authors: Vec<String>,
+    /// Author IDs in the same order as `authors`.
+    pub author_ids: Vec<i64>,
     pub narrators: Vec<String>,
     pub series: Option<String>,
     pub series_index: Option<f64>,
@@ -65,11 +71,17 @@ pub struct Audiobook {
     pub genre: Option<String>,
     pub description: Option<String>,
     pub cover_hash: Option<String>,
+    /// The cover's dominant color as #rrggbb.
+    pub dominant_color: Option<String>,
+    /// The dominant color darkened as needed for light text.
+    pub ambient_color: Option<String>,
     pub format_summary: Option<String>,
     pub kind: AudiobookKind,
     pub added_at: i64,
     pub duration_ms: i64,
     pub chapter_count: i64,
+    pub favorite: bool,
+    pub rating: Option<i64>,
     pub status: AudiobookStatus,
     pub progress: Option<AudiobookProgress>,
 }
@@ -91,10 +103,12 @@ fn book(row: &SqliteRow) -> Result<Audiobook, Error> {
         Some(AudiobookProgress { finished: true, .. }) => AudiobookStatus::Finished,
         Some(_) => AudiobookStatus::InProgress,
     };
+    let dominant_color: Option<String> = row.try_get("dominant_color")?;
     Ok(Audiobook {
         id: row.try_get("id")?,
         title: row.try_get("title")?,
         authors: serde_json::from_str(row.try_get("authors")?).unwrap_or_default(),
+        author_ids: serde_json::from_str(row.try_get("author_ids")?).unwrap_or_default(),
         narrators: serde_json::from_str(row.try_get("narrators")?).unwrap_or_default(),
         series: row.try_get("series")?,
         series_index: row.try_get("series_index")?,
@@ -102,6 +116,8 @@ fn book(row: &SqliteRow) -> Result<Audiobook, Error> {
         genre: row.try_get("genre")?,
         description: row.try_get("description")?,
         cover_hash: row.try_get("cover_hash")?,
+        ambient_color: dominant_color.as_deref().and_then(color::ambient_hex),
+        dominant_color,
         format_summary: row.try_get("format_summary")?,
         kind: match row.try_get("kind")? {
             "m4b" => AudiobookKind::M4b,
@@ -110,13 +126,22 @@ fn book(row: &SqliteRow) -> Result<Audiobook, Error> {
         added_at: row.try_get("added_at")?,
         duration_ms: row.try_get("duration_ms")?,
         chapter_count: row.try_get("chapter_count")?,
+        favorite: row.try_get("favorite")?,
+        rating: row.try_get("rating")?,
         status,
         progress,
     })
 }
 
 const COLUMNS: &str = "SELECT b.id,b.title,b.authors,b.narrators,b.series,b.series_index,
-    b.year,b.genre,b.description,b.cover_hash,b.format_summary,b.kind,b.added_at,b.duration_ms,
+    b.year,b.genre,b.description,
+    coalesce(json_extract(b.override_values,'$.cover_hash'),b.cover_hash) AS cover_hash,
+    CASE WHEN json_extract(b.override_values,'$.cover_hash') IS NOT NULL
+         THEN json_extract(b.override_values,'$.dominant_color')
+         ELSE b.dominant_color END AS dominant_color,
+    b.format_summary,b.kind,b.added_at,b.duration_ms,
+    (SELECT json_group_array(a.id ORDER BY j.key) FROM json_each(b.authors) AS j
+     JOIN audiobook_authors AS a ON a.name = j.value) AS author_ids,
     (SELECT count(*) FROM audiobook_chapters c WHERE c.book_id=b.id) AS chapter_count,
     p.chapter_idx,p.position_ms,p.started_at,p.updated_at,p.finished";
 
@@ -126,8 +151,22 @@ fn search_pattern(text: &str) -> String {
     format!("(?i){}", regex::escape(text))
 }
 
-fn select(columns: &'static str, user: i64, query: &AudiobookQuery) -> QueryBuilder<Sqlite> {
-    let mut sql = QueryBuilder::new(columns);
+fn cards(user: i64) -> QueryBuilder<Sqlite> {
+    let mut sql = QueryBuilder::new(COLUMNS);
+    sql.push(", EXISTS(SELECT 1 FROM audiobook_favorites f WHERE f.book_id=b.id AND f.user_id=")
+        .push_bind(user)
+        .push(") AS favorite")
+        .push(", (SELECT r.rating FROM audiobook_ratings r WHERE r.book_id=b.id AND r.user_id=")
+        .push_bind(user)
+        .push(") AS rating");
+    sql
+}
+
+fn select(
+    mut sql: QueryBuilder<Sqlite>,
+    user: i64,
+    query: &AudiobookQuery,
+) -> QueryBuilder<Sqlite> {
     sql.push(" FROM audiobooks b LEFT JOIN audiobook_progress p ON p.book_id=b.id AND p.user_id=")
         .push_bind(user)
         .push(" WHERE b.missing_since IS NULL");
@@ -159,11 +198,11 @@ pub async fn list(db: &Db, user: i64, query: &AudiobookQuery) -> Result<Audioboo
         return Err(Error::Invalid("limit must be between 1 and 200"));
     }
     let mut tx = db.read().begin().await?;
-    let total = select("SELECT count(*)", user, query)
+    let total = select(QueryBuilder::new("SELECT count(*)"), user, query)
         .build_query_scalar()
         .fetch_one(&mut *tx)
         .await?;
-    let mut sql = select(COLUMNS, user, query);
+    let mut sql = select(cards(user), user, query);
     sql.push(" ORDER BY ")
         .push(match query.sort.unwrap_or_default() {
             AudiobookSort::Title => "b.title COLLATE NOCASE",
@@ -185,6 +224,7 @@ pub async fn list(db: &Db, user: i64, query: &AudiobookQuery) -> Result<Audioboo
 
 #[derive(Serialize, ToSchema)]
 pub struct AudiobookDetail {
+    pub import: Option<AudiobookImport>,
     pub book: Audiobook,
     /// Relative to the audiobook root. Empty for the root itself.
     pub folder: String,
@@ -194,6 +234,9 @@ pub struct AudiobookDetail {
 
 #[derive(Serialize, ToSchema)]
 pub struct AudiobookFile {
+    /// Relative source for streaming a download from this catalogue snapshot.
+    #[serde(skip)]
+    pub path: String,
     pub id: i64,
     pub ord: i64,
     pub name: String,
@@ -212,7 +255,7 @@ pub struct AudiobookChapter {
 
 pub async fn detail(db: &Db, user: i64, id: i64) -> Result<AudiobookDetail, Error> {
     let mut tx = db.read().begin().await?;
-    let row = select(COLUMNS, user, &AudiobookQuery::default())
+    let row = select(cards(user), user, &AudiobookQuery::default())
         .push(" AND b.id=")
         .push_bind(id)
         .build()
@@ -245,6 +288,7 @@ pub async fn detail(db: &Db, user: i64, id: i64) -> Result<AudiobookDetail, Erro
             .ok_or(Error::NotFound)?
             .to_owned();
         files.push(AudiobookFile {
+            path: row.path,
             id: row.id,
             ord: row.ord,
             name,
@@ -258,7 +302,16 @@ pub async fn detail(db: &Db, user: i64, id: i64) -> Result<AudiobookDetail, Erro
     .bind(id)
     .fetch_all(&mut *tx)
     .await?;
+    let import = sqlx::query_as(
+        "SELECT w.provider,w.provider_id AS work_id,w.title AS work_title,e.provider_id AS edition_id,
+                i.mode,i.use_cover,i.imported_at,w.fetched_at,
+                json_extract(b.override_values,'$.cover_hash') IS NOT NULL AS cover_imported
+         FROM audiobook_imports i JOIN book_works w ON w.id=i.work_id
+         JOIN audiobooks b ON b.id=i.book_id
+         LEFT JOIN book_editions e ON e.id=i.edition_id WHERE i.book_id=?"
+    ).bind(id).fetch_optional(&mut *tx).await?;
     Ok(AudiobookDetail {
+        import,
         book,
         folder,
         files,
@@ -285,11 +338,43 @@ pub async fn file(
 
 pub async fn cover(db: &Db, id: i64) -> Result<(String, String, String), Error> {
     sqlx::query_as(
-        "SELECT cover_source,cover_ref,cover_hash FROM audiobooks
-        WHERE id=? AND missing_since IS NULL AND cover_ref IS NOT NULL AND cover_hash IS NOT NULL",
+        "SELECT source,ref,hash FROM (
+            SELECT CASE WHEN json_extract(override_values,'$.cover_hash') IS NOT NULL
+                        THEN 'openlibrary' ELSE cover_source END AS source,
+                   CASE WHEN json_extract(override_values,'$.cover_hash') IS NOT NULL
+                        THEN json_extract(override_values,'$.cover_ref') ELSE cover_ref END AS ref,
+                   coalesce(json_extract(override_values,'$.cover_hash'),cover_hash) AS hash
+            FROM audiobooks WHERE id=? AND missing_since IS NULL
+        ) WHERE ref IS NOT NULL AND hash IS NOT NULL",
     )
     .bind(id)
     .fetch_optional(db.read())
     .await?
     .ok_or(Error::NotFound)
 }
+
+#[derive(Serialize, ToSchema, sqlx::FromRow)]
+pub struct AudiobookImport {
+    pub provider: String,
+    pub work_id: String,
+    pub work_title: String,
+    pub edition_id: Option<String>,
+    pub mode: String,
+    pub use_cover: bool,
+    /// True when the current cover came from the import, even if a file cover also exists.
+    pub cover_imported: bool,
+    pub imported_at: i64,
+    pub fetched_at: i64,
+}
+
+async fn available(conn: &mut sqlx::SqliteConnection, id: i64) -> Result<(), Error> {
+    sqlx::query("SELECT 1 FROM audiobooks WHERE id=? AND missing_since IS NULL")
+        .bind(id)
+        .fetch_optional(conn)
+        .await?
+        .ok_or(Error::NotFound)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

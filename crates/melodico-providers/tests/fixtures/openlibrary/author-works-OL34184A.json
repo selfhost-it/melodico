@@ -1,0 +1,3101 @@
+{
+  "links": {
+    "self": "/authors/OL34184A/works.json?limit=50&offset=0",
+    "author": "/authors/OL34184A",
+    "next": "/authors/OL34184A/works.json?limit=50&offset=50"
+  },
+  "size": 554,
+  "entries": [
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "Billy et les Minuscules",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "role": "Author"
+        }
+      ],
+      "key": "/works/OL47274205W",
+      "latest_revision": 1,
+      "revision": 1,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2026-12-19T00:47:22.688706"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-12-19T00:47:22.688706"
+      }
+    },
+    {
+      "title": "Chamber of Horrors",
+      "covers": [
+        14811874,
+        9413766
+      ],
+      "key": "/works/OL19301959W",
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL949842A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL120825A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL188826A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL122064A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL31727A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL1531146A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL13066A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL22161A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL2628554A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL2657571A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL21093A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL1097266A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL56244A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL19981A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL160918A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL235327A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL68313A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL29388A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL1684660A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL1458233A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL24461A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL7625299A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL126088A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL591204A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL440124A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL220396A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL28127A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL4487432A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL50109A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        }
+      ],
+      "type": {
+        "key": "/type/work"
+      },
+      "description": "The ghoulish, disturbing and macabre tales contained in this anthology of fear draw the reader into a world inhabited by the dark and threatening monsters of nightmare.\r\n\r\nLegendary creators of horror and suspense such as the father of vampire literature Bram Stoker and Ambrose 'Bitter' Bierce combine within these pages with modern mastercraftsmen like *Psycho* author Robert Bloch and phenomenal bestseller writer Stephen King. Their stories range from grisly supernatural revenge (\"The Squaw\") to black humour of a fantastic nature (\"Edifice Complex\") and the mystery and menace of fiendish possession (\"The Night of the Tiger\").\r\n\r\nThe collection encompasses recognised masterpieces of the genre such as H.P. Lovecraft's \"The Dunwich Horror\" - a sustained evocation of monstrous violence in a sleepy mid-Western town - as well as stories by famous authors not usually associated with this type of fiction - H. G. Wells and Robert Silverberg for example.\r\n\r\nWithin this *Chamber of Horrors* also lurk haunted houses such as H. Russell Wakefield's \"The Red Lodge\", psychological tortures of a peculiarly unpleasant kind, as in \"The Cloth of Madness\" by Seabury Quinn, and the masterful use of understatement and surprise endings in stories by M. R. James, Rudyard Kipling and Robert Aickman.\r\n\r\nFrom underwater monsters to bloodthirsty ghouls, from the evil that lies just beneath the surface of domestic comfort and security to cannibalism twenty-first- century style, this chilling compendium of terror is calculated to send a shiver down the spine of the most hardened devotee of horror fiction.",
+      "subjects": [
+        "Horror stories",
+        "horror short stories",
+        "Fiction, anthologies (multiple authors)"
+      ],
+      "genres": [
+        "/tags/OL171T"
+      ],
+      "latest_revision": 10,
+      "revision": 10,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2019-03-13T13:28:14.231313"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-12-17T21:14:55.130319"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "Henry Sugarin ihmeellinen tarina ja kuusi muuta",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        },
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL16652498A"
+          },
+          "role": "kääntäjä."
+        },
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL16703108A"
+          }
+        }
+      ],
+      "key": "/works/OL47109694W",
+      "latest_revision": 1,
+      "revision": 1,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2026-12-11T15:14:53.720441"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-12-11T15:14:53.720441"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "Sulo ja suklaatehdas",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "role": "kirjoittaja."
+        },
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL16877016A"
+          },
+          "role": "kääntäjä."
+        },
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL16678900A"
+          },
+          "role": "kuvittaja."
+        },
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL16679269A"
+          },
+          "role": "kääntäjä."
+        },
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL16877017A"
+          }
+        }
+      ],
+      "key": "/works/OL46785096W",
+      "latest_revision": 2,
+      "revision": 2,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2026-12-06T23:39:09.485944"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-12-09T21:27:03.124044"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "A grande artimanha",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        },
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL16623689A"
+          },
+          "role": "Translator"
+        }
+      ],
+      "key": "/works/OL46749778W",
+      "latest_revision": 1,
+      "revision": 1,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2026-12-06T11:12:08.843594"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-12-06T11:12:08.843594"
+      }
+    },
+    {
+      "subjects": [
+        "Short stories",
+        "Schools",
+        "Self-acceptance",
+        "Juvenile fiction",
+        "Family",
+        "Families",
+        "Children's fiction",
+        "Anthologies",
+        "Anthology",
+        "English literature: collections & anthologies of various literary forms"
+      ],
+      "key": "/works/OL15063290W",
+      "title": "It's Great To Be Eight",
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL22132A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL27144A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL33608A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL450110A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL20989A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL31800A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL68998A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL22786A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL4734485A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL30250A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL15266951A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL13665210A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL15266952A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL29774A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        }
+      ],
+      "type": {
+        "key": "/type/work"
+      },
+      "covers": [
+        9407246
+      ],
+      "latest_revision": 21,
+      "revision": 21,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2010-04-19T22:18:36.182276"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-12-03T08:01:19.803621"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "Novos contos do imprevisto",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        },
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL16623689A"
+          },
+          "role": "Translator"
+        }
+      ],
+      "key": "/works/OL46624496W",
+      "latest_revision": 1,
+      "revision": 1,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2026-12-02T04:03:38.919536"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-12-02T04:03:38.919536"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "Contos do imprevisto",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        },
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL16623689A"
+          },
+          "role": "Translator"
+        }
+      ],
+      "key": "/works/OL46624495W",
+      "latest_revision": 1,
+      "revision": 1,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2026-12-02T04:03:33.613258"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-12-02T04:03:33.613258"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "Charlie e a fábrica de chocolate",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        },
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL3342407A"
+          },
+          "role": "Illustrator"
+        },
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL16799174A"
+          },
+          "role": "Translator"
+        }
+      ],
+      "key": "/works/OL46615193W",
+      "latest_revision": 1,
+      "revision": 1,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2026-11-30T17:53:14.367746"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-11-30T17:53:14.367746"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "Histórias em verso para meninos perversos",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        },
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL236943A"
+          },
+          "role": "Illustrator"
+        },
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL7016836A"
+          },
+          "role": "Translator"
+        }
+      ],
+      "key": "/works/OL46570929W",
+      "latest_revision": 1,
+      "revision": 1,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2026-11-27T01:49:02.782953"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-11-27T01:49:02.782953"
+      }
+    },
+    {
+      "title": "The Upside-down Mice and Other Animal Stories",
+      "covers": [
+        1057951,
+        902621,
+        6572734
+      ],
+      "key": "/works/OL9039295W",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL3156122A"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL1008277A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL238565A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL1654119A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL23033A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL18053A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL402340A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL5060542A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL241478A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        }
+      ],
+      "type": {
+        "key": "/type/work"
+      },
+      "subjects": [
+        "Children's stories, English"
+      ],
+      "latest_revision": 5,
+      "revision": 5,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2009-12-10T23:44:01.948752"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-11-22T18:09:44.170114"
+      }
+    },
+    {
+      "title": "Adventures in English literature",
+      "key": "/works/OL15158644W",
+      "type": {
+        "key": "/type/work"
+      },
+      "subjects": [
+        "English literature",
+        "Bungarus",
+        "Textbooks",
+        "Readers",
+        "English literature.",
+        "History and criticism",
+        "American literature",
+        "Littérature américaine",
+        "Short story"
+      ],
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL2246237A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL22098A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL24638A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL117687A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL39826A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        }
+      ],
+      "subject_places": [
+        "India",
+        "British Empire"
+      ],
+      "subject_people": [
+        "Harry Pope",
+        "Timber Woods",
+        "Dr. Ganderbai"
+      ],
+      "covers": [
+        14533453,
+        7169546,
+        14616816,
+        14533461,
+        14840639,
+        14548279
+      ],
+      "latest_revision": 13,
+      "revision": 13,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2010-05-10T21:35:27.684096"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-11-24T08:59:53.962903"
+      }
+    },
+    {
+      "title": "Denni - chempion mira",
+      "key": "/works/OL9978632W",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        }
+      ],
+      "type": {
+        "key": "/type/work"
+      },
+      "latest_revision": 2,
+      "revision": 2,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2009-12-11T01:53:26.623184"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-09-23T23:29:26.613717"
+      }
+    },
+    {
+      "title": "Fantastic Mr Fox",
+      "key": "/works/OL45804W",
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        }
+      ],
+      "type": {
+        "key": "/type/work"
+      },
+      "description": "The main character of Fantastic Mr. Fox is an extremely clever anthropomorphized fox named Mr. Fox. He lives with his wife and four little foxes. In order to feed his family, he steals food from the cruel, brutish farmers named Boggis, Bunce, and Bean every night.\r\n\r\nFinally tired of being constantly outwitted by Mr. Fox, the farmers attempt to capture and kill him. The foxes escape in time by burrowing deep into the ground. The farmers decide to wait outside the hole for the foxes to emerge. Unable to leave the hole and steal food, Mr. Fox and his family begin to starve. Mr. Fox devises a plan to steal food from the farmers by tunneling into the ground and borrowing into the farmer's houses.\r\n\r\nAided by a friendly Badger, the animals bring the stolen food back and Mrs. Fox prepares a great celebratory banquet attended by the other starving animals and their families. Mr. Fox invites all the animals to live with him underground and says that he will provide food for them daily thanks to his underground passages. All the animals live happily and safely, while the farmers remain waiting outside in vain for Mr. Fox to show up.",
+      "covers": [
+        6498519,
+        8904777,
+        108274,
+        233884,
+        1119236,
+        -1,
+        10222599,
+        10482837,
+        3216657,
+        10519563,
+        10835922,
+        10835924,
+        10861366,
+        10883671,
+        8760472,
+        12583098,
+        10482548,
+        10831929,
+        10835926,
+        12333895,
+        12498647,
+        7682784,
+        12143357,
+        12781739,
+        3077458,
+        13200133,
+        13215770,
+        13269612,
+        12895064,
+        12195379,
+        12273050,
+        14095634,
+        14301313,
+        14301314,
+        14301315,
+        14301316
+      ],
+      "subject_places": [
+        "English countryside"
+      ],
+      "subjects": [
+        "Animals",
+        "Hunger",
+        "Open Library Staff Picks",
+        "Juvenile fiction",
+        "Children's stories, English",
+        "Foxes",
+        "Fiction",
+        "Zorros",
+        "Ficción juvenil",
+        "Tunnels",
+        "Interviews",
+        "Farmers",
+        "Children's stories",
+        "Rats",
+        "English Authors",
+        "Thieves",
+        "Tricksters",
+        "Badgers",
+        "Children's fiction",
+        "Foxes, fiction",
+        "Underground",
+        "Renards",
+        "Romans, nouvelles, etc. pour la jeunesse",
+        "Children's literature",
+        "Plays",
+        "Children's plays",
+        "Children's stories, Welsh",
+        "Agriculteurs",
+        "Fantasy fiction",
+        "Children's plays, English",
+        "Welsh authors"
+      ],
+      "subject_people": [
+        "Bean",
+        "Boggis",
+        "Bunce",
+        "Mr Fox"
+      ],
+      "subject_times": [
+        "20th Century"
+      ],
+      "location": "/works/OL45883W",
+      "genres": [
+        "/tags/OL169T"
+      ],
+      "literary_forms": [
+        {
+          "key": "/tags/OL183T"
+        }
+      ],
+      "latest_revision": 24,
+      "revision": 24,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2009-10-15T11:34:21.437031"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-11-23T23:30:15.842447"
+      }
+    },
+    {
+      "title": "Colors",
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        }
+      ],
+      "key": "/works/OL45949833W",
+      "type": {
+        "key": "/type/work"
+      },
+      "latest_revision": 2,
+      "revision": 2,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2026-09-02T22:42:01.833283"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-09-02T22:42:54.564924"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "Matilda. Edición Ilustrada (Spanish Edition) / Matilda. Illustrated Edition",
+      "subjects": [
+        "Schools, fiction",
+        "Fantasy fiction",
+        "Humorous stories"
+      ],
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        }
+      ],
+      "key": "/works/OL35760386W",
+      "genres": [
+        "/tags/OL169T",
+        "/tags/OL172T"
+      ],
+      "latest_revision": 4,
+      "revision": 4,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2023-06-17T11:14:48.299935"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-31T10:50:16.203764"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "BFG",
+      "subjects": [
+        "Children's fiction",
+        "Giants, fiction",
+        "Orphans, fiction",
+        "Humorous stories"
+      ],
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        }
+      ],
+      "key": "/works/OL38018350W",
+      "genres": [
+        "/tags/OL172T"
+      ],
+      "latest_revision": 5,
+      "revision": 5,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2024-04-17T04:35:36.936558"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T18:15:27.199423"
+      }
+    },
+    {
+      "subjects": [
+        "Miscellanea",
+        "Juvenile literature",
+        "Dahl, roald, 1916-1990",
+        "Authors, juvenile literature"
+      ],
+      "key": "/works/OL17437861W",
+      "title": "The Dahlmanac 2",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        },
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL406830A"
+          }
+        }
+      ],
+      "type": {
+        "key": "/type/work"
+      },
+      "covers": [
+        14183657
+      ],
+      "latest_revision": 10,
+      "revision": 10,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2016-10-14T07:43:26.382287"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T16:52:20.302579"
+      }
+    },
+    {
+      "subjects": [
+        "Wit and humor",
+        "Juvenile literature",
+        "Practical jokes",
+        "Juvenile Wit and humor",
+        "Tricks",
+        "Recreation"
+      ],
+      "key": "/works/OL17465124W",
+      "title": "Roald Dahls Mischief And Mayhem",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        },
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL406830A"
+          }
+        }
+      ],
+      "type": {
+        "key": "/type/work"
+      },
+      "covers": [
+        10601917
+      ],
+      "subject_people": [
+        "Roald Dahl"
+      ],
+      "genres": [
+        "/tags/OL172T"
+      ],
+      "latest_revision": 9,
+      "revision": 9,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2016-10-14T10:35:57.709854"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T16:52:20.302579"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "Phizz-Whizzing Words",
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL8305963A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        }
+      ],
+      "key": "/works/OL27813237W",
+      "latest_revision": 3,
+      "revision": 3,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2022-05-25T18:58:28.877719"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T15:04:55.533184"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "Phizz-Whizzing Words - Fizzpoppers",
+      "key": "/works/OL36502509W",
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        }
+      ],
+      "latest_revision": 2,
+      "revision": 2,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2023-08-19T01:09:35.126049"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T15:03:59.706453"
+      }
+    },
+    {
+      "title": "Phizz-Whizzing Stories - Gumbuzzlers",
+      "covers": [
+        9043081
+      ],
+      "key": "/works/OL20375602W",
+      "type": {
+        "key": "/type/work"
+      },
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        }
+      ],
+      "latest_revision": 3,
+      "revision": 3,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2019-10-30T22:09:37.508167"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T15:03:44.894619"
+      }
+    },
+    {
+      "title": "Phizz-Whizzing Stories - Fizzbombs",
+      "covers": [
+        9043077
+      ],
+      "key": "/works/OL20375599W",
+      "type": {
+        "key": "/type/work"
+      },
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        }
+      ],
+      "latest_revision": 3,
+      "revision": 3,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2019-10-30T22:08:28.282772"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T15:03:39.639484"
+      }
+    },
+    {
+      "title": "Fantastic Mr. Fox Movie Picture Book",
+      "covers": [
+        12895064,
+        8760472,
+        8760472
+      ],
+      "key": "/works/OL20097961W",
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL7825590A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        },
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL10364814A"
+          }
+        }
+      ],
+      "type": {
+        "key": "/type/work"
+      },
+      "subjects": [
+        "Children's fiction",
+        "Foxes, fiction",
+        "Fantasy fiction"
+      ],
+      "genres": [
+        "/tags/OL169T"
+      ],
+      "latest_revision": 19,
+      "revision": 19,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2019-08-24T06:21:07.030414"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T10:23:59.605636"
+      }
+    },
+    {
+      "title": "Roald Dahl's ABC",
+      "key": "/works/OL21199257W",
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        }
+      ],
+      "type": {
+        "key": "/type/work"
+      },
+      "location": "/works/OL21199257W",
+      "covers": [
+        13006861
+      ],
+      "latest_revision": 8,
+      "revision": 8,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2020-08-13T11:22:32.455369"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T09:50:02.404068"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "My Dad Is Fantastic",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        }
+      ],
+      "key": "/works/OL45276558W",
+      "latest_revision": 2,
+      "revision": 2,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2026-04-30T04:37:55.864173"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T09:50:02.404068"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "Enfant Qui Parlait Anim",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        }
+      ],
+      "key": "/works/OL45276055W",
+      "latest_revision": 2,
+      "revision": 2,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2026-04-30T04:22:30.026727"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T09:50:02.404068"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "Fantastic Mr Fox Izumitelnyy mister Lis In Russian",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        }
+      ],
+      "covers": [
+        10835928
+      ],
+      "key": "/works/OL24317878W",
+      "latest_revision": 2,
+      "revision": 2,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2021-04-07T00:47:31.236614"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T09:50:02.404068"
+      }
+    },
+    {
+      "title": "Revolting Things to Touch and Feel",
+      "key": "/works/OL28771117W",
+      "type": {
+        "key": "/type/work"
+      },
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        }
+      ],
+      "covers": [
+        12895016
+      ],
+      "latest_revision": 4,
+      "revision": 4,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2022-09-09T16:02:05.718856"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T09:50:02.404068"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "BFG",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        },
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL236943A"
+          }
+        }
+      ],
+      "key": "/works/OL45151138W",
+      "latest_revision": 3,
+      "revision": 3,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2026-04-17T01:08:32.809362"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T09:50:02.404068"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "enormous crocodile Ogromnyy krokodil In Russian",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        }
+      ],
+      "key": "/works/OL31946316W",
+      "latest_revision": 2,
+      "revision": 2,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2022-12-10T05:15:07.131206"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T09:50:02.404068"
+      }
+    },
+    {
+      "title": "Matilda's How to Be Brave",
+      "key": "/works/OL21659301W",
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        }
+      ],
+      "type": {
+        "key": "/type/work"
+      },
+      "covers": [
+        11387774
+      ],
+      "latest_revision": 7,
+      "revision": 7,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2020-08-26T01:23:08.707902"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T09:50:02.404068"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "Meet Willy Wonka",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        },
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL236943A"
+          }
+        }
+      ],
+      "key": "/works/OL45152602W",
+      "latest_revision": 3,
+      "revision": 3,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2026-04-17T01:24:52.128310"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T09:50:02.404068"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "Never Grow Up",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        }
+      ],
+      "key": "/works/OL39180345W",
+      "latest_revision": 2,
+      "revision": 2,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2024-08-17T22:53:18.043390"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T09:50:02.404068"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "Fantastic Mr. Fox",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        }
+      ],
+      "key": "/works/OL45152357W",
+      "latest_revision": 2,
+      "revision": 2,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2026-04-17T01:21:51.645903"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T09:50:02.404068"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "Roald Dahl Magical Gift Set (4 Books)",
+      "subjects": [
+        "Fiction, fantasy, general"
+      ],
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        }
+      ],
+      "key": "/works/OL45622174W",
+      "latest_revision": 2,
+      "revision": 2,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2026-06-17T17:25:21.451539"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T09:50:02.404068"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "Over to you",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        }
+      ],
+      "key": "/works/OL45233904W",
+      "latest_revision": 2,
+      "revision": 2,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2026-04-26T05:57:23.012013"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T09:50:02.404068"
+      }
+    },
+    {
+      "title": "The Night Before Christmas",
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        }
+      ],
+      "key": "/works/OL45940980W",
+      "type": {
+        "key": "/type/work"
+      },
+      "latest_revision": 1,
+      "revision": 1,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T01:57:30.309604"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T01:57:30.309604"
+      }
+    },
+    {
+      "title": "Birthday Bonanza",
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        }
+      ],
+      "key": "/works/OL45940979W",
+      "type": {
+        "key": "/type/work"
+      },
+      "latest_revision": 1,
+      "revision": 1,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T01:54:19.481548"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T01:54:19.481548"
+      }
+    },
+    {
+      "subjects": [
+        "Literary cookbooks",
+        "Cooking",
+        "Juvenile literature",
+        "Cookery",
+        "Cooking, juvenile literature",
+        "Children's fiction",
+        "Cooking, fiction"
+      ],
+      "key": "/works/OL45828W",
+      "title": "Roald Dahl's Revolting Recipes",
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        }
+      ],
+      "type": {
+        "key": "/type/work"
+      },
+      "covers": [
+        8315290,
+        15189949
+      ],
+      "latest_revision": 16,
+      "revision": 16,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2009-10-15T11:34:21.437031"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T09:49:07.899977"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "Estuche Roald Dahl",
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        }
+      ],
+      "covers": [
+        14249604,
+        14249605,
+        14249606
+      ],
+      "key": "/works/OL35226466W",
+      "latest_revision": 4,
+      "revision": 4,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2023-04-20T17:00:37.445472"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-30T09:48:21.192733"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "Roald Dahl",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        },
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL236943A"
+          }
+        }
+      ],
+      "key": "/works/OL42540602W",
+      "latest_revision": 3,
+      "revision": 3,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2025-02-17T00:57:18.382135"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-15T09:15:33.155479"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "Wonderful Words for Writing",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        },
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL236943A"
+          }
+        }
+      ],
+      "key": "/works/OL42399517W",
+      "latest_revision": 3,
+      "revision": 3,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2025-01-24T20:32:01.657584"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-15T09:15:33.155479"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "Razztwizzling Poetry",
+      "authors": [
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL34184A"
+          }
+        },
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL236943A"
+          }
+        }
+      ],
+      "key": "/works/OL42419301W",
+      "latest_revision": 3,
+      "revision": 3,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2025-01-24T23:41:51.210716"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-08-15T09:15:33.155479"
+      }
+    },
+    {
+      "key": "/works/OL1835641W",
+      "title": "The Penguin Book of Horror Stories",
+      "first_publish_date": "December 1999",
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL219810A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL904271A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL82823A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL113923A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL28127A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL29097A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL21001A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL29388A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL25963A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL32772A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL21093A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL56244A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL13066A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL68313A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL1452089A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL230683A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL33146A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL254976A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL50109A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL1109517A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL969298A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL2008156A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL21831A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL1779965A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL39937A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL1391432A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL1004630A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL248892A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL4373560A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL2034185A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL161353A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL530290A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL1097266A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL24137A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL26160A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL240631A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL9882999A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL1126739A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL28577A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL8227726A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL9883000A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL111481A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        }
+      ],
+      "type": {
+        "key": "/type/work"
+      },
+      "subjects": [
+        "Horror tales",
+        "Short stories",
+        "Cadillacs",
+        "Mesmerism",
+        "Fiction",
+        "hoaxes",
+        "pseudoscience",
+        "Hypnagogia",
+        "Fiction, short stories (single author)",
+        "Animal magnetism",
+        "Hypnotism",
+        "Narration",
+        "Tuberculosis",
+        "Suspense",
+        "Horror"
+      ],
+      "covers": [
+        12159429,
+        93872
+      ],
+      "description": "The Monk of horror, or The Conclave of corpses, by Anonymous\r\nThe Astrologer's prediction, or The Maniac's fate, by Anonymous\r\nThe expedition to Hell, by James Hogg\r\nMateo Falcone, by Prosper Merimee\r\n[Facts in the Case of M. Valdemar](https://openlibrary.org/works/OL40987W), by Edgar Allan Poe\r\nLe Grande Breteche, by Honore de Balzac\r\nThe romance of certain old clothes, by Henry James\r\nWho knows?, by Guy de Maupassant\r\nThe body snatcher, by Robert Louis Stevenson\r\nThe death of Olivier Becaille, by Emile Zola\r\nThe boarded window, by Ambrose Bierce\r\nLost hearts, by M.R. James\r\nThe sea-raiders, by H.G. Wells\r\nThe derelict, by William Hope Hodgson\r\nThurnley Abbey, by Perceval Landon\r\nThe fourth man, by John Russell\r\nIn the penal colony, by Franz Kafka\r\nThe waxwork, by A.M. Burrage\r\nMrs. Amworth, by E.F. Benson\r\nThe reptile, by Augustus Muir\r\nMr. Meldrum's Mania, by John Metcalfe\r\nThe beast with five fingers, by William Fryer Harvey\r\nDry September, by William Faulkner\r\nCouching at the door, by D.K. Broster\r\nThe two bottles of relish, by Lord Dunsany\r\nThe man who liked Dickens, by Evelyn Waugh\r\nTaboo, by Geoffrey Household\r\nThe thought, by L.P. Hartley\r\nComrade death, by Gerald Kersh\r\nLeningen versus the ants, by Carl Stephenson\r\nThe brink of darkness, by Yvor Winters\r\nActivity time, by Monica Dickens\r\nEarth to Earth, by Robert Graves\r\nThe dwarf, by Ray Bradbury\r\nThe Portabello Road, by Muriel Spark\r\nNo flies on Frank, by John Lennon\r\nSister Coxall's revenge, by Dawn Muscillo\r\nThou shalt not suffer a witch ..., by Dorothy K. Haynes\r\nThe terrapin, by Patricia Highsmith\r\n[Man from the south](https://openlibrary.org/works/OL20504421W), by Roald Dahl\r\nUneasy home-coming, by Will F. Jenkins\r\nThe Aquarist, by J.N. Allan\r\nAn interview with M. Chakko, by Vilas Sarang",
+      "subject_people": [
+        "Ernest Valdemar",
+        "Carlos"
+      ],
+      "subject_places": [
+        "Jamaica"
+      ],
+      "genres": [
+        "/tags/OL171T",
+        "/tags/OL180T"
+      ],
+      "latest_revision": 25,
+      "revision": 25,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2009-12-09T22:26:41.786044"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-11-24T07:17:09.339566"
+      }
+    },
+    {
+      "title": "Dustene",
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        }
+      ],
+      "key": "/works/OL45836436W",
+      "type": {
+        "key": "/type/work"
+      },
+      "latest_revision": 2,
+      "revision": 2,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2026-07-29T09:18:13.805506"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-07-29T09:26:46.407680"
+      }
+    },
+    {
+      "type": {
+        "key": "/type/work"
+      },
+      "title": "Promo Pack 7 2009",
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL28885A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        }
+      ],
+      "key": "/works/OL29358701W",
+      "latest_revision": 5,
+      "revision": 5,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2022-11-18T03:02:05.071085"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-07-20T23:51:10.376595"
+      }
+    },
+    {
+      "first_publish_date": "1974",
+      "title": "Happy Endings",
+      "covers": [
+        6903964
+      ],
+      "lc_classifications": [
+        "PZ1.K745 Hap",
+        "PS648.D4 Hap"
+      ],
+      "key": "/works/OL2790990W",
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL2628836A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL20903A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL2180114A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL220398A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL33585A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL918950A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL318116A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL591204A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL835248A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL223331A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL2889219A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL6191644A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL1706531A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL47639A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL22255A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        }
+      ],
+      "dewey_number": [
+        "823/.0872"
+      ],
+      "type": {
+        "key": "/type/work"
+      },
+      "subjects": [
+        "short stories",
+        "Detective and mystery fiction",
+        "American Detective and mystery stories",
+        "Detective and mystery stories, American",
+        "Detective and mystery stories, English",
+        "English Detective and mystery stories"
+      ],
+      "description": "Thurber, J. The greatest man in the world.\r\nDahl, R. [Way up to Heaven](https://openlibrary.org/works/OL20504268W)\r\nNash, O. The purist.\r\nFarmer, P. J. Father's in the basement.\r\nMaugham, W. S. Miss Thompson.\r\nKanin, G. The damnedest thing.\r\nCollier, J. De mortuis.\r\nSaki. Tobermory.\r\nRunyon, D. Undertaker song.\r\nRice, J. The idol of the flies.\r\nBranson, R. The red-headed murderess.\r\nAtkinson, H. The language of flowers.\r\nJohnson, N. Ashes to ashes.\r\nBabel, I. A letter.\r\nReed, K. Winter",
+      "subject_places": [
+        "New York",
+        "Paris"
+      ],
+      "subject_people": [
+        "Eugene Foster",
+        "Mrs Foster"
+      ],
+      "latest_revision": 13,
+      "revision": 13,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2009-12-10T00:26:12.807090"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-06-19T07:32:44.174779"
+      }
+    },
+    {
+      "key": "/works/OL1839372W",
+      "title": "The best horror stories",
+      "first_publish_date": "1990",
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL1684660A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL24137A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL2255399A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL28127A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL70343A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL29097A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL29388A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL18277A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL19441A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL120825A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL161167A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL755080A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL124948A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL197515A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL2205533A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL1004630A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL20243A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL458948A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL318116A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL235327A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL21831A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL35145A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL1238814A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL28577A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL34047A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL2645919A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        }
+      ],
+      "type": {
+        "key": "/type/work"
+      },
+      "covers": [
+        12091737,
+        12150495
+      ],
+      "subjects": [
+        "American Horror tales",
+        "American literature",
+        "Children's fiction",
+        "Classic Literature",
+        "Crime",
+        "Crime fiction",
+        "Detective and mystery stories",
+        "Fiction",
+        "first-person narrative",
+        "Gothic fiction",
+        "Homicide",
+        "Horror",
+        "Horror fiction",
+        "Horror stories",
+        "Horror tales",
+        "Hyperesthesia",
+        "Juvenile fiction",
+        "Murder",
+        "short stories",
+        "premature burial",
+        "catalepsy",
+        "Taphophobia",
+        "crypts",
+        "unconsciousness",
+        "berths",
+        "unreliable narrators",
+        "self-hatred",
+        "gallows",
+        "nonlinear narrative",
+        "gentleman's agreements",
+        "Mentally ill women",
+        "macabre",
+        "diners",
+        "Allegory",
+        "Recluses",
+        "Tradition",
+        "Cannibalism",
+        "Change",
+        "Death",
+        "Phobias",
+        "Cats",
+        "Short story"
+      ],
+      "description": {
+        "type": "/type/text",
+        "value": "[Black Cat](https://openlibrary.org/works/OL41068W) / Edgar Allan Poe --\r\n[Tell-tale Heart](https://openlibrary.org/works/OL41059W) / Edgar Allan Poe --\r\n[Premature Burial](https://openlibrary.org/works/OL24583029W) / Edgar Allan Poe --\r\nTorture of hope / Villiers de L'Isle Adam --\r\nAn episode of the terror / Honore de Balzac --\r\nThe hand / Guy de Maupassant --\r\nThe withered arm / Thomas Hardy --\r\nThe idiots / Joseph Conrad --\r\nThe bird / Thomas Burke --\r\nLot no. 249 / Sir Arthur Conan Doyle --\r\nThe sentence / J. Kaden-Bandrowski --\r\nArabesque, the mouse / A.E. Coppard --\r\nCinci / Luigi Pirandello --\r\nSuspicion / Dorothy L. Sayers --\r\nDead on her feet / Cornell Woolrich --\r\nTaboo / Geoffrey Household --\r\nA little place off the Edgware Road / Graham Greene --\r\nThe words of guru / C.M. Kornbluth --\r\nYours truly, Jack the Ripper / Robert Bloch --\r\nThe veld / Ray Bradbury --\r\nEvening primrose / John Collier --\r\nBack from the grave / Robert Silverberg --\r\n[A rose for Emily](https://openlibrary.org/works/OL82884W) / William Faulkner --\r\nThe comforts of home / Flannery O'Connor --\r\n[Pig](https://openlibrary.org/works/OL20504275W) / Roald Dahl --\r\nRobert / Stanley Ellin --\r\nThe question / Stanley Ellin --\r\nThe terrapin / Patricia Highsmith --\r\nNot after mindnight / Daphne du Maurier --\r\nCorabella / David Fletcher."
+      },
+      "subject_people": [
+        "Emily Grierson",
+        "Homer Barron",
+        "Mr. Grierson",
+        "Tobe",
+        "Colonel Sartoris",
+        "Lexington",
+        "Aunt Glosspan",
+        "Mr. Zuckermann"
+      ],
+      "subject_times": [
+        "Antebellum era"
+      ],
+      "subject_places": [
+        "Jefferson",
+        "Mississippi",
+        "Yoknapatawpha County",
+        "New York City"
+      ],
+      "genres": [
+        "/tags/OL174T",
+        "/tags/OL166T",
+        "/tags/OL175T",
+        "/tags/OL171T"
+      ],
+      "latest_revision": 17,
+      "revision": 17,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2009-12-09T22:27:00.312120"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-11-24T08:58:46.956695"
+      }
+    },
+    {
+      "title": "Murder by the Glass",
+      "key": "/works/OL3151654W",
+      "authors": [
+        {
+          "author": {
+            "key": "/authors/OL501394A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "author": {
+            "key": "/authors/OL34184A"
+          },
+          "type": {
+            "key": "/type/author_role"
+          }
+        },
+        {
+          "type": {
+            "key": "/type/author_role"
+          },
+          "author": {
+            "key": "/authors/OL9216769A"
+          }
+        }
+      ],
+      "type": {
+        "key": "/type/work"
+      },
+      "covers": [
+        12895872
+      ],
+      "subjects": [
+        "Fiction, mystery & detective, general"
+      ],
+      "latest_revision": 11,
+      "revision": 11,
+      "created": {
+        "type": "/type/datetime",
+        "value": "2009-12-10T02:25:54.801047"
+      },
+      "last_modified": {
+        "type": "/type/datetime",
+        "value": "2026-05-14T11:10:40.724987"
+      }
+    }
+  ]
+}

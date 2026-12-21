@@ -27,8 +27,6 @@ pub struct Summary {
     /// `collage`, `upload` or `ai`.
     pub cover_kind: String,
     pub cover_hash: Option<String>,
-    /// The owner changed the cover: "Copertina precedente" brings back the one before.
-    pub has_previous: bool,
     /// The tracks, available or not; of a smart playlist, those of its rules now.
     pub track_count: i64,
     /// The length of the available tracks.
@@ -37,6 +35,8 @@ pub struct Summary {
     pub created_at: i64,
     /// Unix seconds: the last change of its name, description or tracks.
     pub updated_at: i64,
+    /// Last start by the requesting listener in Unix seconds, or null if never played.
+    pub played_at: Option<i64>,
 }
 
 /// A track of a playlist, at its position.
@@ -74,13 +74,14 @@ async fn summaries(db: &Db, user: i64, id: Option<i64>) -> Result<Vec<Summary>, 
         r#"SELECT p.id AS "id!", p.name, p.description, p.kind, p.owner_id,
                   u.display_name AS owner, p.owner_id = ?1 AS "mine!: bool",
                   p.shared AS "shared!: bool", p.cover_kind, p.cover_hash,
-                  p.prev_cover_kind IS NOT NULL AS "has_previous!: bool",
                   (SELECT count(*) FROM playlist_tracks AS pt WHERE pt.playlist_id = p.id)
                       AS "track_count!: i64",
                   (SELECT coalesce(sum(t.duration_ms), 0) FROM playlist_tracks AS pt
                    JOIN tracks AS t ON t.id = pt.track_id AND t.missing_since IS NULL
                    WHERE pt.playlist_id = p.id) AS "duration_ms!: i64",
-                  p.created_at, p.updated_at
+                  p.created_at, p.updated_at,
+                  (SELECT played_at FROM playlist_plays
+                   WHERE user_id = ?1 AND playlist_id = p.id) AS "played_at?: i64"
            FROM playlists AS p JOIN users AS u ON u.id = p.owner_id
            WHERE (p.owner_id = ?1 OR p.shared = 1) AND (?2 IS NULL OR p.id = ?2)
            ORDER BY p.updated_at DESC, p.id DESC"#,

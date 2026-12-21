@@ -43,11 +43,9 @@ pub(crate) async fn put(
     State(state): State<AppState>,
     Json(new): Json<Prefs>,
 ) -> Result<Json<Prefs>, ApiError> {
-    let saved = prefs::save(&state.db, viewer.user_id, &new)
+    prefs::save(&state.db, viewer.user_id, new)
         .await
-        .map_err(ApiError::internal)?;
-    if !saved {
-        return Err(unauthorized());
-    }
-    Ok(Json(new))
+        .map_err(ApiError::internal)?
+        .map(Json)
+        .ok_or_else(unauthorized)
 }

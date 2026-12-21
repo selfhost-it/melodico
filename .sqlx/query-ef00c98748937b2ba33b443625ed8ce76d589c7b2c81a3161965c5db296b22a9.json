@@ -1,0 +1,88 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE audiobook_authors SET\n           display_name = CASE WHEN ? IS NULL THEN display_name ELSE nullif(?, '') END,\n           sort_name = CASE WHEN ? IS NULL THEN sort_name ELSE nullif(?, '') END\n           WHERE id = ? AND EXISTS (\n               SELECT 1 FROM audiobooks AS b JOIN json_each(b.authors) AS j\n               WHERE b.missing_since IS NULL AND audiobook_authors.name = j.value)\n           RETURNING id AS \"id!\", coalesce(display_name, name) AS \"name!: String\", name AS \"tag_name!\",\n                     sort_name, image_hash AS image, bio, book_author_id IS NOT NULL AS \"linked!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "audiobook_authors",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "tag_name!",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audiobook_authors",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "sort_name",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audiobook_authors",
+            "name": "sort_name"
+          }
+        }
+      },
+      {
+        "name": "image",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audiobook_authors",
+            "name": "image_hash"
+          }
+        }
+      },
+      {
+        "name": "bio",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audiobook_authors",
+            "name": "bio"
+          }
+        }
+      },
+      {
+        "name": "linked!: bool",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "ef00c98748937b2ba33b443625ed8ce76d589c7b2c81a3161965c5db296b22a9"
+}

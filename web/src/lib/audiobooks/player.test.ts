@@ -3,8 +3,10 @@ import { run } from '../player/shortcuts';
 import { afterEach, expect, it, vi } from 'vitest';
 import { FakeAudio } from '../player/fake-audio';
 import { Player } from '../player/player.svelte';
+import { BookPreferences } from './book-prefs';
 import { fakeBook } from './fake-book';
-import { BookPlayer, connectBook, destination } from './player.svelte';
+import { BookPlayer, connectBook } from './player.svelte';
+import { destination } from './navigation';
 
 function setup(single = true, kind = 'original') {
   const media = new FakeAudio();
@@ -36,6 +38,34 @@ it.each([
   expect(media.src).toContain('/api/audiobooks/3/files/' + id + '/stream?quality=auto');
   expect(media.currentTime).toBeCloseTo(time);
   expect(player.chapter?.idx).toBe(1);
+  await player.stop();
+});
+
+it('resumes progress from another device at the account speed without a local choice', async () => {
+  const { player, detail, media } = setup();
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() });
+  player.preferences = new BookPreferences(1, () => ({
+    book_speed: 1.5,
+    book_skip_back: 15,
+    book_skip_forward: 30
+  }));
+  player.play(detail);
+  await Promise.resolve();
+  expect(player.position).toBe(detail.book.progress!.position_ms);
+  expect(media).toMatchObject({ playbackRate: 1.5 });
+  await player.stop();
+});
+
+it('replays an automatically finished book from zero but honors an explicit position', async () => {
+  const { player, detail, media } = setup();
+  detail.book.status = 'finished';
+  detail.book.progress!.finished = true;
+  player.play(detail);
+  expect(player.position).toBe(0);
+  expect(player.chapter?.idx).toBe(0);
+  expect(media.currentTime).toBe(0);
+  player.play(detail, 11_000);
+  expect(player.position).toBe(11_000);
   await player.stop();
 });
 
@@ -126,22 +156,25 @@ it('pauses music without moving its queue, index or playback position', async ()
 it('preserves pitch and speed on a seek, new file and resume, resetting on revocation', async () => {
   const { player, detail, media, save } = setup(false);
   player.play(detail, 0);
+  player.setSpeed(2);
   player.setSpeed(2.5);
-  player.setSpeed(2.6);
+  player.seek(5000);
+  await Promise.resolve();
   expect(media).toMatchObject({
-    playbackRate: 2.5,
-    defaultPlaybackRate: 2.5,
+    playbackRate: 2,
+    defaultPlaybackRate: 2,
     preservesPitch: true
   });
   media.emit('ended');
   expect(media.src).toContain('/files/5/');
-  expect(media).toMatchObject({ playbackRate: 2.5 });
+  expect(media).toMatchObject({ playbackRate: 2 });
   player.pause();
   await Promise.resolve();
+  player.setSpeed(0.8);
   player.setSpeed(0.75);
   await player.resume();
   await Promise.resolve();
-  expect(media).toMatchObject({ playbackRate: 0.75, preservesPitch: true });
+  expect(media).toMatchObject({ playbackRate: 0.8, preservesPitch: true });
   media.emit('playing');
   media.at(4);
   player.setAllowed(false);
@@ -301,4 +334,50 @@ it('flushes advancing audio when hidden and avoids a duplicate on pagehide', asy
   } finally {
     disconnect();
   }
+});
+
+it('saves the chosen chapter start once playback succeeds', async () => {
+  const { player, media, detail, save } = setup();
+  player.play(detail, 0);
+  player.play(detail, detail.chapters[1].start_ms);
+  await Promise.resolve();
+  expect(save).not.toHaveBeenCalled();
+  media.emit('playing');
+  media.emit('playing');
+  await player.settled();
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(save).toHaveBeenCalledWith(3, 10000, false, expect.any(AbortSignal));
+  await player.stop();
+});
+
+it('resets after in-flight writes and drops queued progress even on pagehide', async () => {
+  const media = new FakeAudio();
+  const slow = Promise.withResolvers<Response>();
+  const fetch = vi
+    .fn()
+    .mockReturnValueOnce(slow.promise)
+    .mockResolvedValue(new Response(null, { status: 204 }));
+  vi.stubGlobal('fetch', fetch);
+  const player = new BookPlayer(() => media as unknown as HTMLAudioElement);
+  player.play(fakeBook(), 0);
+  media.emit('playing');
+  media.at(1);
+  player.flush();
+  await Promise.resolve();
+  media.at(2);
+  player.flush();
+  media.at(3);
+  player.mark(3, null);
+  expect(player.detail).toBeNull();
+  expect(player.playing).toBe(false);
+  player.flush(true);
+  expect(fetch).toHaveBeenCalledOnce();
+  slow.resolve(Response.json({ position_ms: 1000 }));
+  await player.settled();
+  player.flush(true);
+  await player.stop();
+  expect(fetch.mock.calls.map(([url, init]) => [url, init.method])).toEqual([
+    ['/api/audiobooks/3/progress', 'PUT'],
+    ['/api/audiobooks/3/progress', 'DELETE']
+  ]);
 });

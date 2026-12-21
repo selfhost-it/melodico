@@ -1,56 +1,85 @@
-# melodico
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/melodico-logo-lime-b.svg">
+    <img src="assets/logo/melodico-logo-b.svg" alt="melodico" width="360">
+  </picture>
+</h1>
 
-melodico is a lightweight, self-hosted music server. One program serves your music library to a web app
-and to any Subsonic or OpenSubsonic app: albums from your folders, a player in the browser, smart
-playlists, metadata from Deezer, a world map of web radios and optional AI helpers. It runs on x86_64
-and aarch64, on a home server or a small VPS.
+<p align="center">
+  A self-hosted music server for your albums, audiobooks and internet radio.<br>
+  Listen in your browser or connect a Subsonic app.
+</p>
 
-Status: the first release, 0.1.0, is in preparation; release candidates come first. The Docker image is
-public on Docker Hub, [`slfhst/melodico`](https://hub.docker.com/r/slfhst/melodico):
-`docker pull slfhst/melodico:<version>` needs no account. The source is at
-<https://github.com/selfhost-it/melodico>.
+<p align="center">
+  <a href="#quick-start-with-docker">Docker Compose</a> ·
+  <a href="#nixos">NixOS</a> ·
+  <a href="https://github.com/selfhost-it/melodico/releases">Linux downloads</a> ·
+  <a href="#documentation">Documentation</a>
+</p>
 
-![The home page: what you played, mixes, your listening rhythm](docs/screenshots/home.png)
+![The album library with genre filters, artwork and Undertow paused in the player](docs/screenshots/albums.png)
+
+Point melodico at your music folder. Each folder with music becomes one album, even if the tracks
+have different artists. Disc folders stay together. You can rename a file or move it and keep its
+ratings, play history and place in your playlists. **melodico never writes to your music files.**
+
+One Rust binary serves the web app and both APIs, with SQLite for storage. It runs on Linux
+(x86_64 and ARM64). The interface is available in English and Italian.
 
 ## Features
 
-- **Library and player.** An album is a folder: melodico reads the tags and never writes to your files.
-  Albums, artists, tracks and folders, search, ratings and favorites. The web player has a queue saved on
-  the server, near-gapless playback and keyboard shortcuts, and installs as an app (PWA). Tracks play as
-  they are, or transcoded with ffmpeg to MP3 320 or Opus 128 kbps; albums download as ZIP files. Users
-  have roles and permissions, and sign in with a password or with an OIDC provider such as Authentik.
-  The interface is in English and Italian.
-- **Audiobooks.** Keep a separate [audiobook folder](docs/configuration.md#audiobooks_dir) for
-  chaptered M4B files and books split across several audio files. Browse by author, series or
-  narrator. Listen at your own speed, save notes with bookmarks and resume on another device.
-  Your music queue stays in place. See [Subsonic](docs/subsonic.md) for compatible apps.
-- **Smart playlists.** Rules on ratings, plays, genres, years, favorites and more, with an order and a
-  limit. A smart playlist is evaluated each time it opens, so it follows your library.
-- **Import from Deezer.** Album and artist data, covers and artist pictures from the public Deezer API,
-  only when you ask for them. You compare the data before the import, and restore the data of your files
-  at any time. *melodico is not affiliated with Deezer.*
-- **Radio.** About 50,000 web radios of [radio-browser](https://www.radio-browser.info) on a world map,
-  plus your own stations. The streams go through your server, so the stations never see your listeners'
-  addresses.
-- **AI, optional.** Generated playlist covers, with your own OpenAI or Google key, and daily limits per
-  user. *Your key, your bill: the provider charges every call to whoever owns the key.* melodico calls a
-  provider only when a user asks for a cover, and only after an admin has accepted the costs.
-- **Subsonic and OpenSubsonic.** Each device gets a key of its own. Built for Substreamer and
-  Symfonium (Android) and Feishin (desktop): test suites replay the requests of each app; see
-  [docs/subsonic.md](docs/subsonic.md).
-- **Privacy.** No telemetry. melodico contacts another service only when someone uses a feature that
-  needs it: [docs/privacy.md](docs/privacy.md) lists every connection.
+- **Library.** Browse folders or search across albums, artists, tracks and playlists. Filter by genre,
+  rate tracks, save favorites and skip songs you disable. Each listener has their own history.
+- **Playback.** Play originals with near-gapless transitions, use keyboard shortcuts and pick up your
+  saved queue on another device. [FFmpeg](docs/streaming.md) can transcode to MP3 at 320 kbps or
+  Opus at 128 kbps. Download individual tracks in their original format or an entire album as a ZIP.
+- **Home and mixes.** Resume an album, see your listening patterns and rediscover music you own.
+  Daily mixes draw on your five-star tracks, unplayed albums and artists you listen to.
+  Your server calculates them locally.
+- **Playlists.** Arrange tracks by hand, share a playlist with other listeners or save your own copy.
+  A [smart playlist](docs/smart-playlists.md) can find, for example, jazz tracks rated four stars or
+  higher that you haven't played in 90 days. It updates each time you open it.
+- **Audiobooks.** Add a [separate folder](docs/configuration.md#audiobooks_dir) for chaptered M4B
+  files and books split across files. Browse by author, series or narrator, change speed, bookmark
+  passages with notes and resume on another device. Your music queue stays intact.
+- **Internet radio.** Explore the [Radio Browser](https://www.radio-browser.info/) catalog on a world
+  map, search by city or station, add your own streams and save favorites. Stations see your
+  server's IP address when you listen.
+- **Metadata and artwork.** Compare an album with [Deezer](docs/deezer.md), match untagged files
+  by name and duration, and review the matches before importing. You can undo the import and go
+  back to the original tags and artwork. *melodico is not affiliated with Deezer.*
 
-| Albums | Album | Radio |
+| Home and daily mixes | Album and track ratings | Radio map |
 | --- | --- | --- |
-| ![The album grid](docs/screenshots/albums.png) | ![An album with its tracks](docs/screenshots/album.png) | ![The radio map](docs/screenshots/radio.png) |
+| [![Home with artist radio and a saved album](docs/screenshots/home.png)](docs/screenshots/home.png) | [![Neon Tide with track ratings and audio quality](docs/screenshots/album.png)](docs/screenshots/album.png) | [![Radio stations grouped by continent](docs/screenshots/radio.png)](docs/screenshots/radio.png) |
 
-The screenshots show a synthetic test library; `web/tests/screenshots.spec.ts` takes them.
+These views show the web app with a fictional library. Select an image to see it full size.
+
+### Apps, accounts and privacy
+
+- Install the [web app](docs/pwa.md) over HTTPS or create a revocable key for each
+  [Subsonic or OpenSubsonic app](docs/subsonic.md). Compatibility tests replay requests from
+  Substreamer, Symfonium and Feishin.
+- Sign in with a password or [OpenID Connect](docs/deployment/authentik.md). Choose which libraries
+  each person can access and set [permissions and streaming quality](docs/permissions.md).
+- The server takes nightly [database snapshots](docs/backup.md). Back up your master key and media
+  separately. Admins can [export user data](docs/export.md) as compressed JSON.
+- There is **no telemetry**. The [privacy guide](docs/privacy.md) lists external connections,
+  including scheduled radio catalog updates.
+- **Optional AI covers.** Upload playlist artwork, use a collage of album covers or generate a cover
+  with OpenAI or Google. A text model can help draft the prompt. An admin must enable the
+  [provider](docs/ai.md) and accept the costs. Daily limits apply per user and per server.
+  **The provider bills the API key holder.**
 
 ## Quick start with Docker
 
-From a clone of this repository, on a machine with Docker and Docker Compose. Compose pulls the published
-image of the version of the clone, `slfhst/melodico:<version>`, without login:
+melodico is available as a release candidate. Compose pulls the version pinned in
+[deploy/docker-compose.yml](deploy/docker-compose.yml) from [Docker Hub](https://hub.docker.com/r/slfhst/melodico)
+without a login. Images are also available at `ghcr.io/selfhost-it/melodico`.
+
+With Git, Docker and Docker Compose installed, replace `/path/to/music` with the absolute path
+to an existing music folder on your server. The container runs as UID and GID 1000 and needs
+read access to that folder.
 
 ```sh
 git clone https://github.com/selfhost-it/melodico.git
@@ -59,24 +88,23 @@ cp melodico.env.example melodico.env && chmod 600 melodico.env
 echo "MUSIC_DIR=/path/to/music" > .env
 mkdir -p data && sudo chown 1000:1000 data
 docker compose up -d
+docker compose ps
 ```
 
-Then:
+1. Wait until `docker compose ps` shows `healthy`, then run
+   `docker compose logs melodico | grep 'Setup code'` to get your one-time code.
+2. Open <http://localhost:4747> on the server, or `http://<server>:4747` on your local network.
+3. Enter the setup code from the log, check the music folder and create the first administrator.
+   melodico scans the folder and opens your library.
 
-1. `docker compose ps` shows melodico `healthy`.
-2. Open `http://<server>:4747` (`http://localhost:4747` on the same machine): the setup wizard starts.
-3. Copy the setup code from the log, `docker compose logs melodico | grep 'Setup code'`: the line
-   `No admin yet. Setup code: XXXX-XXXX`.
-4. Create the first admin. melodico scans the music folder and opens the library.
-
-`melodico.env` holds the secrets and the settings as `MELODICO_*` variables, `.env` the folder of your
-music, `data/` everything melodico writes; the music is mounted read-only. For HTTPS, a reverse proxy
-and the other settings, see [docs/deployment/docker.md](docs/deployment/docker.md); it also shows
-`docker run` without a clone, and how to build the image from the sources.
+Compose mounts your music read-only and stores the database, artwork and backups in `deploy/data/`.
+The default port serves plain HTTP on all interfaces. Set up [HTTPS with a reverse proxy](docs/deployment/reverse-proxy.md)
+before exposing it to the internet. The [Docker guide](docs/deployment/docker.md) covers audiobook
+mounts, settings in `melodico.env` and running without a clone.
 
 ## Quick start from source
 
-From a clone of this repository, with [Nix](https://nixos.org/download/) and flakes:
+With [Nix](https://nixos.org/download/) and flakes enabled, replace `/path/to/music` as above.
 
 ```sh
 git clone https://github.com/selfhost-it/melodico.git && cd melodico
@@ -85,82 +113,57 @@ mkdir -p ~/melodico-data
 MELODICO_DATA_DIR=~/melodico-data MELODICO_MUSIC_DIR=/path/to/music ./result/bin/melodico serve
 ```
 
-1. Open <http://localhost:4747>: the setup wizard starts.
-2. Copy the setup code from the log of melodico, the line `No admin yet. Setup code: XXXX-XXXX`.
-3. Create the first admin. melodico scans the music folder and opens the library.
-
-Started by hand, melodico gives freed memory back to the system with `GLIBC_TUNABLES`: see
-[docs/configuration.md](docs/configuration.md#memory).
-
-melodico reads the music folder and never writes there. Transcoding needs `ffmpeg` and `ffprobe` in the
-`PATH`; without them tracks play as their original files.
+Open <http://localhost:4747> and use the setup code printed in the terminal to create the first
+administrator. For transcoding, put `ffmpeg` and `ffprobe` on your `PATH`. See the
+[memory settings](docs/configuration.md#memory) for running the binary directly.
 
 ## NixOS
 
-The flake has a NixOS module that runs melodico as a hardened systemd service:
+Add `melodico.url = "github:selfhost-it/melodico";` to your flake inputs and include
+`melodico.nixosModules.default` in the host's modules. Then enable the service in `configuration.nix`.
 
 ```nix
 {
-  imports = [ melodico.nixosModules.default ];
   services.melodico = {
     enable = true;
     musicDir = "/srv/music";
-    # A group that can read the music.
     extraGroups = [ "music" ];
     settings.public_url = "https://music.example.org";
   };
 }
 ```
 
-[docs/deployment/nixos.md](docs/deployment/nixos.md) has the whole example, every option and the secrets.
+The [NixOS guide](docs/deployment/nixos.md) includes a complete flake, service options and secrets.
 
 ## Documentation
 
-| Topic | Page |
+| I want to… | Read |
 | --- | --- |
-| Every setting, in `melodico.toml` or as a `MELODICO_*` variable | [docs/configuration.md](docs/configuration.md) |
-| Docker and Docker Compose | [docs/deployment/docker.md](docs/deployment/docker.md) |
-| HTTPS with a reverse proxy | [docs/deployment/reverse-proxy.md](docs/deployment/reverse-proxy.md) |
-| NixOS module | [docs/deployment/nixos.md](docs/deployment/nixos.md) |
-| Sign-in with Authentik (OIDC) | [docs/deployment/authentik.md](docs/deployment/authentik.md) |
-| Backups and restore | [docs/backup.md](docs/backup.md) |
-| Upgrade | [docs/upgrade.md](docs/upgrade.md) |
-| When something does not work | [docs/troubleshooting.md](docs/troubleshooting.md) |
-| External connections and privacy | [docs/privacy.md](docs/privacy.md) |
-| Subsonic apps | [docs/subsonic.md](docs/subsonic.md) |
-| AI providers and their costs | [docs/ai.md](docs/ai.md) |
-| Export of user data, metrics | [docs/export.md](docs/export.md), [docs/metrics.md](docs/metrics.md) |
-| Versions and changelog | [docs/release.md](docs/release.md), [CHANGELOG.md](CHANGELOG.md) |
-
-For developers: [docs/architecture.md](docs/architecture.md).
-
-## Repository layout
-
-| Path | Content |
-| --- | --- |
-| `crates/` | Rust workspace: `melodico-core`, `melodico-scanner`, `melodico-media`, `melodico-providers`, `melodico-server` (the `melodico` binary) |
-| `web/` | Svelte 5 single-page app (SvelteKit), embedded in the binary |
-| `tools/` | Synthetic music for tests (`synthlib`), the steps of the release workflow and helpers that regenerate files |
-| `docs/` | User guides and architecture |
-| `.github/` | The release workflow and the issue templates |
-| `deploy/` | Docker Compose file, example configuration, environment file and systemd unit |
-| `Dockerfile` | The Docker image, built from source |
-| `nix/` | Nix package and NixOS module |
-| `assets/` | Icons and other static assets |
+| Configure the server | [Configuration](docs/configuration.md) · [Settings](docs/settings.md) · [Sign-in](docs/auth.md) |
+| Organize my collection | [Scanning](docs/scan.md) · [Search](docs/search.md) · [Playlists](docs/playlists.md) · [Radio](docs/radio.md) |
+| Protect my data | [Backups and restore](docs/backup.md) · [Data export](docs/export.md) |
+| Maintain a server | [Upgrades](docs/upgrade.md) · [Troubleshooting](docs/troubleshooting.md) · [Metrics](docs/metrics.md) |
+| Follow changes | [Releases](docs/release.md) · [Changelog](CHANGELOG.md) |
+| Explore the code | [Architecture](docs/architecture.md) · [Library API](docs/library-api.md) · [Database](docs/database.md) |
 
 ## Contributing
 
-Issues are open: report bugs and ask for features with the templates of the issue tracker, and report
-vulnerabilities privately as [SECURITY.md](SECURITY.md) says. External pull requests are not accepted for
-now.
+Use the [issue tracker](https://github.com/selfhost-it/melodico/issues/new/choose) to report bugs or
+request features. Please report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+We currently do not accept external pull requests.
 
 ## License
 
 melodico is free software under the [GNU Affero General Public License, version 3 or later](LICENSE)
-(AGPL-3.0-or-later): if you run a modified melodico for others over a network, you must offer them its
-source code.
+(AGPL-3.0-or-later). If you run a modified version for others over a network, you must offer them
+its source code.
 
-The setup wizard names the platforms with their logos, in one color. The
-[NixOS logo](https://github.com/NixOS/branding), designed by Simon Frankau and revised by Tim Cuthbertson, is
-under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Docker and the Docker logo are trademarks of
-Docker, Inc.; melodico is not affiliated with Docker or NixOS.
+The setup wizard displays the platform logos in one color. The
+[NixOS logo](https://github.com/NixOS/branding), designed by Simon Frankau and revised by Tim Cuthbertson,
+is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Docker and the Docker logo
+are trademarks of Docker, Inc. melodico is affiliated with neither Docker nor NixOS.
+
+## How melodico was built
+
+The entire project, from design and code to tests and documentation, was built with AI using
+**Claude** and **Codex**.

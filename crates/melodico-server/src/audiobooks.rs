@@ -1,7 +1,12 @@
 //! Catalogue and personal listening state, independent of the music library.
 
+pub(crate) mod authors;
 pub(crate) mod bookmarks;
+pub(crate) mod download;
+pub(crate) mod favorites;
 pub(crate) mod media;
+pub(crate) mod openlibrary;
+pub(crate) mod ratings;
 
 use crate::{AppState, auth::CurrentUser, error::ApiError};
 use axum::{
@@ -46,7 +51,8 @@ pub(crate) async fn detail(
 
 #[derive(serde::Deserialize, utoipa::ToSchema)]
 pub(crate) struct AudiobookPosition {
-    /// Absolute book position. Zero restarts, the duration marks the book finished.
+    /// Absolute book position. The end always finishes the book. Automatic completion also applies
+    /// to positive positions with less than two minutes left in books longer than two minutes.
     position_ms: i64,
     /// Optional per-page ordering for concurrent or retried requests.
     order: Option<audiobooks::PlaybackOrder>,
@@ -64,14 +70,34 @@ pub(crate) async fn progress(
     Path(id): Path<i64>,
     Json(position): Json<AudiobookPosition>,
 ) -> Result<Json<AudiobookProgress>, ApiError> {
+    let prefs = melodico_core::prefs::load(&state.db, viewer.user_id)
+        .await
+        .map_err(ApiError::internal)?
+        .ok_or_else(crate::auth::unauthorized)?;
     Ok(Json(
         audiobooks::save(
             &state.db,
             viewer.user_id,
             id,
             position.position_ms,
+            prefs.book_auto_finish,
             position.order,
         )
         .await?,
     ))
+}
+
+/// Clear the saved position without removing bookmarks.
+#[utoipa::path(
+    delete, path = "/api/audiobooks/{id}/progress", operation_id = "audiobooks_clear_progress",
+    tag = "audiobooks", params(("id" = i64, Path)),
+    responses((status = 204, description = "Progress cleared"))
+)]
+pub(crate) async fn clear(
+    State(state): State<AppState>,
+    viewer: CurrentUser,
+    Path(id): Path<i64>,
+) -> Result<axum::http::StatusCode, ApiError> {
+    audiobooks::clear(&state.db, viewer.user_id, id).await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
 }

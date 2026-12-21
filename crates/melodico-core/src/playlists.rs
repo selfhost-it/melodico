@@ -1,9 +1,10 @@
-//! Playlists: manual playlists of each user, with tracks in the order the owner gives
-//! them. Only the owner changes a playlist; a shared one is visible, read-only, to every user, who
-//! can save a copy of their own. A track that leaves the library stays in its playlists, as
-//! unavailable. See docs/playlists.md.
+//! Users manage their playlists and can copy shared playlists. Admins may also change covers
+//! of shared playlists. A track that leaves the library stays in its playlists as unavailable.
+//! See docs/playlists.md.
 
 mod cover;
+pub mod covers;
+mod played;
 pub mod prompt;
 pub(crate) mod read;
 pub mod smart;
@@ -15,9 +16,10 @@ use sqlx::SqliteConnection;
 use crate::db::Db;
 
 pub use cover::{
-    AlbumCover, CoverFile, can_change, collage_albums, collage_playlists, cover, cover_files,
-    set_ai, set_collage, set_upload, use_collage, use_previous,
+    AlbumCover, Choice, CoverFile, album_covers, can_change, choose, collage_albums,
+    collage_playlists, cover, cover_files, set_collage,
 };
+pub use played::played;
 pub use read::{Entry, PAGE, Playlist, Summary, list, page, recent_mine, show};
 pub use tracks::{MAX_TRACKS, add, move_to, remove, replace};
 pub use write::{Edit, copy, create, create_with, delete, update, update_with};
@@ -33,6 +35,8 @@ pub enum Error {
     Rules(Vec<smart::Problem>),
     /// The user sees the playlist, shared by another, but may not change it.
     NotOwner,
+    /// The selected cover must be changed before deleting this image.
+    InUse,
     /// The database failed: the message is for the logs.
     Internal(String),
 }
@@ -63,6 +67,9 @@ pub struct Changed {
 
 /// A playlist as the owner may change it.
 struct Owned {
+    owner: i64,
+    cover_id: Option<i64>,
+    cover_kind: String,
     shared: bool,
     smart: bool,
 }
@@ -70,16 +77,29 @@ struct Owned {
 /// The playlist `id` for `user` to change: `NotFound` if the user cannot see it, `NotOwner` if it
 /// is shared by another.
 async fn owned(conn: &mut SqliteConnection, user: i64, id: i64) -> Result<Owned, Error> {
+    cover_owned(conn, user, false, id).await
+}
+
+/// Admins may also change the cover of a playlist shared with them.
+async fn cover_owned(
+    conn: &mut SqliteConnection,
+    user: i64,
+    admin: bool,
+    id: i64,
+) -> Result<Owned, Error> {
     let row = sqlx::query!(
-        r#"SELECT owner_id, shared AS "shared: bool", kind = 'smart' AS "smart!: bool"
+        r#"SELECT owner_id, cover_id, cover_kind, shared AS "shared: bool", kind = 'smart' AS "smart!: bool"
            FROM playlists WHERE id = ?"#,
         id
     )
     .fetch_optional(conn)
     .await?
     .ok_or(Error::NotFound)?;
-    match (row.owner_id == user, row.shared) {
+    match (row.owner_id == user || (admin && row.shared), row.shared) {
         (true, _) => Ok(Owned {
+            owner: row.owner_id,
+            cover_id: row.cover_id,
+            cover_kind: row.cover_kind,
             shared: row.shared,
             smart: row.smart,
         }),

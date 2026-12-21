@@ -1,0 +1,33 @@
+import { api, queryClient } from '../api';
+import { invalidations } from '../api/queries';
+import type { AudiobookDetail } from '../audiobooks/types';
+import { m } from '../paraglide/messages';
+import type { ImportRequest } from './openlibrary';
+
+export function refreshRequest(previous: NonNullable<AudiobookDetail['import']>): ImportRequest {
+  const { work_id, edition_id, mode, use_cover } = previous;
+  return {
+    work_id,
+    edition_id,
+    mode: mode === 'fill' ? 'fill' : 'replace',
+    use_cover,
+    refresh: true
+  };
+}
+
+export async function importBook(id: number, body: ImportRequest) {
+  const { data } = await api.POST('/api/audiobooks/{id}/openlibrary/import', {
+    params: { path: { id } },
+    body
+  });
+  // The library prefix includes the catalogue and every book detail.
+  for (const queryKey of invalidations['library.changed'])
+    void queryClient.invalidateQueries({ queryKey });
+
+  if (!data) return;
+  if (data.cover_failed) return m.openlibrary_cover_failed();
+  if (body.refresh) return m.openlibrary_refreshed();
+  return data.cover
+    ? m.openlibrary_imported_cover({ title: data.title })
+    : m.openlibrary_imported({ title: data.title });
+}

@@ -31,6 +31,10 @@ async fn the_home_lists_the_mixes_and_each_plays_its_tracks() {
     load(&app.db).await;
     let (anna, client) = app.user("anna", "user").await;
     rate(&app.db, anna, "track", 1, 5).await;
+    sqlx::query("UPDATE albums SET dominant_color = '#ffffff'")
+        .execute(app.db.write())
+        .await
+        .unwrap();
     // A rating counts in the mixes from the day after.
     sqlx::query("UPDATE ratings SET updated_at = ?")
         .bind(now() - 2 * 86_400)
@@ -41,6 +45,8 @@ async fn the_home_lists_the_mixes_and_each_plays_its_tracks() {
 
     let (status, mixes) = get(&client, &app, "/api/me/mixes?tz=Europe/Rome").await;
     assert_eq!(status, 200, "{mixes}");
+    assert_eq!(mixes[0]["covers"][0]["dominant_color"], "#ffffff");
+    assert_eq!(mixes[0]["covers"][0]["ambient_color"], "#6b6b6b");
     let kinds: BTreeSet<&str> = mixes
         .as_array()
         .unwrap()
@@ -67,6 +73,8 @@ async fn the_home_lists_the_mixes_and_each_plays_its_tracks() {
     assert_eq!(ids(&stars["tracks"], "id"), BTreeSet::from([1]));
     assert_eq!(stars["track_count"], 1);
     assert_eq!(stars["covers"][0]["album_id"], 1);
+    assert_eq!(stars["covers"][0]["dominant_color"], "#ffffff");
+    assert_eq!(stars["covers"][0]["ambient_color"], "#6b6b6b");
     let (_, unplayed) = get(&client, &app, "/api/mixes/unplayed?tz=UTC").await;
     assert_eq!(
         ids(&unplayed["tracks"], "id"),

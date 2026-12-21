@@ -84,6 +84,19 @@ pub struct Tags {
     /// One genre tag, written as is: separators included.
     pub genre: Option<String>,
     pub compilation: Option<bool>,
+    /// Track gain written verbatim, including the unit (e.g. `"-6.50 dB"`).
+    pub replaygain_track_gain: Option<String>,
+    /// Linear track peak written verbatim (e.g. `"0.950000"`).
+    pub replaygain_track_peak: Option<String>,
+    /// Album gain written verbatim, including the unit (e.g. `"-5.20 dB"`).
+    pub replaygain_album_gain: Option<String>,
+    /// Linear album peak written verbatim (e.g. `"0.990000"`).
+    pub replaygain_album_peak: Option<String>,
+    /// R128 track gain written verbatim as signed Q7.8 integer text (e.g. `"-1536"`).
+    /// Only Vorbis comments support R128. MP3 and M4A fail with `cannot hold R128TrackGain`.
+    pub r128_track_gain: Option<String>,
+    /// R128 album gain written verbatim as signed Q7.8 integer text. Vorbis comments only.
+    pub r128_album_gain: Option<String>,
     /// Embedded front cover: a JPEG of this colour (`#rrggbb`).
     pub cover: Option<String>,
 }
@@ -108,6 +121,30 @@ impl Tags {
             year: self.year.or(base.year),
             genre: self.genre.clone().or_else(|| base.genre.clone()),
             compilation: self.compilation.or(base.compilation),
+            replaygain_track_gain: self
+                .replaygain_track_gain
+                .clone()
+                .or_else(|| base.replaygain_track_gain.clone()),
+            replaygain_track_peak: self
+                .replaygain_track_peak
+                .clone()
+                .or_else(|| base.replaygain_track_peak.clone()),
+            replaygain_album_gain: self
+                .replaygain_album_gain
+                .clone()
+                .or_else(|| base.replaygain_album_gain.clone()),
+            replaygain_album_peak: self
+                .replaygain_album_peak
+                .clone()
+                .or_else(|| base.replaygain_album_peak.clone()),
+            r128_track_gain: self
+                .r128_track_gain
+                .clone()
+                .or_else(|| base.r128_track_gain.clone()),
+            r128_album_gain: self
+                .r128_album_gain
+                .clone()
+                .or_else(|| base.r128_album_gain.clone()),
             cover: self.cover.clone().or_else(|| base.cover.clone()),
         }
     }

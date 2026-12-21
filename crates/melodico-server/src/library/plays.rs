@@ -54,3 +54,19 @@ pub(crate) async fn record(
     plays::record(&state.db, &play, now()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+/// Clears the signed-in user's music history, including plays from Subsonic apps.
+#[utoipa::path(
+    delete,
+    path = "/api/me/plays",
+    operation_id = "plays_clear",
+    tag = "me",
+    responses((status = 204, description = "History cleared"))
+)]
+pub(crate) async fn clear(
+    user: CurrentUser,
+    State(state): State<AppState>,
+) -> Result<StatusCode, ApiError> {
+    plays::clear(&state.db, user.user_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

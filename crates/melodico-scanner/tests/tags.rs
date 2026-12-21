@@ -97,6 +97,7 @@ fn differences(read: &Read, written: &Written, seconds: u32) -> Vec<String> {
         .filter(|(_, got, want)| got != want)
         .map(|(what, got, want)| format!("{what}: {got}, expected {want}"))
         .collect();
+    check_gain(t.replay_gain, written, &mut found);
     let ms = i64::from(seconds) * 1000;
     if (read.audio.duration_ms - ms).abs() > 100 {
         found.push(format!(
@@ -105,6 +106,40 @@ fn differences(read: &Read, written: &Written, seconds: u32) -> Vec<String> {
         ));
     }
     found
+}
+
+fn check_gain(gain: tags::ReplayGain, written: &Written, found: &mut Vec<String>) {
+    for (name, got, text) in [
+        (
+            "track gain",
+            gain.track_gain,
+            &written.replaygain_track_gain,
+        ),
+        (
+            "track peak",
+            gain.track_peak,
+            &written.replaygain_track_peak,
+        ),
+        (
+            "album gain",
+            gain.album_gain,
+            &written.replaygain_album_gain,
+        ),
+        (
+            "album peak",
+            gain.album_peak,
+            &written.replaygain_album_peak,
+        ),
+    ] {
+        let expected = text
+            .as_ref()
+            .map(|s| s.trim_end_matches(" dB").parse::<f64>().unwrap());
+        match (got, expected) {
+            (None, None) => (),
+            (Some(value), Some(want)) if (value - want).abs() <= 0.005 => (),
+            _ => found.push(format!("{name}: {got:?}, expected {expected:?}")),
+        }
+    }
 }
 
 #[test]
@@ -124,6 +159,7 @@ fn every_format_gives_its_tags_and_properties() {
         genre: Some("Pop; Rock".into()),
         compilation: Some(true),
         cover: Some("#2050a0".into()),
+        ..Written::default()
     };
     let mut failures = Vec::new();
     for (n, format) in (0u32..).zip(FORMATS) {

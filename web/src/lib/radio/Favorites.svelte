@@ -34,7 +34,7 @@
             label={on
               ? m.radio_stop({ name: station.name })
               : m.radio_listen({ name: station.name })}
-            onclick={() => radio.toggle(station)}
+            onclick={() => radio.toggle(station, favorites.data)}
           />
         </li>
       {/each}

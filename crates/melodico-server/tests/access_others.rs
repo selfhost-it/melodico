@@ -14,9 +14,9 @@ use melodico_server::routes::{self, Route};
 use reqwest::{Client, Method};
 use serde_json::{Value, json};
 
-/// A PNG of 64 × 64.
+/// A PNG of 600 × 600.
 fn png() -> Vec<u8> {
-    let image = image::RgbImage::from_pixel(64, 64, image::Rgb([200, 40, 40]));
+    let image = image::RgbImage::from_pixel(600, 600, image::Rgb([200, 40, 40]));
     let mut out = Cursor::new(Vec::new());
     image.write_to(&mut out, image::ImageFormat::Png).unwrap();
     out.into_inner()
@@ -44,7 +44,13 @@ async fn send(
 /// `route` on the playlist `id`, with a body that reaches its handler: the status and the error
 /// code.
 async fn call(app: &TestApp, client: &Client, route: &Route, id: i64) -> (u16, String) {
+    let image: i64 = sqlx::query_scalar("SELECT cover_id FROM playlists WHERE id=?")
+        .bind(id)
+        .fetch_one(app.db.read())
+        .await
+        .unwrap();
     let path = format!("/api{}", route.path)
+        .replace("{image}", &image.to_string())
         .replace("{id}", &id.to_string())
         .replace("{position}", "0");
     // An image is asked at one of its sizes.
@@ -60,12 +66,13 @@ async fn call(app: &TestApp, client: &Client, route: &Route, id: i64) -> (u16, S
         ("PATCH", "/playlists/{id}") => Some(json!({ "name": "Presa" })),
         (_, "/playlists/{id}/tracks") => Some(json!({ "tracks": [3] })),
         (_, "/playlists/{id}/move") => Some(json!({ "from": 0, "to": 1 })),
-        (_, "/playlists/{id}/cover/ai") => Some(json!({ "prompt": "Un gatto" })),
+        ("PUT", "/playlists/{id}/cover") => Some(json!({"mode":"image","image_id":image})),
+        (_, "/playlists/{id}/covers/generate") => Some(json!({ "description": "Un gatto" })),
         _ => None,
     };
     if let Some(json) = json {
         request = request.json(&json);
-    } else if route.method == Method::PUT {
+    } else if route.path.ends_with("/covers/upload") {
         request = request.header("content-type", "image/png").body(png());
     }
     let response = request.send().await.unwrap();
@@ -101,14 +108,22 @@ async fn playlist(app: &TestApp, client: &Client, name: &str, shared: bool) -> i
     let shared = Some(json!({ "shared": shared }));
     assert_eq!(send(app, client, Method::PATCH, &path, shared).await.0, 204);
     let cover = client
-        .put(app.url(&format!("{path}/cover")))
+        .post(app.url(&format!("{path}/covers/upload")))
         .header("sec-fetch-site", "same-origin")
         .header("content-type", "image/png")
         .body(png())
         .send()
         .await
         .unwrap();
-    assert_eq!(cover.status(), 204);
+    assert_eq!(cover.status(), 201);
+    let image: Value = cover.json().await.unwrap();
+    let choice = Some(json!({"mode":"image","image_id":image["id"]}));
+    assert_eq!(
+        send(app, client, Method::PUT, &format!("{path}/cover"), choice)
+            .await
+            .0,
+        204
+    );
     id
 }
 
@@ -139,7 +154,7 @@ async fn state(app: &TestApp, owner: &Client, id: i64) -> Value {
 }
 
 #[tokio::test]
-async fn nobody_else_changes_a_playlist_and_only_a_shared_one_is_seen() {
+async fn only_shared_playlists_are_visible_and_admins_can_manage_their_covers() {
     let app = TestApp::start().await;
     load(&app.db).await;
     let (_, anna) = app.user("anna", "user").await;
@@ -151,10 +166,12 @@ async fn nobody_else_changes_a_playlist_and_only_a_shared_one_is_seen() {
     );
     let routes: Vec<Route> = routes::table()
         .into_iter()
-        .filter(|r| r.path.starts_with("/playlists/{id}") || r.path == "/images/playlist/{id}")
+        .filter(|r| {
+            r.path.starts_with("/playlists/{id}") || r.path.starts_with("/images/playlist/{id}")
+        })
         .collect();
     assert!(
-        routes.len() >= 13,
+        routes.len() >= 16,
         "the routes of a playlist: {}",
         routes.len()
     );
@@ -171,6 +188,21 @@ async fn nobody_else_changes_a_playlist_and_only_a_shared_one_is_seen() {
             let expected = match (route.method.as_str(), route.path) {
                 ("GET", "/playlists/{id}" | "/images/playlist/{id}") => found.0 == 200,
                 ("POST", "/playlists/{id}/copy") => found.0 == 201,
+                ("POST", "/playlists/{id}/played") => found.0 == 204,
+                ("GET", "/playlists/{id}/covers" | "/images/playlist/{id}/covers/{image}")
+                    if role == "admin" =>
+                {
+                    found.0 == 200
+                }
+                ("PUT", "/playlists/{id}/cover") if role == "admin" => found.0 == 204,
+                ("POST", "/playlists/{id}/covers/upload") if role == "admin" => found.0 == 201,
+                ("POST", "/playlists/{id}/cover/prompt") if role == "admin" => found.0 == 200,
+                ("POST", "/playlists/{id}/covers/generate") if role == "admin" => {
+                    found == (409, "ai_unavailable".into())
+                }
+                ("DELETE", "/playlists/{id}/covers/{image}") if role == "admin" => {
+                    found == (409, "in_use".into())
+                }
                 _ => found == (403, "not_owner".to_owned()),
             };
             if !expected {

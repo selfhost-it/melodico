@@ -84,6 +84,22 @@ describe('nextPage', () => {
     expect(nextPage('//[')).toBe('/');
     expect(nextPage('/%2F/evil.example')).toBe('/%2F/evil.example');
   });
+
+  it('opens Home when the destination contains a broken escape', () => {
+    expect(nextPage('/albums/100%')).toBe('/');
+  });
+
+  it.each([
+    '/login',
+    '/login/?next=/artists',
+    '/%6Cogin',
+    '/artists/../login',
+    '/reset-password',
+    '/reset-password/sample#form',
+    '/setup'
+  ])('opens Home instead of the auth destination %s', (next) => {
+    expect(nextPage(next)).toBe('/');
+  });
 });
 
 describe('saveRetryAt and loadRetryAt', () => {

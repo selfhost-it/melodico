@@ -136,6 +136,14 @@ impl Oidc {
         })))
     }
 
+    pub(crate) fn issuer_url(&self) -> Option<&str> {
+        Some(self.0.as_ref()?.settings.issuer_url.as_str())
+    }
+
+    pub(crate) fn client_id(&self) -> Option<&str> {
+        Some(&self.0.as_ref()?.settings.client_id)
+    }
+
     /// True with an `[oidc]` section.
     pub fn is_configured(&self) -> bool {
         self.0.is_some()
@@ -153,8 +161,8 @@ impl Oidc {
         self.discover_client().await.map_err(|e| chain(&e))
     }
 
-    /// The check of Settings → Connections: discovery again, now; `None` without `[oidc]`. The client
-    /// secret is not checked: a wrong one shows at the first sign-in.
+    /// Monitoring under Settings → AI and services repeats discovery and returns `None` without
+    /// `[oidc]`. The first sign-in checks the client secret.
     pub async fn check(&self) -> Option<Result<(), String>> {
         let inner = self.0.as_deref()?;
         let checked = self.discover_client().await;

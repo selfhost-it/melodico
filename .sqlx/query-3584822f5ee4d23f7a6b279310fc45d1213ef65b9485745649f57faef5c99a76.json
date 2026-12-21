@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT cover_ref AS \"cover_ref!\" FROM playlists WHERE cover_ref IS NOT NULL\n           UNION SELECT file FROM playlist_covers",
+  "describe": {
+    "columns": [
+      {
+        "name": "cover_ref!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "playlists",
+            "name": "cover_ref"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "3584822f5ee4d23f7a6b279310fc45d1213ef65b9485745649f57faef5c99a76"
+}

@@ -24,6 +24,7 @@ pub(crate) struct Settings {
     pub library: Library,
     pub backup: Backup,
     pub deezer: Deezer,
+    pub openlibrary: OpenLibrary,
     pub radio: Radio,
     /// The daily limits of the AI functions.
     pub ai: Limits,
@@ -51,6 +52,14 @@ pub(crate) struct Backup {
     pub time: String,
     /// The snapshots kept, from 1 to 365.
     pub keep: u32,
+}
+
+/// When Open Library is off, melodico makes no requests for book metadata or images from Open Library.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(as = OpenLibrarySettings)]
+pub(crate) struct OpenLibrary {
+    pub enabled: bool,
 }
 
 /// Deezer: while it is off, melodico calls no Deezer API.
@@ -92,6 +101,7 @@ pub(crate) struct Change {
     pub library: Option<Library>,
     pub backup: Option<Backup>,
     pub deezer: Option<Deezer>,
+    pub openlibrary: Option<OpenLibrary>,
     pub radio: Option<Radio>,
     pub ai: Option<Limits>,
 }
@@ -138,6 +148,7 @@ pub(crate) async fn put(
         ("library", change.library.is_some()),
         ("backup", change.backup.is_some()),
         ("deezer", change.deezer.is_some()),
+        ("openlibrary", change.openlibrary.is_some()),
         ("radio", change.radio.is_some()),
         ("ai", change.ai.is_some()),
     ]

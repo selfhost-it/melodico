@@ -1,15 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/errors';
-import { change, disableAll, shown } from './userdata.svelte';
+import { invalidations } from '../api/queries';
+import { change, disableAll, rate, setFavorite, shown } from './userdata.svelte';
 
-const { invalidate, patch, put, toast } = vi.hoisted(() => ({
+const { invalidate, patch, put, remove, toast } = vi.hoisted(() => ({
   invalidate: vi.fn(),
   patch: vi.fn(),
   put: vi.fn(),
+  remove: vi.fn(),
   toast: vi.fn()
 }));
 vi.mock('../api', () => ({
-  api: { PUT: put },
+  api: { PUT: put, DELETE: remove },
   queryClient: { invalidateQueries: invalidate, setQueriesData: patch }
 }));
 vi.mock('../components/toast.svelte', () => ({ toast }));
@@ -116,10 +118,42 @@ describe('disableAll', () => {
     await done;
     expect(put).toHaveBeenCalledTimes(3);
     // One reload for all of them: one call per query key of the user data.
-    expect(invalidate).toHaveBeenCalledTimes(5);
+    expect(invalidate).toHaveBeenCalledTimes(invalidations['userdata.changed'].length);
     expect(shown('track', 11, 'disabled', false)).toBe(false);
     expect(shown('track', 12, 'disabled', false)).toBe(false);
     expect(toast).toHaveBeenCalledWith('Modifica non salvata. Riprova.');
     expect(toast).toHaveBeenCalledWith('2 brani disattivati');
   });
+});
+
+it('updates audiobook favorites independently and rolls back a refusal', async () => {
+  const options = { params: { path: { id: 5 } } };
+  const added = setFavorite('audiobook', 5, true);
+  expect(shown('audiobook', 5, 'favorite', false)).toBe(true);
+  expect(await added).toBe(true);
+  expect(put).toHaveBeenCalledWith('/api/audiobooks/{id}/favorite', options);
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['library', 'audiobooks'] });
+  expect(patch).not.toHaveBeenCalled();
+  remove.mockRejectedValueOnce(new Error('offline'));
+  const removed = setFavorite('audiobook', 5, false);
+  expect(shown('audiobook', 5, 'favorite', true)).toBe(false);
+  expect(await removed).toBe(false);
+  expect(remove).toHaveBeenCalledWith('/api/audiobooks/{id}/favorite', options);
+  expect(shown('audiobook', 5, 'favorite', true)).toBe(true);
+});
+
+it('sends book ratings separately and restores the stars when clearing fails', async () => {
+  const params = { path: { id: 8 } };
+  expect(await rate('audiobook', 8, 4)).toBe(true);
+  expect(put).toHaveBeenCalledWith('/api/audiobooks/{id}/rating', { params, body: { rating: 4 } });
+  put.mockRejectedValueOnce(new Error('down'));
+  const clearing = rate('audiobook', 8, null);
+  expect(shown('audiobook', 8, 'rating', 4)).toBe(null);
+  expect(shown('album', 8, 'rating', 3)).toBe(3);
+  expect(await clearing).toBe(false);
+  expect(put).toHaveBeenLastCalledWith('/api/audiobooks/{id}/rating', {
+    params,
+    body: { rating: null }
+  });
+  expect(shown('audiobook', 8, 'rating', 4)).toBe(4);
 });

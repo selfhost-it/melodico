@@ -197,7 +197,7 @@ async fn a_backup_missed_for_a_day_runs_at_start() {
     let (_dir, db, mut scheduler) = scheduler("2026-12-07T10:00").await;
     let now = at("2026-12-07T10:00");
     // Never backed up.
-    scheduler.catch_up(&now).await;
+    scheduler.catch_up(&now, false).await;
     assert_eq!(backups(&db).await, 1);
     for (hours_ago, runs) in [(23, false), (25, true)] {
         sqlx::query!("DELETE FROM jobs")
@@ -205,7 +205,7 @@ async fn a_backup_missed_for_a_day_runs_at_start() {
             .await
             .unwrap();
         ended(&db, "backup", "schedule", &now, hours_ago).await;
-        scheduler.catch_up(&now).await;
+        scheduler.catch_up(&now, false).await;
         let expected = if runs { 2 } else { 1 };
         assert_eq!(
             backups(&db).await,
@@ -227,10 +227,10 @@ async fn a_weekly_backup_catches_up_only_after_its_time() {
     let sunday = at("2026-12-06T03:31");
     ended(&db, "backup", "schedule", &sunday, 0).await;
     // Wednesday: more than 24 hours, but no Sunday went by.
-    scheduler.catch_up(&at("2026-12-09T10:00")).await;
+    scheduler.catch_up(&at("2026-12-09T10:00"), false).await;
     assert_eq!(backups(&db).await, 1);
     // The next Sunday, after 03:30: the server was off at the time.
-    scheduler.catch_up(&at("2026-12-13T10:00")).await;
+    scheduler.catch_up(&at("2026-12-13T10:00"), false).await;
     assert_eq!(backups(&db).await, 2);
 }
 
@@ -240,7 +240,7 @@ async fn a_scan_runs_at_start_when_the_last_full_one_is_a_day_old() {
     let now = at("2026-12-07T10:00");
     let scans = |kinds: Vec<String>| kinds.iter().filter(|k| *k == "scan").count();
     // Never scanned.
-    scheduler.catch_up(&now).await;
+    scheduler.catch_up(&now, false).await;
     assert_eq!(scans(started(&db).await), 1);
     // (full scan hours ago, partial scan hours ago and who started it, runs)
     for (full, partial, runs) in [
@@ -259,7 +259,7 @@ async fn a_scan_runs_at_start_when_the_last_full_one_is_a_day_old() {
             ended(&db, "scan", by, &now, hours_ago).await;
         }
         let before = scans(started(&db).await);
-        scheduler.catch_up(&now).await;
+        scheduler.catch_up(&now, false).await;
         let expected = before + usize::from(runs);
         assert_eq!(
             scans(started(&db).await),
@@ -358,4 +358,14 @@ fn daylight_saving_changes_neither_skip_nor_repeat_a_day() {
 
 fn day_at(day: jiff::civil::Date, hour: i8) -> jiff::civil::DateTime {
     day.to_datetime(time(hour, 0, 0, 0))
+}
+
+#[tokio::test]
+async fn a_restore_skips_only_the_startup_backup() {
+    let now = at("2026-12-09T03:00");
+    let (_dir, db, mut scheduler) = scheduler("2026-12-09T03:00").await;
+    scheduler.catch_up(&now, true).await;
+    assert_eq!(started(&db).await, ["scan"]);
+    scheduler.tick(at("2026-12-09T03:31")).await;
+    assert_eq!(backups(&db).await, 1);
 }

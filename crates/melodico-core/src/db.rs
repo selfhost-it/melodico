@@ -24,6 +24,28 @@ pub const FILE: &str = "melodico.db";
 /// Read connections. Each keeps its own page cache, so their number bounds the memory of the reads.
 const READERS: u32 = 4;
 
+pub(crate) async fn check_snapshot(conn: &mut sqlx::SqliteConnection) -> sqlx::Result<()> {
+    use sqlx::migrate::Migrate;
+    let applied = conn.list_applied_migrations("_sqlx_migrations").await?;
+    if applied.is_empty() {
+        return Err(sqlx::Error::Protocol("unrecognized backup schema".into()));
+    }
+    for applied in applied {
+        let version = applied.version;
+        let Some(known) = migrate::MIGRATOR.iter().find(|m| m.version == version) else {
+            return Err(sqlx::Error::Protocol(format!(
+                "backup from a newer melodico (unknown migration {version})"
+            )));
+        };
+        if known.checksum != applied.checksum {
+            return Err(sqlx::Error::Protocol(format!(
+                "backup migration {version} has a different checksum"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// The database. Clones share the pools.
 #[derive(Clone, Debug)]
 pub struct Db {

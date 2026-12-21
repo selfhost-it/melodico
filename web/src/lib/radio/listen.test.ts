@@ -86,8 +86,10 @@ describe('the radio', () => {
     applyEvent('radio.title', { station_id: 'a', title: 'Song' });
     r.stop();
     expect(r.title).toBeNull();
+    expect(r.displayTitle).toBe('Song');
     r.play(station('a'));
     expect(r.title).toBeNull();
+    expect(r.displayTitle).toBeNull();
   });
 
   it('gives the player back to the music once stopped', () => {
@@ -100,21 +102,34 @@ describe('the radio', () => {
     expect(r.live(false)?.id).toBe('a');
   });
 
-  it('keeps its full player while stopped, and tells since when it plays', () => {
-    const { audio, radio: r } = radio();
-    r.play(station('a'));
-    expect(r.since).toBeNull();
-    audio.emit('playing');
-    const { since } = r;
-    expect(since).toBeGreaterThan(0);
-    audio.emit('playing');
-    expect(r.since).toBe(since);
-    r.expanded = true;
-    r.stop();
-    expect(r.since).toBeNull();
-    expect(r.live(true)?.id).toBe('a');
-    r.expanded = false;
-    expect(r.live(true)).toBeNull();
+  it('keeps the stopped station and freezes listening time until the next play', () => {
+    vi.useFakeTimers();
+    try {
+      const { audio, radio: r } = radio();
+      r.play(station('a'));
+      expect(r.since).toBeNull();
+      audio.emit('playing');
+      const { since } = r;
+      expect(since).toBeGreaterThan(0);
+      vi.advanceTimersByTime(75_000);
+      audio.emit('playing');
+      expect(r.since).toBe(since);
+      r.expanded = true;
+      r.stop();
+      expect(r.since).toBeNull();
+      expect(r.stoppedDuration).toBe(75_000);
+      vi.advanceTimersByTime(60_000);
+      expect(r.stoppedDuration).toBe(75_000);
+      expect(r.live(true)?.id).toBe('a');
+      r.expanded = false;
+      expect(r.live(true)).toBeNull();
+
+      r.play(station('b'));
+      expect(r.state).toBe('loading');
+      expect(r.stoppedDuration).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('stays stopped when the stream says it plays after the stop', () => {
@@ -124,6 +139,34 @@ describe('the radio', () => {
     audio.emit('playing');
     expect(r.state).toBe('idle');
     expect(r.live(true)).toBeNull();
+  });
+
+  it('keeps the original order through a stop, resume and wrap in either direction', async () => {
+    const { radio: r } = radio();
+    const list = ['x', 'a', 'y'].map(station);
+    r.toggle(list[2], list);
+    list.reverse();
+    await r.step(1);
+    expect(r.station?.id).toBe('x');
+    r.stop();
+    r.toggle(station('x'));
+    await r.step(-1);
+    expect(r.station?.id).toBe('y');
+    await r.step(-1);
+    expect(r.station?.id).toBe('a');
+    await r.step(1);
+    expect(r.station?.id).toBe('y');
+  });
+
+  it('replaces the list on a new selection and forgets it outside that list', async () => {
+    const { radio: r } = radio();
+    r.play(station('x'), ['x', 'a'].map(station));
+    r.play(station('x'), ['x', 'y'].map(station));
+    await r.step(1);
+    expect(r.station?.id).toBe('y');
+    r.play(station('z'));
+    await r.step(1);
+    expect(r.station?.id).toBe('a');
   });
 
   it('goes round the favorites, and plays at the volume given', async () => {

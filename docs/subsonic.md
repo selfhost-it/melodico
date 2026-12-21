@@ -381,7 +381,7 @@ it in its cache on disk. It needs the music library (else error 50).
 | `al-…` | The cover the scan chose for the album |
 | `tr-…` | The cover of the album of the track |
 | `ar-…` | The picture of the artist when it has one (`artists.image_ref` not null, as `coverArt` says): `artists/{image_ref}.jpg` in the [Deezer archive](deezer.md#local-archive), read and never downloaded |
-| `pl-…` | The cover of a playlist the user sees: its collage or the image uploaded for it ([playlists.md](playlists.md#covers)) |
+| `pl-…` | The cover of a playlist the user sees: its collage or the uploaded or generated image chosen for it ([playlists.md](playlists.md#covers)) |
 
 `size` is the longest side the app wants: melodico sends the smallest size of the service (64, 128,
 256, 512 or 1024) that is at least as large, else 1024; without `size`, or with `0`, 1024. An

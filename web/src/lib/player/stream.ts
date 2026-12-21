@@ -1,3 +1,5 @@
+import type { Quality } from '../users/rights';
+
 /** The container of Opus the browser plays, as GET /api/tracks/{id}/stream takes it (docs/streaming.md). */
 export type Opus = 'ogg' | 'webm' | 'none';
 
@@ -39,16 +41,22 @@ export function support(audio: Audio): Support {
   return { opus: opusSupport(audio), unplayable };
 }
 
-/**
- * The stream of the track `id` at the user's maximum quality (`quality=auto`): the server decides
- * between the original file and a transcode. `offset` (seconds) starts a transcode there.
- */
-export function streamUrl(id: number, { opus, unplayable }: Support, offset = 0): string {
-  return `/api/tracks/${id}/stream?${streamQuery({ opus, unplayable }, offset)}`;
+/** The server enforces the user's maximum even for a higher requested quality. */
+export function streamUrl(
+  id: number,
+  formats: Support,
+  offset = 0,
+  quality: Quality = 'original'
+): string {
+  return `/api/tracks/${id}/stream?${streamQuery(formats, offset, quality)}`;
 }
 
-export function streamQuery({ opus, unplayable }: Support, offset = 0): string {
-  const query = new URLSearchParams({ quality: 'auto', opus });
+export function streamQuery(
+  { opus, unplayable }: Support,
+  offset = 0,
+  quality: Quality = 'original'
+): string {
+  const query = new URLSearchParams({ quality: quality === 'original' ? 'auto' : quality, opus });
   if (unplayable.length) query.set('unplayable', unplayable.join(','));
   if (offset > 0) query.set('offset', offset.toFixed(3));
   return query.toString();

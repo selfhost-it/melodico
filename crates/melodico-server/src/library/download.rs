@@ -116,8 +116,31 @@ pub(crate) async fn album_zip(state: &AppState, id: i64) -> Result<Response, Api
             path: root.join(&t.path),
         })
         .collect();
+    Ok(zip_response(
+        state,
+        Archive::Album(id),
+        &folder,
+        move |writer| download::zip(entries, writer),
+    ))
+}
+
+pub(crate) enum Archive {
+    Album(i64),
+    Book(i64),
+}
+
+/// Stream an archive and propagate a late writer failure to the HTTP body.
+pub(crate) fn zip_response<F>(
+    state: &AppState,
+    archive: Archive,
+    folder: &str,
+    write: impl FnOnce(tokio::io::DuplexStream) -> F,
+) -> Response
+where
+    F: Future<Output = io::Result<()>> + Send + 'static,
+{
     let (writer, reader) = tokio::io::duplex(CHUNK);
-    let written = tokio::spawn(download::zip(entries, writer));
+    let written = tokio::spawn(write(writer));
     let stopping = state.stopping.clone();
     let end = futures_util::stream::once(async move {
         // The answer has no length: only an error tells the client that the ZIP is cut.
@@ -129,7 +152,10 @@ pub(crate) async fn album_zip(state: &AppState, id: i64) -> Result<Response, Api
             Ok(Err(e)) => e,
             Err(e) => io::Error::other(e),
         };
-        tracing::warn!(album = id, %error, "the ZIP of an album stopped");
+        match archive {
+            Archive::Album(id) => tracing::warn!(album = id, %error, "ZIP download stopped"),
+            Archive::Book(id) => tracing::warn!(book = id, %error, "ZIP download stopped"),
+        }
         Err(error)
     });
     let active = metrics().stream();
@@ -145,10 +171,10 @@ pub(crate) async fn album_zip(state: &AppState, id: i64) -> Result<Response, Api
         (CACHE_CONTROL, HeaderValue::from_static("private")),
         (CONTENT_DISPOSITION, attachment(&format!("{folder}.zip"))),
     ];
-    Ok((headers, Body::from_stream(chunks)).into_response())
+    (headers, Body::from_stream(chunks)).into_response()
 }
 
 /// The `Content-Disposition` of a file to save as `name`.
-fn attachment(name: &str) -> HeaderValue {
+pub(crate) fn attachment(name: &str) -> HeaderValue {
     HeaderValue::from_str(&download::attachment(name)).expect("an ASCII header")
 }

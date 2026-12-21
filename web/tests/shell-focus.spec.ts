@@ -9,7 +9,8 @@ test('Back restores the scroll position and Tab keeps controls below the pinned 
   page
 }) => {
   await signIn(page);
-  await page.goto('/settings');
+  await page.setViewportSize({ width: 1024, height: 620 });
+  await page.goto('/settings/library');
   const backup = page.getByRole('region', { name: 'Backup' });
   await expect(backup).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 600));
@@ -80,17 +81,15 @@ for (const [width, height] of [
   });
 }
 
-test('a two-line profile title stays compact after crossing the threshold once', async ({
-  page
-}) => {
+test('the preferences title stays compact after crossing the threshold once', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 520 });
   // The shared admin accumulates hundreds of sessions during the suite. Give axe a stable device list.
   await newUser(page, 'profile-title', 'admin');
-  await page.goto('/profile');
-  const title = page.getByRole('heading', { level: 1, name: 'Profilo e preferenze' });
+  await page.goto('/settings/preferences');
+  const title = page.getByRole('heading', { level: 1, name: 'Impostazioni' });
   await expect(title).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
-  expect((await title.boundingBox())!.height).toBeGreaterThan(80);
+  expect((await title.boundingBox())!.height).toBeGreaterThan(40);
   const changes = await title.evaluate(async (el) => {
     const topbar = document.querySelector('header.topbar')!;
     const start = el.getBoundingClientRect().top - topbar.getBoundingClientRect().bottom + 4;

@@ -56,8 +56,14 @@ async fn stored_hash(app: &TestApp, id: i64) -> Option<String> {
 #[tokio::test]
 async fn an_admin_changes_name_and_email() {
     let app = TestApp::start().await;
-    let (_, client) = local_user(&app, "giulia", "admin").await;
+    let (id, client) = local_user(&app, "giulia", "admin").await;
     let (_, profile) = me(&app, &client).await;
+    let created: i64 = sqlx::query_scalar("SELECT created_at FROM users WHERE id = ?")
+        .bind(id)
+        .fetch_one(app.db.read())
+        .await
+        .unwrap();
+    assert_eq!(profile["created_at"], created);
     assert_eq!(profile["oidc"], false);
     assert_eq!(profile["local_password"], true);
 

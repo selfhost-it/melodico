@@ -27,10 +27,10 @@ cp melodico.env.example melodico.env && chmod 600 melodico.env   # secrets and s
 echo "MUSIC_DIR=/path/to/music" > .env                            # the folder of your music
 mkdir -p data && sudo chown 1000:1000 data                        # the data of melodico
 docker compose up -d
-docker compose ps        # melodico turns "healthy" within a minute
-docker compose logs melodico | grep 'Setup code'
+docker compose ps
 ```
 
+Once `docker compose ps` shows `healthy`, run `docker compose logs melodico | grep 'Setup code'`.
 Then open `http://<server>:4747`: the setup wizard asks for the setup code of the log and creates the
 first admin ([README](../../README.md#quick-start-with-docker)).
 
@@ -211,6 +211,9 @@ Everything melodico owns is in `/data`. It takes a snapshot of the database ever
 `/data/backups/` ([backup.md](../backup.md)); copy that folder to another disk. Also keep the master
 key: `/data/secrets/master.key`, or the file of `MELODICO_MASTER_KEY_FILE`. The snapshots do not contain
 it, and the stored keys (the Subsonic keys of the apps) open only with the key that encrypted them.
+
+A [database restore](../backup.md#restore) exits with code 75. Compose restarts melodico with
+`restart: unless-stopped`. Without automatic restarts, start the container again to finish the restore.
 
 For a full copy of `/data`, stop the container first so that the database is not changing:
 

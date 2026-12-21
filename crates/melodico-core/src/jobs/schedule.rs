@@ -136,8 +136,12 @@ impl Scheduler {
     /// Starts the jobs that catch up and never ended well, or whose last run that ended well is
     /// older than 24 hours, with a time of their schedule since if they catch up only what they
     /// missed. The partial scans, of the file watcher or of one folder, do not count.
-    async fn catch_up(&mut self, now: &ZonedDateTime) {
+    async fn catch_up(&mut self, now: &ZonedDateTime, restored: bool) {
         for plan in PLANS.iter().filter(|plan| plan.catch_up != CatchUp::Never) {
+            // The restored history predates the safety backup. Do not overwrite it at startup.
+            if restored && plan.kind == "backup" {
+                continue;
+            }
             let last = sqlx::query_scalar!(
                 r#"SELECT max(finished_at) AS "last?: i64" FROM jobs
                    WHERE kind = ? AND state = 'done' AND triggered_by <> 'watcher'
@@ -270,7 +274,7 @@ async fn read(db: &Db, plan: &Plan) -> Schedule {
 /// Runs the schedules until `stop`: first a backup missed while the server was off and a scan if
 /// the last one is older than a day, then a check every [`TICK`], which starts nothing unless
 /// `config.scheduled`.
-pub async fn run(jobs: Jobs, stop: CancellationToken, config: config::Jobs) {
+pub async fn run(jobs: Jobs, stop: CancellationToken, config: config::Jobs, restored: bool) {
     let now = ZonedDateTime::now();
     let mut scheduler = Scheduler {
         jobs,
@@ -278,7 +282,7 @@ pub async fn run(jobs: Jobs, stop: CancellationToken, config: config::Jobs) {
         waiting: BTreeSet::new(),
         timed: config.scheduled,
     };
-    scheduler.catch_up(&now).await;
+    scheduler.catch_up(&now, restored).await;
     let mut ticks = tokio::time::interval(TICK);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {

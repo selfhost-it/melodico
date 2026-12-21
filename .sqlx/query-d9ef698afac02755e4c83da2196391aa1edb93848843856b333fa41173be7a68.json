@@ -1,0 +1,52 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT g.id AS \"id!: i64\", g.name AS \"name!: String\", sum(p.n) AS \"plays!: i64\",\n                  sum(sum(p.n)) OVER () AS \"total!: i64\"\n           FROM (SELECT track_id, count(*) AS n FROM plays INDEXED BY plays_by_user\n                 WHERE user_id = ? AND played_at >= ? GROUP BY track_id) AS p\n           CROSS JOIN track_genres AS tg ON tg.track_id = p.track_id AND tg.position = 0\n           JOIN genres AS g ON g.id = tg.genre_id\n           WHERE p.track_id NOT IN (SELECT id FROM tracks WHERE missing_since IS NOT NULL)\n           GROUP BY g.id ORDER BY 3 DESC, g.name LIMIT 5",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "genres",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "genres",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "plays!: i64",
+        "ordinal": 2,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "total!: i64",
+        "ordinal": 3,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      null,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "d9ef698afac02755e4c83da2196391aa1edb93848843856b333fa41173be7a68"
+}

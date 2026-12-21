@@ -30,6 +30,9 @@ path in the database. The files and tracks fall into four sets:
 | New | A path the database does not know | Fingerprint and tags |
 | Missing | A track present until now whose file is gone | No |
 
+Migration `0049_replay_gain_rescan` marks existing tracks as changed. The next full scan reads their
+tags once to pick up ReplayGain, keeping track ids, ratings and Deezer imports.
+
 ## Tags
 
 Each new or changed file is read with lofty (`crates/melodico-scanner/src/tags.rs`). The tags are trimmed,
@@ -45,6 +48,13 @@ empty values are left out, and they are saved as `tracks.file_tags` (JSON):
 | `genres` | Every `GENRE` value; split later |
 | `compilation` | `TCMP`, `cpil` or `COMPILATION` set to 1 |
 | `musicbrainz` | Recording, track, release, release group, artist and album artist ids |
+| `replay_gain` | `REPLAYGAIN_TRACK_GAIN`, `REPLAYGAIN_TRACK_PEAK`, `REPLAYGAIN_ALBUM_GAIN` and `REPLAYGAIN_ALBUM_PEAK` from ID3v2 TXXX (MP3, WAV, AIFF), iTunes freeform tags (AAC and ALAC in MP4), Vorbis comments (FLAC, Vorbis, Opus) or APE tags (WavPack, APE) |
+
+For each missing or invalid gain, the scanner tries the corresponding `R128_TRACK_GAIN` or
+`R128_ALBUM_GAIN` in Vorbis comments, common in Opus files. It divides the signed integer by 256
+and adds 5 dB to convert from −23 to −18 LUFS. It drops each invalid value independently, including
+non-finite numbers, gains outside −60 to +60 dB and peaks at or below zero or above 10. Only valid
+values go into `replay_gain`. If none remain, the scanner omits the object.
 
 The pictures of a file are not read with its tags, which would hold each of them in memory: only the choice
 of a cover reads one (see "Covers"). `tracks.has_embedded_cover` is no longer filled: it is 0 for the tracks
@@ -224,7 +234,7 @@ Before it marks any track missing, the scan stops without touching anything when
 It logs a warning and sends the admins the event `library.unmounted` with `reason`, `missing` and
 `known` (tracks present until now). The web app shows a banner "La cartella della musica sembra vuota o non
 montata" / "The music folder seems empty or not mounted", which says to check the mount and has a
-"Scan now" button; the sidebar and Settings → Library show the scan as stopped, not as the last scan.
+"Scan now" button. The admin's user menu and Settings → Library show that the scan stopped.
 The error of the scan and the log say why in words: "the folder has no audio file; 83 of 83 tracks
 missing".
 
@@ -270,11 +280,11 @@ Without `music_dir` in the configuration the job fails with "no music folder".
   the file watcher is running then, the full scan starts at the first check after it ends;
 - at start, a full scan only if none ever ended well or the last one that did is older than 24 hours;
   a scan that failed or was cancelled does not count, nor does a partial scan;
-- when an admin asks ("Scansiona ora", `POST /api/library/scan`);
-- when a user with `start_scan` asks for one folder ("Riscansiona cartella" on the Folders page,
-  `POST /api/library/scan` with `{"folder": …}`): a partial scan of that folder, as the file
-  watcher does, recorded as `user:<id>:folder`. Like the scans of the watcher, it is no full scan
-  for the catch-up at start, and a scheduled scan waits for it;
+- when an admin asks ("Scan now", `POST /api/library/scan`);
+- when a user with `start_scan` requests a partial scan with `POST /api/library/scan` and
+  `{"folder": …}`. In the web app, admins open a music folder under Settings → Library management
+  → Folders and choose "Rescan folder". The scan is recorded as `user:<id>:folder`.
+  Like a watcher scan, it does not count as a full scan at startup. A scheduled scan waits for it.
 - after a change in the music folder, a partial scan of the folders that changed (the file watcher,
   below).
 
@@ -351,6 +361,14 @@ and its file watcher queues a scan limited to the changed audiobook folders. The
 configured `ffprobe_path` reads additional metadata from the files. A book is a folder, with its
 audio files ordered by disc, track number, and natural file name. A file numbered zero comes first
 within its disc. CUE sheets and Audible DRM containers are outside the catalog.
+
+A scan updates the file values of authors, year and synopsis. Imported values still take precedence.
+The scanner uses the file authors for identity checks when tags change.
+
+For each book the scanner chooses a folder image or the first file's embedded picture using the
+[album cover rules](#covers). It saves the image's dominant color (`#rrggbb`) alongside its source,
+reference and hash. A rescan clears the color if the cover disappears. Existing books gain their
+colors on the next full scan.
 
 The scanner retains an audiobook's ID when the same files move to another folder. When a content
 match is unambiguous, it also follows the book if another book takes its former path. Updating tags on

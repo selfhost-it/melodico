@@ -76,6 +76,7 @@
         label={m.login_password()}
         bind:value={password}
         autocomplete="new-password"
+        size="lg"
         hint={m.password_rules()}
         error={missingPassword ? m.login_password_missing() : undefined}
       />
@@ -83,9 +84,17 @@
         label={m.password_confirm()}
         bind:value={confirm}
         autocomplete="new-password"
+        size="lg"
         error={mismatch ? m.password_mismatch() : undefined}
       />
-      <Button type="submit" variant="primary" size="lg" class="auth-submit" aria-disabled={busy}>
+      <Button
+        type="submit"
+        variant="primary"
+        size="lg"
+        class="auth-submit"
+        aria-disabled={busy}
+        aria-busy={busy}
+      >
         {busy ? m.auth_busy() : m.reset_submit()}
       </Button>
     </form>

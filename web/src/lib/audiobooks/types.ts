@@ -9,6 +9,7 @@ export type Audiobook = {
   id: number;
   title: string;
   authors: string[];
+  author_ids: number[];
   narrators: string[];
   series: string | null;
   series_index: number | null;
@@ -21,6 +22,10 @@ export type Audiobook = {
   added_at: number;
   duration_ms: number;
   chapter_count: number;
+  favorite: boolean;
+  rating: number | null;
+  dominant_color: string | null;
+  ambient_color: string | null;
   status: 'not_started' | 'in_progress' | 'finished';
   progress: AudiobookProgress | null;
 };
@@ -33,6 +38,17 @@ export type AudiobookChapter = {
   file_offset_ms: number;
 };
 export type AudiobookDetail = {
+  import: {
+    provider: string;
+    work_id: string;
+    work_title: string;
+    edition_id: string | null;
+    mode: string;
+    use_cover: boolean;
+    cover_imported: boolean;
+    imported_at: number;
+    fetched_at: number;
+  } | null;
   book: Audiobook;
   folder: string;
   files: { id: number; ord: number; name: string; duration_ms: number }[];
@@ -46,4 +62,3 @@ export type AudiobookBookmark = {
   note: string | null;
   created_at: number;
 };
-export type RecentBookmark = AudiobookBookmark & { book_id: number; book_title: string };

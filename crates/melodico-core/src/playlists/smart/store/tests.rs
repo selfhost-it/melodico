@@ -179,6 +179,7 @@ async fn the_collage_of_a_smart_playlist_follows_its_rules() {
         .unwrap();
     let id = create(&db, 1, "All", "", &def(json!([]))).await.unwrap();
     let cover = AlbumCover {
+        album_id: 1,
         source: "folder".into(),
         reference: "c.jpg".into(),
         hash: "h".into(),

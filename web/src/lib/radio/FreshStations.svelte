@@ -9,7 +9,8 @@
   import type { Station } from './catalog';
 
   /** The stations never heard of the place chosen, by genre. Their title is the total of the bar. */
-  let { spot, actions: actionsOf }: { spot: Spot; actions?: Snippet<[Station]> } = $props();
+  let { spot, actions: actionsOf }: { spot: Spot; actions?: Snippet<[Station, Station[]]> } =
+    $props();
 
   const list = createQuery(() => ({
     queryKey: [
@@ -55,7 +56,7 @@
       {#each shown as station (station.id)}
         <li>
           <StationRow {station}>
-            {#snippet actions()}{@render actionsOf?.(station)}{/snippet}
+            {#snippet actions()}{@render actionsOf?.(station, shown)}{/snippet}
           </StationRow>
         </li>
       {/each}

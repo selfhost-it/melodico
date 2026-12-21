@@ -11,6 +11,9 @@ code in `melodico_core::access`; the columns in the `users` table ([database.md]
 | `user` | User | Listens, votes, creates playlists and favorites. |
 | `listener` | Listen-only | Listens only: no votes, playlists or favorites. |
 
+The owner manages a playlist’s cover history. An admin with music access can also manage covers
+of shared playlists. Private playlists remain private.
+
 A listener cannot vote, add favorites, create playlists or disable tracks, whatever its overrides.
 
 ## Permissions
@@ -18,7 +21,7 @@ A listener cannot vote, add favorites, create playlists or disable tracks, whate
 | Permission | What it allows | `admin` | `user` | `listener` |
 | --- | --- | --- | --- | --- |
 | `download_originals` | Download the original files | yes | yes | no |
-| `edit_metadata` | Edit the metadata, also importing data and covers from Deezer | yes | no | no |
+| `edit_metadata` | Edit the metadata, also importing data and covers from Deezer or Open Library | yes | no | no |
 | `share_playlists` | Share playlists | yes | yes | no |
 | `start_scan` | Start a scan of the library | yes | no | no |
 | `app_access` | Use the apps (Subsonic API) | yes | yes | yes |
@@ -49,6 +52,9 @@ audiobooks. The libraries apply to admins too.
 The quality policy of streaming reads it from `CurrentUser` and never goes above it.
 
 ## Changing them
+
+In **Settings › Users**, an admin selects an account, changes its rights and chooses **Save**.
+An admin cannot change their own role. The permission switches are locked for all admins.
 
 `melodico_core::users::admin::set_rights` sets the role, the overrides, the libraries and the maximum quality
 of a user; `PATCH /api/admin/users/{id}` is its API ([auth.md](auth.md#users)). Its input, `Rights`,

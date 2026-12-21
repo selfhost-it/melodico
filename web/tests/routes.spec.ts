@@ -12,9 +12,9 @@ test('every route opens from its address, with its title', async ({ page, browse
   for (const [path, title, heading] of routes) {
     // The users and the profile as users of their own: the sessions of the shared admin, hundreds by
     // now, fill its own card on both pages and slow down axe.
-    if (path === '/users') await newUser(page, `routes-admin-${browserName}`, 'admin');
-    if (path === '/profile') {
-      // Out of /users first: it loads the users again when anybody plays a track, with the session of a
+    if (path === '/settings') await newUser(page, `routes-admin-${browserName}`, 'admin');
+    if (path === '/settings/preferences') {
+      // Out of settings first: it loads the users again when anybody plays a track, with the session of a
       // user who is not an admin by then (403).
       await page.goto('about:blank');
       await newUser(page, `routes-${browserName}`);
@@ -69,4 +69,19 @@ test('the keyboard skips to the content, and a navigation focuses the page title
     .click();
   await expect(page.getByRole('heading', { level: 1, name: 'Artisti' })).toBeFocused();
   await expect(page).toHaveTitle('Artisti – melodico');
+});
+
+test('old account links redirect into Settings and unknown sections fall back', async ({
+  page
+}) => {
+  await newUser(page, 'routes-old', 'admin');
+  for (const [old, path] of [
+    ['/users', '/settings/users'],
+    ['/profile', '/settings/preferences'],
+    ['/settings/unknown', '/settings']
+  ]) {
+    await page.goto(old);
+    await expect(page).toHaveURL(path);
+    await expect(page.getByRole('heading', { level: 1, name: 'Impostazioni' })).toBeVisible();
+  }
 });

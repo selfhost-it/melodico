@@ -1,30 +1,28 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
-  import { cubicIn } from 'svelte/easing';
-  import { prefersReducedMotion } from 'svelte/motion';
-  import type { TransitionConfig } from 'svelte/transition';
+  import { prefsQuery } from '../../shell/session';
+  import { imageTint, panelTint } from './tint';
   import Icon from '../../components/Icon.svelte';
   import { m } from '../../paraglide/messages';
 
-  /**
-   * The frame of the full players, of the music and of the radio: it opens over the island, with the
-   * art, the status, the title and "Riduci il player" at the top; `details` goes below the title and
-   * `children` below the head.
-   */
   let {
+    phase,
     label,
     title,
     ambient,
+    image,
     art,
     status,
     details,
     children,
     onclose
   }: {
+    phase: 'in' | 'out';
     label: string;
     title: string;
     /** The color of the background at the top. */
     ambient?: string | null;
+    image?: string;
     art: Snippet;
     status: Snippet;
     details: Snippet;
@@ -32,34 +30,38 @@
     onclose: () => void;
   } = $props();
 
-  let reduce: HTMLButtonElement | undefined = $state();
-  onMount(() => reduce?.focus());
+  // Radio and books have no album color. Discard a late decode if the source changed.
+  const prefs = prefsQuery();
+  let sampled = $state<string | null>(null);
+  $effect(() => {
+    sampled = null;
+    if (!image || !prefs.data?.ambient) return;
+    let active = true;
+    void imageTint(image).then((color) => {
+      if (active) sampled = panelTint(color);
+    });
+    return () => {
+      active = false;
+    };
+  });
+  const tint = $derived(ambient ?? sampled);
 
-  /**
-   * Closing ("Riduci il player", Escape, a click outside), the full player shrinks back up into the
-   * island, the opening ("drop" below) the other way round; with reduced motion it only fades out.
-   */
-  const shrink: (node: Element) => TransitionConfig = () =>
-    prefersReducedMotion.current
-      ? { duration: 120, css: (t) => `opacity: ${t}` }
-      : {
-          duration: 300,
-          easing: cubicIn,
-          css: (t) => `opacity: ${t}; transform: scaleY(${0.15 + 0.85 * t})`
-        };
+  let reduce: HTMLButtonElement | undefined = $state();
+  onMount(() => reduce?.focus({ preventScroll: true }));
 </script>
 
 <!-- Escape anywhere in the full player closes it, as in a popover. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section
   id="player-panel"
-  class="panel"
-  class:ambient
-  style:--ambient={ambient}
+  class="panel {phase}"
+  class:ambient={!!tint}
+  style:--tint={tint}
   aria-label={label}
-  out:shrink
   onkeydown={(event) => {
-    if (event.key === 'Escape') onclose();
+    // The speed menu keeps focus on its trigger while its options live in a portal.
+    if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('.menu'))
+      onclose();
   }}
 >
   <div class="head">
@@ -86,36 +88,40 @@
 </section>
 
 <style>
-  /* Fixed where the island sits at the top of the page (TopBar.svelte): the page scrolls under it. */
   .panel {
-    position: fixed;
+    position: absolute;
     z-index: 30;
-    top: 20px;
-    /* Beside the scrollbar of the page (shell/ListPage.svelte), as the island. */
-    right: calc(40px + var(--scrollbar, 0px));
+    top: calc(100% + 8px);
+    right: 0;
     display: flex;
     flex-direction: column;
     gap: 14px;
     box-sizing: border-box;
     width: min(440px, calc(100vw - 32px));
-    max-height: calc(100dvh - 40px);
+    max-height: calc(100dvh - var(--topbar-height, 72px) - 16px);
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 18px;
-    border: 1.5px solid var(--accent);
     border-radius: var(--radius-island);
     background: var(--surface-island);
-    box-shadow: var(--shadow-island);
-    /* It grows downwards out of the island, as wide as it: no horizontal stretch. */
+    box-shadow: var(--island-edge), var(--shadow-island);
     transform-origin: top right;
-    animation: drop 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
   }
 
-  /* Half the ambient color: the muted text keeps its WCAG AA contrast on it. */
+  .in {
+    animation: panel-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+
+  .out {
+    animation: panel-out 0.16s cubic-bezier(0.4, 0, 1, 1) both;
+    pointer-events: none;
+  }
+
   .ambient {
     background: linear-gradient(
       180deg,
-      color-mix(in srgb, var(--ambient) 50%, #000) 0%,
-      var(--surface-island) 75%
+      color-mix(in srgb, var(--tint) 55%, var(--surface-island)) 0%,
+      var(--surface-island) 70%
     );
   }
 
@@ -166,23 +172,25 @@
     margin: -8px -8px 0 0;
   }
 
-  /* The padding of the top bar on a narrow screen. */
-  @media (max-width: 800px) {
-    .panel {
-      right: calc(16px + var(--scrollbar, 0px));
-    }
-  }
-
-  @keyframes drop {
+  @keyframes panel-in {
     from {
-      border-radius: 40px;
-      opacity: 0.4;
-      transform: scaleY(0.15);
+      opacity: 0;
+      transform: translateY(-8px) scale(0.98);
     }
-
     to {
       opacity: 1;
       transform: none;
+    }
+  }
+
+  @keyframes panel-out {
+    from {
+      opacity: 1;
+      transform: none;
+    }
+    to {
+      opacity: 0;
+      transform: translateY(-8px) scale(0.98);
     }
   }
 </style>

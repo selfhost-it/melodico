@@ -1,26 +1,33 @@
 <script lang="ts">
-  import Logo from '../shell/Logo.svelte';
-  import { madeUpCover } from './covers';
+  import { madeUpCover, wallLayout } from './covers';
 
-  /**
-   * The left half of the sign-in pages: a slowly drifting wall of made-up covers,
-   * the logo of the app in the accent and the address of the server. With `backdrop`, the faint wall
-   * behind the whole page of the setup, without logo. Decoration only: screen
-   * readers skip it.
-   */
+  // Decorative covers drawn by the browser. The setup uses a fainter backdrop.
   let { backdrop = false }: { backdrop?: boolean } = $props();
+  let innerWidth = $state(window.innerWidth);
+  let innerHeight = $state(window.innerHeight);
+  let wallWidth = $state(0);
+  const layout = $derived(wallLayout(wallWidth || innerWidth, innerHeight, innerWidth <= 600));
 
   // The backdrop repeats the 30 covers to fill its 8 columns.
   const covers = $derived(
-    Array.from({ length: backdrop ? 60 : 30 }, (_, n) => {
-      const i = n % 30;
+    Array.from({ length: backdrop ? 60 : layout.count }, (_, n) => {
+      const i = backdrop ? n % 30 : n;
       return madeUpCover((i * 7) % 16, (i * 5) % 6);
     })
   );
 </script>
 
-<div class="wall" class:backdrop aria-hidden="true">
-  <div class="covers">
+<svelte:window bind:innerWidth bind:innerHeight />
+
+<div class="wall" class:backdrop aria-hidden="true" bind:clientWidth={wallWidth}>
+  <div
+    class="covers"
+    style:--grid-inset-x={`${layout.insetX}px`}
+    style:--grid-inset-y={`${layout.insetY}px`}
+    style:--wall-height={`${layout.wallHeight}px`}
+    style:--grid-gap={`${layout.gap}px`}
+    style:--grid-columns={layout.columns}
+  >
     {#each covers as cover, i (i)}
       <span class="cover" style:background={cover.bg}>
         <span style={cover.first}></span><span style={cover.second}></span>
@@ -28,31 +35,29 @@
     {/each}
   </div>
   <div class="shade"></div>
-  {#if !backdrop}
-    <div class="name">
-      <div class="app"><Logo flush /></div>
-      <p class="host">{location.host}</p>
-    </div>
-  {/if}
 </div>
 
 <style>
   .wall {
-    position: relative;
-    flex: 1 1 640px;
-    min-height: 100vh;
+    position: fixed;
+    inset: 0;
     overflow: hidden;
   }
 
   .covers {
     position: absolute;
-    inset: -60px -40px;
+    inset: -80px -60px;
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    gap: 16px;
-    opacity: 0.55;
+    opacity: 0.5;
     transform: rotate(-8deg);
     animation: drift 40s linear infinite alternate;
+  }
+
+  .wall:not(.backdrop) .covers {
+    inset: calc(-1 * var(--grid-inset-y)) calc(-1 * var(--grid-inset-x)) auto;
+    grid-template-columns: repeat(var(--grid-columns), minmax(0, 1fr));
+    gap: var(--grid-gap);
+    transform-origin: center calc(var(--wall-height) / 2 + var(--grid-inset-y));
   }
 
   @keyframes drift {
@@ -75,48 +80,14 @@
   .shade {
     position: absolute;
     inset: 0;
-    background:
-      linear-gradient(90deg, rgba(11, 11, 15, 0.2) 0%, rgba(11, 11, 15, 0.55) 55%, var(--bg) 100%),
-      linear-gradient(0deg, rgba(11, 11, 15, 0.85) 0%, rgba(11, 11, 15, 0) 45%);
-  }
-
-  .name {
-    position: absolute;
-    right: 56px;
-    bottom: 56px;
-    left: 56px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  p {
-    margin: 0;
-  }
-
-  /* The logo takes the place of a 120 px name on the sign-in page. */
-  .app {
-    width: min(100%, 520px);
-  }
-
-  .app :global(svg) {
-    width: 100%;
-    height: auto;
-  }
-
-  .host {
-    color: var(--text-3);
-    font-size: var(--font-size-lg);
-  }
-
-  .backdrop {
-    position: fixed;
-    inset: 0;
-    min-height: 0;
+    background: radial-gradient(
+      ellipse 60% 70% at 50% 50%,
+      rgba(11, 11, 15, 0.55),
+      rgba(11, 11, 15, 0.92)
+    );
   }
 
   .backdrop .covers {
-    inset: -80px -60px;
     grid-template-columns: repeat(8, 1fr);
     gap: 18px;
     opacity: 0.16;
@@ -131,9 +102,19 @@
     );
   }
 
-  @media (max-width: 900px) {
+  @media (max-width: 600px) {
     .wall:not(.backdrop) {
-      display: none;
+      position: absolute;
+      inset: 0 0 auto;
+      height: 200px;
+    }
+
+    .wall:not(.backdrop) .covers {
+      transform: rotate(-8deg) translateY(-30px);
+    }
+
+    .wall:not(.backdrop) .shade {
+      background: linear-gradient(180deg, rgba(11, 11, 15, 0.2), var(--bg) 200px);
     }
   }
 </style>

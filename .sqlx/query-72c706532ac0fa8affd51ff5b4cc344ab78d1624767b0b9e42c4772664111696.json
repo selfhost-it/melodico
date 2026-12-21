@@ -1,0 +1,69 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT owner_id, cover_id, cover_kind, shared AS \"shared: bool\", kind = 'smart' AS \"smart!: bool\"\n           FROM playlists WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "owner_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "playlists",
+            "name": "owner_id"
+          }
+        }
+      },
+      {
+        "name": "cover_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "playlists",
+            "name": "cover_id"
+          }
+        }
+      },
+      {
+        "name": "cover_kind",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "playlists",
+            "name": "cover_kind"
+          }
+        }
+      },
+      {
+        "name": "shared: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "playlists",
+            "name": "shared"
+          }
+        }
+      },
+      {
+        "name": "smart!: bool",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "72c706532ac0fa8affd51ff5b4cc344ab78d1624767b0b9e42c4772664111696"
+}

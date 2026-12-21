@@ -21,12 +21,7 @@ export function looksLikeEmail(email: string): boolean {
   );
 }
 
-/**
- * The rules of the server for the first admin, in the order of the list on the page: a username that
- * is not empty, an email only if written, a password of 10 to 128 characters that is not the username
- * (docs/auth.md, "Passwords"), and the same password twice.
- */
-export function requirements(admin: NewAdmin): { key: Requirement; met: boolean }[] {
+export function accountRequirements(admin: Omit<NewAdmin, 'confirm'>) {
   const username = admin.username.trim();
   const email = admin.email.trim();
   const length = [...admin.password].length;
@@ -36,7 +31,18 @@ export function requirements(admin: NewAdmin): { key: Requirement; met: boolean 
     {
       key: 'password',
       met: length >= 10 && length <= 128 && admin.password.toLowerCase() !== username.toLowerCase()
-    },
+    }
+  ] as const;
+}
+
+/**
+ * The rules of the server for the first admin, in the order of the list on the page: a username that
+ * is not empty, an email only if written, a password of 10 to 128 characters that is not the username
+ * (docs/auth.md, "Passwords"), and the same password twice.
+ */
+export function requirements(admin: NewAdmin): { key: Requirement; met: boolean }[] {
+  return [
+    ...accountRequirements(admin),
     { key: 'match', met: admin.password !== '' && admin.password === admin.confirm }
   ];
 }

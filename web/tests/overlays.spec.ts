@@ -32,23 +32,6 @@ test('the dropdown menu opens, picks with Enter and announces a toast', async ({
   await expect(status).toBeHidden();
 });
 
-test('the cover menu of a playlist offers the collage and an upload', async ({ page }) => {
-  const trigger = page.getByRole('button', { name: 'Cover' });
-  await trigger.focus();
-  await page.keyboard.press('Enter');
-  const menu = page.getByRole('menu');
-  await expect(menu.getByRole('menuitem', { name: 'Collage' })).toBeFocused();
-  await expect(menu.getByRole('menuitem', { name: 'Upload' })).toBeVisible();
-  await checkA11y(page);
-  await page.keyboard.press('Escape');
-  await expect(menu).toBeHidden();
-  await expect(trigger).toBeFocused();
-  await expect(page.locator('input[type="file"]')).toHaveAttribute(
-    'accept',
-    'image/jpeg,image/png,image/webp'
-  );
-});
-
 test('the context menu opens with Shift+F10 and closes with Escape', async ({ page }) => {
   await page.getByRole('button', { name: 'Undertow' }).focus();
   await page.keyboard.press('Shift+F10');

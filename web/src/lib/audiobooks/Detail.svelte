@@ -1,163 +1,135 @@
 <script lang="ts">
-  import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
+  import { onMount } from 'svelte';
   import Icon from '../components/Icon.svelte';
-  import { routePath, namesOf } from '../folders/folders';
+  import Tabs from '../components/Tabs.svelte';
   import { m } from '../paraglide/messages';
   import PageState from '../shell/PageState.svelte';
-  import { bookmarks } from './api';
-  import BookHeader from './BookHeader.svelte';
+  import { addBookmark, bookmarks } from './api';
+  import BookCompactBar from './BookCompactBar.svelte';
+  import BookHero from './BookHero.svelte';
+  import BookMarks from './BookMarks.svelte';
   import Chapters from './Chapters.svelte';
-  import { count, duration } from './format';
-  import Marks from './Marks.svelte';
-  import Shelves from './Shelves.svelte';
+  import { chapterSummary } from './chapters';
+  import { stateOf } from './listen.svelte';
+  import BookDetails from './BookDetails.svelte';
+  import BookShelf from './BookShelf.svelte';
   import type { AudiobookDetail } from './types';
 
   let { detail }: { detail: AudiobookDetail } = $props();
   const book = $derived(detail.book);
-  let boxHeight = $state(0);
-  let filesHeight = $state(0);
   const marks = createQuery(() => bookmarks(book.id));
+  let header = $state<HTMLElement>();
+  let contents: HTMLElement;
+  let compact = $state(false);
+  let saving = $state(false);
+
+  async function saveBookmark() {
+    if (saving) return;
+    saving = true;
+    try {
+      await addBookmark(detail, stateOf(book).position);
+    } finally {
+      saving = false;
+    }
+  }
+
+  const tabs = $derived([
+    { value: 'chapters', label: m.book_chapters(), count: book.chapter_count },
+    { value: 'marks', label: m.book_marks(), count: marks.data?.length ?? 0 }
+  ]);
+  // A direct link may arrive before the book query has mounted the target.
+  onMount(() => {
+    if (location.hash === '#capitoli') contents.scrollIntoView();
+  });
 </script>
 
 <svelte:head><title>{m.page_title({ page: book.title })}</title></svelte:head>
 <div class="detail">
-  <BookHeader {detail} />
-  {#if book.description}<p>{book.description}</p>{/if}
-  <div class="layout">
-    <section>
-      <div class="heading">
-        <h2>{m.book_chapters()}</h2>
-        <span>{count(book)} · {duration(book.duration_ms)}</span>
-      </div>
-      <Chapters {detail} />
-    </section>
-    <div class="side">
-      <section aria-label={m.book_marks()}>
-        <div class="heading">
-          <h2>{m.book_marks()}</h2>
-          <span>{marks.data?.length ?? 0}</span>
-        </div>
-        <PageState error={marks.isError} loading={marks.isPending} onretry={() => marks.refetch()}>
-          {#if marks.data}<Marks {detail} marks={marks.data} editable />{/if}
-        </PageState>
-      </section>
-      <section>
-        <h2>{m.book_files()}</h2>
-        <dl>
-          {#if book.format_summary}<dt>{m.album_format()}</dt>
-            <dd>{book.format_summary}</dd>{/if}
-          <dt>{m.book_files()}</dt>
-          <dd>
-            <!-- WebKit needs a tab stop to scroll the list. Keep the volume shortcuts off its arrows. -->
-            <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-            <div
-              class="files"
-              role="region"
-              aria-label={m.book_files()}
-              bind:clientHeight={boxHeight}
-              tabindex={filesHeight > boxHeight ? 0 : undefined}
-              onkeydown={(event) => {
-                if (event.key === 'ArrowUp' || event.key === 'ArrowDown') event.stopPropagation();
-              }}
-            >
-              <div bind:clientHeight={filesHeight}>
-                {#each detail.files as file (file.id)}<div>{file.name}</div>{/each}
-              </div>
-            </div>
-          </dd>
-          <dt>{m.column_duration()}</dt>
-          <dd>{duration(book.duration_ms)}</dd>
-          <dt>{m.album_folder()}</dt>
-          <dd class="mono">/{detail.folder}</dd>
-        </dl>
-        <a
-          href={resolve('/(app)/folders/[...path]?library=audiobooks', {
-            path: routePath(namesOf(detail.folder))
-          })}
-        >
-          <Icon name="folder" size={16} />{m.book_folder()}
-        </a>
-      </section>
-    </div>
-  </div>
-  <Shelves {book} />
+  <BookCompactBar {detail} watch={header} bind:shown={compact} />
+  <div bind:this={header}><BookHero {detail} /></div>
+  <section id="capitoli" bind:this={contents} aria-label={m.book_chapters_marks()}>
+    <Tabs {tabs} label={m.book_contents()} variant="title" {compact}>
+      {#snippet trailing(value)}
+        {#if value === 'chapters'}
+          <span class="summary">{chapterSummary(detail)}</span>
+        {:else}
+          <button
+            type="button"
+            class="btn new-mark"
+            aria-label={m.book_new_mark()}
+            disabled={saving}
+            onclick={saveBookmark}
+          >
+            <Icon name="bookmark" size={18} /><span>{m.book_new_mark()}</span>
+          </button>
+        {/if}
+      {/snippet}
+      {#snippet panel(value)}
+        {#if value === 'chapters'}
+          <Chapters {detail} />
+        {:else}
+          <PageState
+            error={marks.isError}
+            loading={marks.isPending}
+            onretry={() => marks.refetch()}
+          >
+            {#if marks.data}<BookMarks {detail} marks={marks.data} />{/if}
+          </PageState>
+        {/if}
+      {/snippet}
+    </Tabs>
+  </section>
+  <div class="shelves"><BookDetails {book} /><BookShelf {book} /></div>
 </div>
 
 <style>
   .detail {
-    display: flex;
-    flex-direction: column;
-    gap: 32px;
     overflow-wrap: anywhere;
   }
-  .layout,
-  .heading,
-  a {
-    display: flex;
-    gap: 24px;
-    flex-wrap: wrap;
+  section {
+    margin-top: 36px;
+    scroll-margin-top: calc(var(--topbar-height) + 64px);
+    --covered: calc(var(--topbar-height) + 112px);
   }
-  .layout > section {
-    flex: 2 1 540px;
+  .summary {
     min-width: 0;
-  }
-  .heading {
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 12px;
-    gap: 8px;
-  }
-  h2,
-  p {
-    margin: 0;
-  }
-  h2 {
-    font-size: 28px;
-  }
-  span,
-  dt {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    padding-bottom: 2px;
+    font-size: 13px;
     color: var(--text-muted);
+  }
+  .new-mark {
+    min-height: 40px;
+    padding: 0 16px;
     font-size: 13px;
+    border-color: var(--white-18);
+    color: var(--text-2);
   }
-  .side {
-    flex: 1 1 300px;
-    min-width: 0;
+  .new-mark:hover {
+    background: var(--white-08);
   }
-  .side section {
-    border: 1px solid var(--white-08);
-    border-radius: 20px;
-    padding: 20px;
-    background: var(--surface-raised);
-    margin-bottom: 16px;
+  @media (max-width: 700px) {
+    .new-mark {
+      width: 40px;
+      padding: 0;
+      flex: none;
+    }
+    .new-mark span {
+      display: none;
+    }
   }
-  .side h2 {
-    font-size: 20px;
-  }
-  dl {
+  .shelves {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 10px 14px;
-    font-size: 13px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+    margin-top: 36px;
   }
-  dd {
-    margin: 0;
-  }
-  .files {
-    max-height: 180px;
-    overflow: auto;
-  }
-  a {
-    align-items: center;
-    gap: 10px;
-    min-height: 44px;
-  }
-  a:hover {
-    text-decoration: underline;
-  }
-  @media (max-width: 500px) {
-    .side section {
-      padding: 14px;
+  @media (max-width: 600px) {
+    .summary {
+      display: none;
     }
   }
 </style>

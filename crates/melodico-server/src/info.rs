@@ -46,6 +46,8 @@ pub(crate) struct Features {
     audiobooks: bool,
     /// Deezer is on (the setting `deezer.enabled`).
     deezer: bool,
+    /// Open Library is on (the setting `openlibrary.enabled`).
+    openlibrary: bool,
     /// The radio catalog has stations.
     radio: bool,
     /// An AI provider is configured and its costs are accepted.
@@ -62,6 +64,8 @@ pub(crate) struct InfoQuery {
     /// settings page asks: the app shell reads this endpoint on every page.
     #[serde(default)]
     data_used: bool,
+    /// Ask for the state and error of this restore job (admins only).
+    restore_job_id: Option<i64>,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -90,6 +94,7 @@ pub(crate) async fn server_info(
         Some(_) => Some(Features {
             audiobooks: state.audiobooks_dir.is_some(),
             deezer: melodico_providers::deezer::enabled(&state.db).await,
+            openlibrary: melodico_providers::openlibrary::enabled(&state.db).await,
             radio: melodico_core::radio::has_stations(&state.db)
                 .await
                 .map_err(ApiError::internal)?,
@@ -99,9 +104,7 @@ pub(crate) async fn server_info(
         None => None,
     };
     let admin = match &user {
-        Some(Extension(user)) if user.is_admin() => {
-            Some(admin::info(&state, query.data_used).await?)
-        }
+        Some(Extension(user)) if user.is_admin() => Some(admin::info(&state, query).await?),
         _ => None,
     };
     Ok(Json(ServerInfo {

@@ -148,10 +148,10 @@ test.describe('an update that fails', () => {
   test('tells the admin why', async ({ page, browserName }) => {
     await newUser(page, `radio-update-failed-${browserName}`, 'admin');
     await catalog(page);
-    await page.goto('/radio');
     // The update fails at once: its end must find the stream of events open.
-    const nav = page.getByRole('navigation', { name: 'Navigazione principale' });
-    await expect(nav.getByText('Server online', { exact: true })).toBeVisible();
+    const online = page.waitForResponse('**/api/events');
+    await page.goto('/radio');
+    expect((await online).ok()).toBe(true);
     await update(page).click();
     const failed = page
       .getByRole('alert')

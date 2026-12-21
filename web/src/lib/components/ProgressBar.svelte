@@ -1,8 +1,8 @@
 <script lang="ts">
-  /** A determinate progress bar, such as the scan in the sidebar ("Scansione in corso 42%"). */
+  /** A determinate progress bar, such as the scan in Settings ("Scansione in corso 42%"). */
   let { value, max = 100, label }: { value: number; max?: number; label: string } = $props();
 
-  const percent = $derived(Math.min(100, Math.max(0, (value / max) * 100)));
+  const percent = $derived(max === 0 ? 100 : Math.min(100, Math.max(0, (value / max) * 100)));
 </script>
 
 <div
@@ -11,7 +11,7 @@
   aria-label={label}
   aria-valuemin={0}
   aria-valuemax={max}
-  aria-valuenow={value}
+  aria-valuenow={Math.min(max, value)}
 >
   <div class="fill" style:width="{percent}%"></div>
 </div>
@@ -27,7 +27,7 @@
   .fill {
     height: 100%;
     border-radius: var(--radius-xs);
-    background: var(--accent);
+    background: var(--progress-fill, var(--accent));
     transition: width var(--duration-medium) ease;
   }
 </style>

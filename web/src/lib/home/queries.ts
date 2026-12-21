@@ -4,7 +4,7 @@ import { api, keys } from '../api';
 import { toast } from '../components/toast.svelte';
 import { m } from '../paraglide/messages';
 import { appPlayer } from '../player/app';
-import type { Mix } from './home';
+import { shelfBooks, type Mix } from './home';
 
 // The data of the Home page: GET /api/me/home and GET /api/me/mixes (docs/library-api.md).
 
@@ -29,12 +29,36 @@ export const resumeQuery = (enabled: () => boolean) =>
     enabled: enabled()
   }));
 
+/** Share the progress invalidation prefix with the audiobook library. */
+export const homeBooksQuery = (enabled: () => boolean) =>
+  createQuery(() => ({
+    queryKey: [...booksKey, 'resume', 'home'],
+    queryFn: async () => {
+      const [current, fresh, finished] = await Promise.all([
+        listBooks('status=in_progress&sort=recent&limit=7'),
+        listBooks('status=not_started&sort=added&limit=7'),
+        listBooks('status=finished&sort=recent&limit=7')
+      ]);
+      return shelfBooks(current.items, fresh.items, finished.items);
+    },
+    enabled: enabled()
+  }));
+
 /** The mixes of today; only with the music library (`enabled`). */
 export const mixesQuery = (enabled: () => boolean) =>
   createQuery(() => ({
     queryKey: [...keys.home, 'mixes'],
     queryFn: async () =>
       body(await api.GET('/api/me/mixes', { params: { query: { tz: timeZone() } } })),
+    enabled: enabled()
+  }));
+
+/** Only requested once the mix list is known to be empty. */
+export const firstAlbumQuery = (enabled: () => boolean) =>
+  createQuery(() => ({
+    queryKey: [...keys.home, 'first-album'],
+    queryFn: async () =>
+      body(await api.GET('/api/albums', { params: { query: { limit: 1 } } })).items[0] ?? null,
     enabled: enabled()
   }));
 

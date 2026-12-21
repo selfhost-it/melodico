@@ -77,6 +77,12 @@ fn items(tags: &Tags) -> Vec<(ItemKey, String)> {
         (ItemKey::AlbumTitle, &tags.album),
         (ItemKey::AlbumArtist, &tags.album_artist),
         (ItemKey::Genre, &tags.genre),
+        (ItemKey::ReplayGainTrackGain, &tags.replaygain_track_gain),
+        (ItemKey::ReplayGainTrackPeak, &tags.replaygain_track_peak),
+        (ItemKey::ReplayGainAlbumGain, &tags.replaygain_album_gain),
+        (ItemKey::ReplayGainAlbumPeak, &tags.replaygain_album_peak),
+        (ItemKey::R128TrackGain, &tags.r128_track_gain),
+        (ItemKey::R128AlbumGain, &tags.r128_album_gain),
     ];
     let numbers = [
         (ItemKey::TrackNumber, tags.track),

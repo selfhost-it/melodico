@@ -1,0 +1,69 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT a.id AS \"id!\", coalesce(a.display_name, a.name) AS \"name!: String\",\n                a.name AS \"tag_name!\", a.sort_name, a.image_hash AS image\n         FROM audiobooks AS b\n         JOIN json_each(b.authors) AS j\n         JOIN audiobook_authors AS a ON a.name = j.value\n         WHERE b.missing_since IS NULL\n         ORDER BY a.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "audiobook_authors",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name!: String",
+        "ordinal": 1,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "tag_name!",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audiobook_authors",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "sort_name",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audiobook_authors",
+            "name": "sort_name"
+          }
+        }
+      },
+      {
+        "name": "image",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audiobook_authors",
+            "name": "image_hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      null,
+      null,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "312a4c7430a2c1068ec2522519bc1e1fe92e14ef6f488b85d51eaf3cb98238c9"
+}

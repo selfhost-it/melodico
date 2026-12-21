@@ -1,5 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { coverColumns, coverSizes, placeholder } from './cover';
+import { bookSizes, coverColumns, coverSizes, palette, placeholder, tint } from './cover';
+import { contrast, over, parseColor } from '../styles/contrast';
+
+it('keeps light text readable on each stable tint', () => {
+  expect(tint('Jazz')).toBe(tint('Jazz'));
+  const colors = new Set(Array.from({ length: 100 }, (_, i) => tint(String(i))));
+  expect(colors.size).toBe(6);
+  for (const color of colors) {
+    for (const a of [0.6, 0.7]) {
+      const background = over({ ...parseColor(color), a }, parseColor('#15151b'));
+      expect(contrast(parseColor('#c9c9d1'), background)).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});
+
+it('uses the same palette for the author portrait and the original cover gradient', () => {
+  expect(palette('Neon Tide')).toEqual(['#2B193D', '#FF6F59']);
+  expect(palette('Neon Tide')).toEqual(palette('Neon Tide'));
+  expect(placeholder('Neon Tide')).toBe(
+    'linear-gradient(135deg, #2B193D 0%, #2B193D 45%, #FF6F59 100%)'
+  );
+});
 
 describe('placeholder', () => {
   it('is a gradient, the same every time for a seed', () => {
@@ -26,6 +47,16 @@ describe('coverSizes', () => {
 describe('coverColumns', () => {
   const all = (width: number) =>
     (['small', 'medium', 'large'] as const).map((size) => coverColumns(width, size, 24));
+
+  it('fits portrait covers and keeps their sizes distinct on small screens', () => {
+    const books = (width: number) =>
+      (['small', 'medium', 'large'] as const).map((size) =>
+        coverColumns(width, size, 24, bookSizes)
+      );
+    expect(books(320)).toEqual([3, 2, 1]);
+    expect(books(768)).toEqual([5, 4, 3]);
+    expect(books(1440)).toEqual([8, 7, 5]);
+  });
 
   it('fits as many covers of each size as the width allows', () => {
     expect(all(1400)).toEqual([8, 6, 5]);

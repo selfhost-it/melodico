@@ -13,49 +13,45 @@ const sidebar = (page: import('@playwright/test').Page) =>
 test('the sidebar links the sections and marks the current one', async ({ page }) => {
   await page.goto('/albums');
   const nav = sidebar(page);
-  for (const name of ['Home', 'Radio', 'Album', 'Artisti', 'Brani', 'Cartelle', 'Impostazioni']) {
+  for (const name of ['Home', 'Radio', 'Album', 'Artisti', 'Brani', 'Libri', 'Autori']) {
     await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
   }
-  await expect(nav.getByRole('link', { name: 'Album', exact: true })).toHaveAttribute(
-    'aria-current',
-    'page'
-  );
-  await expect(nav.getByRole('link', { name: 'Audiolibri' })).toBeVisible();
-  await expect(nav.getByRole('button', { name: 'Nuova playlist' })).toBeEnabled();
-  await expect(nav.getByRole('link', { name: 'Playlist', exact: true })).toHaveAttribute(
-    'href',
-    '/playlists'
-  );
-  await expect(nav.getByText('Server online')).toBeVisible();
+  for (const name of ['Musica', 'Audiolibri']) {
+    const group = nav.getByRole('button', { name });
+    await expect(group).toHaveAttribute('aria-expanded', 'true');
+    await expect(group).toHaveCSS('height', '40px');
+  }
+  await expect(nav.getByText(/^(Cartelle|Libreria)$/)).toHaveCount(0);
+  const album = nav.getByRole('link', { name: 'Album', exact: true });
+  await expect(album).toHaveAttribute('aria-current', 'page');
+  await expect(album).toHaveCSS('height', '36px');
+  await expect(album.locator('svg')).toHaveCSS('width', '16px');
+  await expect(nav.getByRole('button', { name: 'Musica' })).toHaveCSS('font-weight', '600');
   await checkA11y(page);
 });
 
-test('the + of the playlists opens a menu to create a playlist or a smart one', async ({
-  page
-}) => {
-  await page.goto('/albums');
-  const add = sidebar(page).getByRole('button', { name: 'Nuova playlist' });
-  await expect(add).toHaveAttribute('title', 'Nuova playlist');
-  // From the keyboard: Enter opens the menu, the arrows move, Escape closes it.
-  await add.focus();
-  await page.keyboard.press('Enter');
-  const menu = page.getByRole('menu');
-  await expect(menu.getByRole('menuitem')).toHaveText([
-    /Crea una playlist\s*Scegli tu i brani/,
-    /Crea una playlist smart\s*Si riempie/
-  ]);
-  await expect(add).toHaveAttribute('data-state', 'open');
+test('groups remember their state and open on navigation with reduced motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const nav = sidebar(page);
+  const books = nav.getByRole('button', { name: 'Audiolibri' });
+  await books.press('Space');
+  await expect(books).toHaveAttribute('aria-expanded', 'false');
+  const list = page.locator('#' + (await books.getAttribute('aria-controls')));
+  await expect(list).toHaveCSS('transition-duration', '0s');
+  await expect(nav).toHaveCSS('transition-duration', '0s');
+  await expect(list).toHaveCSS('height', '0px');
+  await expect(nav.getByRole('link', { name: 'Libri' })).toBeHidden();
+  await page.keyboard.press('Tab');
+  await expect(nav.locator('a[href="/playlists"]')).toBeFocused();
   await checkA11y(page);
-  await page.keyboard.press('Escape');
-  await expect(menu).toBeHidden();
-
-  await add.focus();
-  await page.keyboard.press('Enter');
-  await expect(menu.getByRole('menuitem').first()).toBeFocused();
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/playlists\/new-smart$/);
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await page.reload();
+  await expect(books).toHaveAttribute('aria-expanded', 'false');
+  await page.goto('/audiobooks');
+  await expect(books).toHaveAttribute('aria-expanded', 'true');
+  await expect(nav.getByRole('link', { name: 'Libri' })).toHaveAttribute('aria-current', 'page');
+  await books.press('Enter');
+  await expect(books).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('the logo is melodico, 32 px high, in each of the four accents', async ({ page }) => {
@@ -79,85 +75,37 @@ test('the logo is melodico, 32 px high, in each of the four accents', async ({ p
   }
 });
 
-test.describe('the playlists of the sidebar', () => {
-  // Only the list is mocked: the page of playlist 8 is not found.
-  test.use({ expectedErrors: [/404/] });
+test('the admin menu follows scan progress and returns focus on Escape', async ({ page }) => {
+  // Keep the stream open and isolate it from scans started by other tests.
+  await page.addInitScript(() => {
+    window.EventSource = class extends EventTarget {
+      onopen?: () => void;
 
-  test('the sidebar lists the playlists, smart ones with their badge', async ({ page }) => {
-    const playlist = (id: number, name: string, kind: string) => ({
-      id,
-      name,
-      kind,
-      description: '',
-      cover_kind: 'collage',
-      created_at: 0,
-      updated_at: 0,
-      duration_ms: 0,
-      mine: true,
-      owner: 'e2e',
-      owner_id: 1,
-      shared: false,
-      track_count: 0
-    });
-    await page.route('**/api/playlists', (route) =>
-      route.fulfill({
-        json: [playlist(7, 'Notturni', 'manual'), playlist(8, 'Mai ascoltati', 'smart')]
-      })
-    );
-    await page.goto('/playlists/8');
-    const nav = sidebar(page);
-    await expect(nav.getByRole('link', { name: 'Notturni' })).toHaveAttribute(
-      'href',
-      '/playlists/7'
-    );
-    const smart = nav.getByRole('link', { name: /Mai ascoltati/ });
-    await expect(smart).toContainText('SMART');
-    await expect(smart).toHaveAttribute('aria-current', 'page');
-    await checkA11y(page);
+      constructor() {
+        super();
+        queueMicrotask(() => {
+          this.onopen?.();
+          const data = JSON.stringify({ id: 99, kind: 'scan', percent: 42 });
+          this.dispatchEvent(new MessageEvent('job.progress', { data }));
+        });
+      }
+
+      close() {}
+    } as unknown as typeof EventSource;
   });
-});
-
-test.describe('the scan widget', () => {
-  // A stream that ends is opened again; Firefox reports the end.
-  test.use({ expectedErrors: [/api\/events/] });
-
-  test('follows the progress events of a scan', async ({ page }) => {
-    const progress = { id: 99, kind: 'scan', percent: 42, counters: { albums_added: 3 } };
-    await page.route('**/api/events', (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'text/event-stream',
-        body: `event: job.progress\ndata: ${JSON.stringify(progress)}\n\n`
-      })
-    );
-    await page.goto('/');
-    const nav = sidebar(page);
-    await expect(nav.getByText('Scansione in corso')).toBeVisible();
-    await expect(nav.getByText('42%')).toBeVisible();
-    await expect(nav.getByText('3 nuovi album trovati')).toBeVisible();
-    await expect(
-      nav.getByRole('progressbar', { name: 'Avanzamento della scansione' })
-    ).toHaveAttribute('aria-valuenow', '42');
-    await expect(nav.getByRole('button', { name: 'Interrompi' })).toBeVisible();
-    await checkA11y(page);
-  });
-});
-
-test.describe('the scan button', () => {
-  // Another browser may be scanning: the server answers 409, and the widget shows that scan.
-  test.use({ expectedErrors: [/status of 409/] });
-
-  test('starts a scan, and the widget tells when it ended', async ({ page }) => {
-    await page.goto('/');
-    const nav = sidebar(page);
-    const scan = nav.getByRole('button', { name: 'Scansiona la libreria ora' });
-    await expect(scan).toBeVisible({ timeout: 30_000 });
-    await scan.click();
-    // "ieri" when the scan ends just before midnight and the widget shows it just after.
-    await expect(nav.getByText(/^Ultima scansione: (oggi|ieri), \d\d:\d\d$/)).toBeVisible({
-      timeout: 30_000
-    });
-  });
+  await page.goto('/');
+  const nav = sidebar(page);
+  const admin = nav.getByRole('button', { name: /Amministratore/ });
+  await admin.press('Enter');
+  const menu = page.getByRole('menu');
+  const status = 'Server online · scansione in corso, 42%';
+  await expect(menu.getByText(status)).toBeVisible();
+  await expect(menu).toHaveAccessibleDescription(status);
+  await expect(nav.getByText(/Server online/)).toHaveCount(0);
+  await checkA11y(page);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(admin).toBeFocused();
 });
 
 test('the menu collapses to its icons, and the choice stays in the preferences', async ({
@@ -185,11 +133,23 @@ test('the menu collapses to its icons, and the choice stays in the preferences',
   await expect(expand).toHaveAttribute('aria-expanded', 'false');
   await expect(nav).toHaveCSS('width', '76px');
   // Only the icons show, and the symbol of the logo; the links keep their names.
-  await expect(nav.getByRole('link', { name: 'Brani' })).toBeVisible();
+  await expect.poll(async () => (await page.getByRole('main').boundingBox())?.x).toBe(76);
+  await expect(nav.getByRole('link', { name: 'Brani' })).toHaveCount(0);
+  const music = nav.getByRole('button', { name: 'Musica' });
+  await expect(music).toHaveAttribute('title', 'Musica');
   await expect(
     nav.getByRole('link', { name: 'melodico', exact: true }).locator('svg')
   ).toHaveAttribute('viewBox', '0 0 64 64');
   await checkA11y(page);
+  await music.press('Enter');
+  const menu = page.getByRole('menu', { name: 'Musica' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['Album', 'Artisti', 'Brani']);
+  await expect(menu.getByRole('menuitem').first()).toBeFocused();
+  await checkA11y(page);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/artists$/);
+  await expect(menu).toBeHidden();
   await expand.click();
   await expect(nav).toHaveCSS('width', '232px');
   await expect.poll(() => saved?.nav_collapsed).toBe(false);
@@ -217,9 +177,53 @@ test('the menu keeps the preferences another device changed meanwhile', async ({
     .toMatchObject({ nav_collapsed: true, accent: '#2FD3C6', language: 'en' });
 });
 
+for (const viewport of [
+  { width: 375, height: 600 },
+  { width: 1366, height: 650 }
+]) {
+  test(`the scrolled panel covers the user button at ${viewport.height}px high`, async ({
+    page
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/albums');
+    if (viewport.width === 375) await page.getByRole('button', { name: 'Apri il menu' }).click();
+    const nav = sidebar(page);
+    const user = nav.getByRole('button', { name: /Amministratore/ });
+    await user.scrollIntoViewIfNeeded();
+    await expect(user).toBeInViewport({ ratio: 1 });
+    await expect(nav).toHaveCSS('background-color', 'rgb(14, 14, 19)');
+    await expect(nav).toHaveCSS('border-right-width', '1px');
+    const panel = (await nav.boundingBox())!;
+    const button = (await user.boundingBox())!;
+    expect(panel.y + panel.height).toBeGreaterThanOrEqual(button.y + button.height);
+    await checkA11y(page);
+  });
+}
+
 test.describe('on a narrow screen', () => {
   // The drawer opens the Tracks page, whose albums have no cover in the edge library: 404.
   test.use({ viewport: { width: 600, height: 900 }, expectedErrors: [/status of 404/] });
+
+  test('reopening the drawer keeps the current group closed until navigation', async ({ page }) => {
+    await page.goto('/albums');
+    const open = page.getByRole('button', { name: 'Apri il menu' });
+    const drawer = page.getByRole('dialog', { name: 'Navigazione principale' });
+    const music = drawer.getByRole('button', { name: 'Musica' });
+    await open.click();
+    await music.click();
+    await expect(music).toHaveAttribute('aria-expanded', 'false');
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await open.click();
+    await expect(music).toHaveAttribute('aria-expanded', 'false');
+    await checkA11y(page);
+    await drawer.getByRole('link', { name: 'Home', exact: true }).click();
+    await expect(drawer).toBeHidden();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/albums$/);
+    await open.click();
+    await expect(music).toHaveAttribute('aria-expanded', 'true');
+  });
 
   test('the menu is a drawer', async ({ page }) => {
     await page.goto('/');
@@ -229,10 +233,16 @@ test.describe('on a narrow screen', () => {
     await open.click();
     const drawer = page.getByRole('dialog', { name: 'Navigazione principale' });
     await expect(drawer).toBeVisible();
+    await drawer.getByRole('button', { name: 'Audiolibri' }).click();
+    await expect(drawer.getByRole('link', { name: 'Libri' })).toBeHidden();
     await checkA11y(page);
     await page.keyboard.press('Escape');
     await expect(drawer).toBeHidden();
     await open.click();
+    await expect(drawer.getByRole('button', { name: 'Audiolibri' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    );
     await drawer.getByRole('link', { name: 'Brani' }).click();
     await expect(page).toHaveURL(/\/tracks$/);
     await expect(drawer).toBeHidden();

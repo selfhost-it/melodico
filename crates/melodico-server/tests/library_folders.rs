@@ -171,8 +171,10 @@ async fn audiobook_folders_only_list_their_own_files_and_require_their_own_grant
     symlink(app.music_dir(), root.join("escape")).unwrap();
     std::fs::create_dir_all(root.join(".hidden/sub")).unwrap();
     symlink(root.join(".hidden"), root.join("alias")).unwrap();
-    std::fs::write(shelf.join("Book.m4b"), b"").unwrap();
-    std::fs::write(shelf.join("Other.txt"), b"").unwrap();
+    std::fs::write(shelf.join("Book.m4b"), b"audio").unwrap();
+    std::fs::write(shelf.join("cover.jpg"), b"image").unwrap();
+    std::fs::write(shelf.join("new.M4B"), b"new").unwrap();
+    std::fs::create_dir(shelf.join("Z")).unwrap();
     insert_book(&app.db).await;
     let (id, _) = app.user("reader", "listener").await;
     sqlx::query("UPDATE users SET lib_music=0, lib_audiobooks=1 WHERE id=?")
@@ -197,12 +199,27 @@ async fn audiobook_folders_only_list_their_own_files_and_require_their_own_grant
             .send()
     };
     let top: Value = get("").await.unwrap().json().await.unwrap();
-    assert_eq!(top, json!({"folders":["Fiction"],"files":[]}));
+    assert_eq!(names(&top), ["Fiction"]);
     let books: Value = get("Fiction").await.unwrap().json().await.unwrap();
-    assert_eq!(
-        books["files"],
-        json!([{"name":"Book.m4b","book_id":1,"title":"Book","duration_ms":1000}])
-    );
+    assert_eq!(names(&books), ["Z", "Book.m4b", "cover.jpg", "new.M4B"]);
+    for (entry, (kind, size)) in books["entries"].as_array().unwrap().iter().zip([
+        ("folder", 0),
+        ("audio", 5),
+        ("other", 5),
+        ("audio", 3),
+    ]) {
+        assert_eq!(entry["kind"], kind);
+        assert_eq!(entry["size"], size);
+        assert!(entry["modified"].as_i64().unwrap() > 0);
+        if entry["name"] == "Book.m4b" {
+            assert_eq!(entry["book_id"], 1);
+            assert_eq!(entry["title"], "Book");
+            assert_eq!(entry["duration_ms"], 1000);
+        } else {
+            assert!(entry["book_id"].is_null() && entry["title"].is_null());
+            assert_eq!(entry["duration_ms"], 0);
+        }
+    }
     for path in [
         "..",
         "/Fiction",
@@ -211,7 +228,12 @@ async fn audiobook_folders_only_list_their_own_files_and_require_their_own_grant
         ".hidden/sub",
         "alias",
     ] {
-        assert_eq!(get(path).await.unwrap().status(), 400);
+        let response = get(path).await.unwrap();
+        assert_eq!(response.status(), 400);
+        assert_eq!(
+            response.json::<Value>().await.unwrap()["error"]["code"],
+            "invalid_path"
+        );
     }
     assert_eq!(folder(&client, &app, "").await.0, 403);
     sqlx::query("UPDATE users SET lib_music=1, lib_audiobooks=0 WHERE id=?")

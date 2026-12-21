@@ -3,29 +3,35 @@
   import Icon from '../components/Icon.svelte';
   import { formatBytes, formatClock, formatDate } from '../i18n/format';
   import { m } from '../paraglide/messages';
-  import { routePath, typeOf, type Entry } from './folders';
+  import type { LibraryRoot } from '../settings/tabs';
+  import { folderHref, typeOf, type Entry, type BookEntry } from './folders';
 
   /**
    * The entries of a folder: a subfolder opens, an audio file shows its tags in
    * "Metadati" (`onselect`), "Senza tag" marks a file without a title tag or a folder with one.
    */
+  type Row = Entry | (BookEntry & { root?: LibraryRoot });
   let {
+    root = 'music',
     entries,
     names,
     selected,
     onselect
   }: {
-    entries: Entry[];
+    root?: LibraryRoot;
+    entries: Row[];
     /** The folder the entries are in. */
     names: string[];
     /** The name of the audio file whose tags show. */
     selected?: string;
-    onselect: (name: string) => void;
+    onselect?: (name: string) => void;
   } = $props();
 
-  const href = (name: string) =>
-    resolve('/(app)/folders/[...path]', { path: routePath([...names, name]) });
-  const icon = (entry: Entry) =>
+  const href = (entry: Row) =>
+    'root' in entry && entry.root
+      ? folderHref(entry.root)
+      : folderHref(root, [...names, entry.name]);
+  const icon = (entry: Row) =>
     entry.kind === 'folder' ? 'folder' : entry.kind === 'audio' ? 'track' : 'file';
 </script>
 
@@ -40,33 +46,43 @@
     </tr>
   </thead>
   <tbody>
-    {#each entries as entry (entry.name)}
+    {#each entries as entry ('root' in entry ? entry.root : entry.name)}
       <tr class={[entry.name === selected && 'selected']}>
         <td>
           <span class="name">
             <span class={['icon', entry.kind]}><Icon name={icon(entry)} size={18} /></span>
             <span class="label">
               {#if entry.kind === 'folder'}
-                <a href={href(entry.name)}>{entry.name}</a>
-              {:else if entry.kind === 'audio'}
+                <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- folderHref resolves the section -->
+                <a href={href(entry)} data-sveltekit-reset="false">{entry.name}</a>
+              {:else if 'book_id' in entry && entry.book_id}
+                <a
+                  href={resolve('/(app)/audiobooks/[id]', { id: String(entry.book_id) })}
+                  title={entry.title ?? undefined}
+                >
+                  {entry.name}
+                </a>
+              {:else if entry.kind === 'audio' && onselect}
                 <button
                   type="button"
                   aria-pressed={entry.name === selected}
                   aria-label={m.folders_show_tags({ name: entry.name })}
-                  onclick={() => onselect(entry.name)}
+                  onclick={() => onselect?.(entry.name)}
                 >
                   {entry.name}
                 </button>
               {:else}
                 <span class="other">{entry.name}</span>
               {/if}
-              {#if entry.untagged}<span class="untagged">{m.folders_untagged()}</span>{/if}
+              {#if 'untagged' in entry && entry.untagged}<span class="untagged">
+                  {m.folders_untagged()}
+                </span>{/if}
             </span>
           </span>
         </td>
         <td class="type wide">{typeOf(entry)}</td>
         <td class="end num subtle wide">
-          {entry.tracks ? formatClock(entry.duration_ms / 1000) : '—'}
+          {entry.duration_ms ? formatClock(entry.duration_ms / 1000) : '—'}
         </td>
         <td class="end num">
           {entry.kind === 'folder' && !entry.size ? '—' : formatBytes(entry.size)}
@@ -82,10 +98,23 @@
 <style>
   table {
     width: 100%;
+    table-layout: fixed;
     border-collapse: collapse;
     font-size: var(--font-size-md);
   }
 
+  tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) 150px 72px 96px 120px;
+    align-items: center;
+  }
+  th,
+  td {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    overflow-wrap: anywhere;
+  }
   th {
     height: 36px;
     padding: 0 10px;
@@ -99,7 +128,7 @@
   }
 
   td {
-    height: 52px;
+    min-height: 52px;
     padding: var(--space-1) 10px;
     color: var(--text-3);
   }
@@ -117,6 +146,7 @@
   }
 
   .end {
+    justify-content: flex-end;
     text-align: right;
     white-space: nowrap;
   }
@@ -135,13 +165,13 @@
 
   .icon {
     display: grid;
-    flex: 0 0 28px;
+    flex: 0 0 18px;
     place-items: center;
     color: var(--text-subtle);
   }
 
   .icon.folder {
-    color: var(--accent);
+    color: #f2c14e;
   }
 
   /* The name, then the badge below it when the line is full. */
@@ -159,7 +189,7 @@
   button,
   .other {
     min-width: 0;
-    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
     color: var(--text-2);
     font-size: var(--font-size-base);
     font-weight: 500;
@@ -179,7 +209,8 @@
     padding: 0;
     border: 0;
     background: transparent;
-    font: inherit;
+    font-family: inherit;
+    line-height: inherit;
     text-align: left;
     cursor: pointer;
   }
@@ -199,8 +230,32 @@
     font-weight: 700;
   }
 
+  @container (max-width:620px) {
+    tr {
+      grid-template-columns: minmax(0, 1.6fr) 100px 64px 80px 98px;
+    }
+    th,
+    td {
+      padding-inline: 4px;
+    }
+  }
+
   /* On a phone the name takes the room of "Tipo", "Durata" and "Modificato". */
-  @media (max-width: 600px) {
+  @container (max-width:510px) {
+    tr {
+      grid-template-columns: minmax(0, 1fr) 90px;
+    }
+    th,
+    td {
+      padding-inline: 4px;
+    }
+    .name {
+      gap: 6px;
+    }
+    .untagged {
+      max-width: 100%;
+    }
+
     .wide {
       display: none;
     }

@@ -123,10 +123,23 @@ pub struct Entry {
 /// or the whole can pass 4 GiB. Memory stays that of one chunk, whatever the size of the files. A
 /// file gone from the disk is left out; any other error stops the ZIP.
 pub async fn zip<W: AsyncWrite + Unpin>(entries: Vec<Entry>, out: W) -> io::Result<()> {
+    zip_with(entries, out, File::open).await
+}
+
+/// Open one file at a time so callers can enforce their own directory and symlink rules.
+pub async fn zip_with<W, F>(
+    entries: Vec<Entry>,
+    out: W,
+    open: impl Fn(PathBuf) -> F,
+) -> io::Result<()>
+where
+    W: AsyncWrite + Unpin,
+    F: Future<Output = io::Result<File>>,
+{
     let mut zip = ZipFileWriter::with_tokio(out);
     let mut buffer = vec![0; CHUNK];
     for entry in entries {
-        let mut file = match File::open(&entry.path).await {
+        let mut file = match open(entry.path).await {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 tracing::warn!(name = %entry.name, "a file of the ZIP is gone: left out");

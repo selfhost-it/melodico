@@ -152,6 +152,12 @@ fn read_back(path: &Path, cover: Option<&String>) -> Tags {
         disc_total: number(ItemKey::DiscTotal),
         year: number(ItemKey::RecordingDate),
         genre: text(ItemKey::Genre),
+        replaygain_track_gain: text(ItemKey::ReplayGainTrackGain),
+        replaygain_track_peak: text(ItemKey::ReplayGainTrackPeak),
+        replaygain_album_gain: text(ItemKey::ReplayGainAlbumGain),
+        replaygain_album_peak: text(ItemKey::ReplayGainAlbumPeak),
+        r128_track_gain: text(ItemKey::R128TrackGain),
+        r128_album_gain: text(ItemKey::R128AlbumGain),
         compilation: tag.get_string(ItemKey::FlagCompilation).map(|v| v == "1"),
         cover: front.then(|| cover.cloned().unwrap_or_default()),
     }

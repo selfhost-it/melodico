@@ -2,6 +2,7 @@
 //! duration.
 
 mod fallback;
+mod gain;
 mod name;
 
 use std::fs::File;
@@ -18,6 +19,7 @@ use lofty::wavpack::WavPackFile;
 use serde::Serialize;
 
 pub use fallback::probe;
+pub use gain::ReplayGain;
 pub use name::title_from_name;
 
 /// The longest value of a tag kept, in bytes: a longer one is cut there, on a character.
@@ -29,7 +31,7 @@ const VALUES_MAX: usize = 64;
 /// What the tags of a file say, trimmed, empty values left out, within [`VALUE_MAX`] and
 /// [`VALUES_MAX`]. Saved as `tracks.file_tags`;
 /// artists and genres are split later.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Tags {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
@@ -60,6 +62,8 @@ pub struct Tags {
     pub compilation: bool,
     #[serde(skip_serializing_if = "MusicBrainz::is_empty")]
     pub musicbrainz: MusicBrainz,
+    #[serde(skip_serializing_if = "ReplayGain::is_empty")]
+    pub replay_gain: ReplayGain,
 }
 
 /// The `MusicBrainz` ids of a file.
@@ -119,7 +123,7 @@ impl Audio {
 }
 
 /// A file read.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Read {
     pub tags: Tags,
     pub audio: Audio,
@@ -211,6 +215,7 @@ fn normalize(tag: &Tag) -> Tags {
         date,
         genres: texts(ItemKey::Genre),
         compilation,
+        replay_gain: gain::read(text),
         musicbrainz: MusicBrainz {
             recording: text(ItemKey::MusicBrainzRecordingId),
             track: text(ItemKey::MusicBrainzTrackId),

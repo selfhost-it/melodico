@@ -11,7 +11,7 @@ import {
 /** The state of the event stream: it feeds the "Server online" indicator. */
 export const connection = $state({ online: false });
 
-/** `job.progress`: a running job, such as the scan in the sidebar. */
+/** `job.progress`: a running job, such as the scan in Settings. */
 export type JobProgress = {
   id: number;
   kind: string;

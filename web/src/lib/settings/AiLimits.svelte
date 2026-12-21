@@ -50,6 +50,11 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--white-07);
+  }
+
+  form > :global(.field) {
     max-width: 28rem;
   }
 

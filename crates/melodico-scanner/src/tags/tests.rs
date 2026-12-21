@@ -56,3 +56,35 @@ fn huge_or_many_values_of_a_tag_are_cut() {
     assert!(tags.artists.iter().all(|a| a.len() <= VALUE_MAX));
     assert!(tags.artists[1].starts_with("1 aè;"));
 }
+
+#[test]
+fn replay_gain_falls_back_to_r128_independently_for_track_and_album() {
+    let mut tag = Tag::new(TagType::VorbisComments);
+    let empty = normalize(&tag);
+    assert!(empty.replay_gain.is_empty());
+    assert!(
+        serde_json::to_value(empty)
+            .unwrap()
+            .get("replay_gain")
+            .is_none()
+    );
+
+    tag.insert_text(ItemKey::R128TrackGain, "-2304".into());
+    tag.insert_text(ItemKey::R128AlbumGain, "-1536".into());
+    let values = normalize(&tag).replay_gain;
+    assert_eq!(values.track_gain, Some(-4.0));
+    assert_eq!(values.album_gain, Some(-1.0));
+    assert_eq!(values.track_peak, None);
+    assert_eq!(values.album_peak, None);
+
+    tag.insert_text(ItemKey::ReplayGainTrackGain, "-6 dB".into());
+    tag.insert_text(ItemKey::ReplayGainTrackPeak, "0.95".into());
+    tag.insert_text(ItemKey::ReplayGainAlbumGain, "NaN".into());
+    tag.insert_text(ItemKey::ReplayGainAlbumPeak, "-1".into());
+    assert_eq!(
+        serde_json::to_value(normalize(&tag)).unwrap()["replay_gain"],
+        serde_json::json!({"track_gain": -6.0, "track_peak": 0.95, "album_gain": -1.0})
+    );
+    tag.insert_text(ItemKey::ReplayGainAlbumGain, "-2.5 dB".into());
+    assert_eq!(normalize(&tag).replay_gain.album_gain, Some(-2.5));
+}

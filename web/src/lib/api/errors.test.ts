@@ -15,6 +15,12 @@ function actions() {
 }
 
 describe('toApiError', () => {
+  it('preserves structured details for the caller', async () => {
+    const details = { reason: 'timeout' };
+    expect(
+      (await toApiError(answer(502, { error: { code: 'provider_error', details } }))).details
+    ).toEqual(details);
+  });
   it('reads the code and the message of a JSON error', async () => {
     const error = await toApiError(
       answer(403, { error: { code: 'listener_readonly', message: 'no' } })

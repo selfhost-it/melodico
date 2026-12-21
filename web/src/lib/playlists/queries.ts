@@ -1,5 +1,6 @@
 import { createQuery } from '@tanstack/svelte-query';
-import { ApiError, api, keys } from '../api';
+import { ApiError, api, keys, queryClient } from '../api';
+import { coverPanel } from './cover';
 import type { components } from '../api/schema';
 
 export type PlaylistSummary = components['schemas']['PlaylistSummary'];
@@ -35,4 +36,24 @@ export const playlistQuery = (id: () => number) =>
         throw e;
       }
     }
+  }));
+
+/** A failed history update must never interrupt playback. Only the list needs reordering. */
+export async function markPlayed(id: number): Promise<void> {
+  try {
+    await api.POST('/api/playlists/{id}/played', { params: { path: { id } } });
+    await queryClient.invalidateQueries({ queryKey: keys.playlists, exact: true });
+  } catch {
+    // Best effort, like the player's listening history.
+  }
+}
+
+export const coverPanelKey = (id: number) => [...keys.playlists, id, 'covers'] as const;
+export const coverPanelQuery = (id: () => number, enabled: () => boolean) =>
+  createQuery(() => ({
+    queryKey: coverPanelKey(id()),
+    queryFn: () => coverPanel(api, id()),
+    enabled: enabled(),
+    staleTime: 0,
+    gcTime: 0
   }));

@@ -1,8 +1,12 @@
-//! External service clients of melodico: Deezer, radio-browser and AI providers.
+//! External service clients of melodico: Deezer, Open Library, radio-browser and AI providers.
 
 pub mod ai;
 pub mod deezer;
+mod files;
+mod limit;
+pub mod openlibrary;
 pub mod radio_browser;
+mod switch;
 
 /// Installs ring as the rustls crypto provider of the process, if none is installed. reqwest needs
 /// one before it builds any client, even one that only speaks plain HTTP: call it before

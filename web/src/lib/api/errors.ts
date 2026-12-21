@@ -9,7 +9,8 @@ export class ApiError extends Error {
     /** For people, in English; it may change. */
     message: string,
     /** The seconds of `Retry-After`, on a 429. */
-    readonly retryAfter?: number
+    readonly retryAfter?: number,
+    readonly details?: unknown
   ) {
     super(message);
     this.name = 'ApiError';
@@ -24,12 +25,14 @@ export async function toApiError(response: Response): Promise<ApiError> {
   } catch {
     body = undefined;
   }
-  const error = (body as { error?: { code?: unknown; message?: unknown } } | undefined)?.error;
+  const error = (
+    body as { error?: { code?: unknown; message?: unknown; details?: unknown } } | undefined
+  )?.error;
   const message = typeof error?.message === 'string' ? error.message : response.statusText;
   const retry = Number.parseInt(response.headers.get('retry-after') ?? '', 10);
   const retryAfter = Number.isNaN(retry) ? undefined : retry;
   if (typeof error?.code === 'string') {
-    return new ApiError(response.status, error.code, message, retryAfter);
+    return new ApiError(response.status, error.code, message, retryAfter, error.details);
   }
   return new ApiError(
     response.status,

@@ -11,6 +11,7 @@
   import Collaborations from '../../../../lib/artists/Collaborations.svelte';
   import SameGenre from '../../../../lib/artists/SameGenre.svelte';
   import TopTracks from '../../../../lib/artists/TopTracks.svelte';
+  import StatCards from '../../../../lib/components/StatCards.svelte';
   import Card from '../../../../lib/components/Card.svelte';
   import EmptyState from '../../../../lib/components/EmptyState.svelte';
   import { formatNumber, formatRelative } from '../../../../lib/i18n/format';
@@ -76,16 +77,7 @@
     {#if data && stats}
       <div class="artist">
         <ArtistHero page={data} me={me.data} />
-        <section aria-label={m.artist_stats()}>
-          <dl>
-            {#each stats as stat (stat.label)}
-              <div>
-                <dt>{stat.label}</dt>
-                <dd>{stat.value}</dd>
-              </div>
-            {/each}
-          </dl>
-        </section>
+        <StatCards label={m.artist_stats()} {stats} />
         <TopTracks tracks={data.top_tracks} me={me.data} />
         <section aria-labelledby="albums-title">
           <h2 id="albums-title">{m.artist_albums()}</h2>
@@ -133,38 +125,6 @@
   .artist :global(section h2) {
     margin: 0 0 var(--space-4);
     font-size: var(--font-size-h3);
-  }
-
-  dl {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-    gap: var(--space-4);
-    margin: 0;
-  }
-
-  dl div {
-    min-width: 0;
-    padding: var(--space-4) var(--space-5);
-    border: 1px solid var(--white-06);
-    border-radius: var(--radius-2xl);
-    background: var(--white-04);
-  }
-
-  dt {
-    color: var(--text-muted);
-    font-size: var(--font-size-xs);
-    font-weight: 600;
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
-  }
-
-  dd {
-    margin: var(--space-1) 0 0;
-    overflow: hidden;
-    font-size: var(--font-size-xl);
-    font-weight: 600;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .albums {

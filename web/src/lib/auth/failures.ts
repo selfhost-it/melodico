@@ -89,16 +89,18 @@ export function brokenLink(error: unknown): boolean {
   return error instanceof ApiError && error.code.startsWith('link_');
 }
 
-/** The page to open after signing in: `next` when it is a path of this site, else the home page. */
+/** Open a local destination after signing in, using Home for auth pages or invalid paths. */
 export function nextPage(next: string | null): string {
   if (!next?.startsWith('/')) return '/';
   // The URL parser drops tabs and newlines and reads `\` as `/`: only the origin it finds tells.
   const site = 'http://melodico.invalid';
   try {
     const url = new URL(next, site);
-    return url.origin === site ? url.pathname + url.search + url.hash : '/';
+    if (url.origin !== site) return '/';
+    if (/^\/(?:login|setup|reset-password)(?:\/|$)/.test(decodeURI(url.pathname))) return '/';
+    return url.pathname + url.search + url.hash;
   } catch {
-    // Another host, and not even a valid one, such as `//[`.
+    // The URL may be malformed, as in `//[`, or the pathname may contain a broken escape.
     return '/';
   }
 }

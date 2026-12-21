@@ -19,10 +19,21 @@ fn missing_keys_take_the_defaults() {
             "cover_size": "medium",
             "album_view": "grid",
             "artist_view": "grid",
+            "book_view": "grid",
             "tracks_columns": ["album", "rating", "plays", "duration", "quality"],
             "language": "auto",
             "nav_collapsed": false,
             "ambient": true,
+            "stream_quality": "original",
+            "replay_gain": "album",
+            "gapless": true,
+            "crossfade": 0,
+            "listening_stats": true,
+            "listening_stats_off_at": null,
+            "book_speed": 1.0,
+            "book_skip_back": 15,
+            "book_skip_forward": 30,
+            "book_auto_finish": true,
         })
     );
     let some = from(json!({ "accent": "#FF6A3D", "cover_size": "large" })).unwrap();
@@ -38,11 +49,22 @@ fn every_known_value_round_trips() {
         "cover_size": "small",
         "album_view": "list",
         "artist_view": "list",
+        "book_view": "list",
         "tracks_columns": ["quality", "album", "rating", "plays", "last_played", "genre", "year",
                            "added", "duration"],
         "language": "en",
         "nav_collapsed": true,
         "ambient": false,
+        "stream_quality": "320",
+        "replay_gain": "track",
+        "gapless": false,
+        "crossfade": 6,
+        "listening_stats": true,
+        "listening_stats_off_at": null,
+        "book_speed": 1.2,
+        "book_skip_back": 30,
+        "book_skip_forward": 60,
+        "book_auto_finish": false,
     });
     let prefs = from(all.clone()).unwrap();
     assert_eq!(prefs.tracks_columns.as_slice()[0], Column::Quality);
@@ -63,6 +85,7 @@ fn unknown_keys_and_values_are_refused() {
         json!({ "cover_size": "huge" }),
         json!({ "album_view": "table" }),
         json!({ "artist_view": "table" }),
+        json!({ "book_view": "table" }),
         json!({ "tracks_columns": ["album", "bitrate"] }),
         json!({ "tracks_columns": "album" }),
         json!({ "language": "fr" }),
@@ -94,10 +117,13 @@ async fn preferences_are_stored_per_user() {
     assert_eq!(load(&db, giulia).await.unwrap(), Some(Prefs::default()));
 
     let mine = from(json!({ "accent": "#8C9BFF", "nav_collapsed": true })).unwrap();
-    assert!(save(&db, giulia, &mine).await.unwrap());
+    assert_eq!(
+        save(&db, giulia, mine.clone()).await.unwrap(),
+        Some(mine.clone())
+    );
     assert_eq!(load(&db, giulia).await.unwrap(), Some(mine));
     assert_eq!(load(&db, marco).await.unwrap(), Some(Prefs::default()));
 
-    assert!(!save(&db, 999, &Prefs::default()).await.unwrap());
+    assert_eq!(save(&db, 999, Prefs::default()).await.unwrap(), None);
     assert_eq!(load(&db, 999).await.unwrap(), None);
 }

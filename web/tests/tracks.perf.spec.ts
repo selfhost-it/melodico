@@ -42,6 +42,7 @@ function track(i: number) {
     duration_ms: 120_000 + (i % 240) * 1000,
     file_size: 4_000_000 + (i % 500) * 10_000,
     quality: { codec, bit_depth, sample_rate, bitrate, lossless, hires: bit_depth === 24 },
+    replay_gain: { track_gain: -6.5, track_peak: 0.95, album_gain: -5.2, album_peak: 0.99 },
     rating: i % 6,
     favorite: i % 11 === 0,
     disabled: i % 97 === 0,

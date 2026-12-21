@@ -1,12 +1,24 @@
 import { createQuery } from '@tanstack/svelte-query';
 import { api, keys } from '../api';
+import type { LibraryRoot } from '../settings/tabs';
 
-/** `GET /api/folders` for the folder `path` ('' for the music folder), while `enabled`. */
-export function folderQuery(path: () => string, enabled: () => boolean = () => true) {
-  return createQuery(() => ({
-    queryKey: [...keys.folders, path()],
-    queryFn: async () =>
-      (await api.GET('/api/folders', { params: { query: { path: path() } } })).data!,
-    enabled: enabled()
-  }));
+/** Shared by the tree, totals and current listing. Root names never enter the API path. */
+export function folderQuery(
+  root: () => LibraryRoot | null,
+  path: () => string,
+  enabled: () => boolean = () => true
+) {
+  return createQuery(() => {
+    const library = root();
+    const relative = path();
+    const params = { query: { path: relative } };
+    return {
+      queryKey: [...keys.folders, library, relative],
+      queryFn: async () =>
+        library === 'audiobooks'
+          ? { books: (await api.GET('/api/folders/audiobooks', { params })).data! }
+          : { music: (await api.GET('/api/folders', { params })).data! },
+      enabled: !!library && enabled()
+    };
+  });
 }

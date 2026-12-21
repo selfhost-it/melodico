@@ -5,6 +5,7 @@ pub mod ai;
 pub mod app_keys;
 pub mod audiobooks;
 pub mod backup;
+pub mod books;
 pub mod catalog;
 pub mod color;
 pub mod config;

@@ -72,6 +72,8 @@ async fn an_admin_sees_the_configuration_and_the_folders() {
         "{walked}"
     );
     let seen = info(&app, &admin).await["admin"].clone();
+    let boot_id = walked["admin"]["boot_id"].as_str().unwrap();
+    assert_ne!(boot_id, "");
     let music = app.music_dir().display().to_string();
     let data = app.data_dir().display().to_string();
     assert_eq!(
@@ -86,6 +88,10 @@ async fn an_admin_sees_the_configuration_and_the_folders() {
             "ffmpeg_path": "ffmpeg",
             "encoders": ["libmp3lame", "libopus"],
             "metrics": null,
+            "oidc": null,
+            "backups": {"latest": null, "count": 0},
+            "boot_id": boot_id,
+            "restored_from": null,
             "last_backup": null,
             "last_export": null,
         })
@@ -112,7 +118,54 @@ async fn an_admin_sees_the_configuration_and_the_folders() {
     assert_eq!(theirs["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(
         theirs["features"],
-        json!({ "audiobooks": false, "deezer": true, "radio": false, "ai": false, "ai_cover": false })
+        json!({ "audiobooks": false, "deezer": true, "openlibrary":true, "radio": false, "ai": false, "ai_cover": false })
     );
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn admins_see_the_oidc_issuer_and_client_id_only() {
+    use common::idp::{CLIENT_ID, CLIENT_SECRET, Idp};
+    let idp = Idp::start().await;
+    let app = TestApp::start_oidc(idp.oidc().await).await;
+    let (_, admin) = app.user("admin", "admin").await;
+    let seen = info(&app, &admin).await;
+    assert!(!seen.to_string().contains(CLIENT_SECRET));
+    assert_eq!(
+        seen["admin"]["oidc"],
+        json!({"issuer_url": idp.issuer, "client_id": CLIENT_ID})
+    );
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn a_finished_backup_appears_in_server_info() {
+    use std::time::Duration;
+    let app = TestApp::start().await;
+    let (_, admin) = app.user("admin", "admin").await;
+    let response = admin
+        .post(app.url("/api/admin/backup"))
+        .header("sec-fetch-site", "same-origin")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 202);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while info(&app, &admin).await["admin"]["last_backup"].is_null() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let dir = app.data_dir().join("backups");
+    for name in ["pre-migration-1.db", "melodico-20301201-0400.db.part"] {
+        std::fs::write(dir.join(name), b"").unwrap();
+    }
+    let seen = info(&app, &admin).await;
+    let backups = &seen["admin"]["backups"];
+    assert_eq!(backups["count"], 1);
+    let latest = &backups["latest"];
+    assert!(dir.join(latest["file"].as_str().unwrap()).is_file());
+    assert!(latest["at"].as_i64().unwrap() > 0);
     app.stop().await;
 }

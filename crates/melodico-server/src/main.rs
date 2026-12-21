@@ -1,6 +1,8 @@
 //! The `melodico` binary.
 
 mod libraries;
+mod providers;
+use providers::providers;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -12,13 +14,10 @@ use melodico_core::config::Config;
 use melodico_core::crypto::MasterKey;
 use melodico_core::db::{CHECKPOINT_PERIOD, Db};
 use melodico_core::events::Events;
-use melodico_core::jobs::{Jobs, schedule};
+use melodico_core::jobs::schedule;
 use melodico_core::now_playing::NowPlaying;
 use melodico_media::images::Images;
-use melodico_media::logo::Logos;
-use melodico_media::radio::Streams;
 use melodico_media::transcode::Transcoder;
-use melodico_providers::deezer::{self, Archive, Deezer};
 use melodico_providers::radio_browser::Clicks;
 use melodico_server::ai::Ai;
 use melodico_server::limits::Limits;
@@ -131,19 +130,6 @@ async fn listen(config: &Config) -> Result<(TcpListener, Option<TcpListener>), E
     Ok((listener, Some(metrics)))
 }
 
-/// The logos and the streams of the radio stations, and the Deezer archive.
-fn providers(db: &Db, config: &Config) -> Result<(Arc<Logos>, Arc<Streams>, Archive), ExitCode> {
-    let logos = Logos::new(&config.data_dir).map_err(|e| {
-        tracing::error!("radio logos: {e}");
-        ExitCode::FAILURE
-    })?;
-    let streams = Streams::new().map_err(|e| {
-        tracing::error!("radio streams: {e}");
-        ExitCode::FAILURE
-    })?;
-    Ok((Arc::new(logos), Arc::new(streams), deezer(db, config)?))
-}
-
 /// The transcoder, if ffmpeg and its encoders are there; else tracks play as their original
 /// files, and the log says why.
 async fn transcoder(config: &Config) -> Option<Arc<Transcoder>> {
@@ -155,18 +141,6 @@ async fn transcoder(config: &Config) -> Option<Arc<Transcoder>> {
             None
         }
     }
-}
-
-/// The Deezer client of the API at `deezer.api_url`, else the public one, with its archive in
-/// `data_dir/deezer`.
-fn deezer(db: &Db, config: &Config) -> Result<Archive, ExitCode> {
-    let base = (config.deezer.api_url.clone())
-        .unwrap_or_else(|| deezer::BASE_URL.parse().expect("the URL of the Deezer API"));
-    let client = Deezer::new(db.clone(), base).map_err(|e| {
-        tracing::error!("Deezer: {e}");
-        ExitCode::FAILURE
-    })?;
-    Ok(Archive::new(client, config.data_dir.join("deezer")))
 }
 
 /// Logs the address that serves the app.
@@ -205,6 +179,12 @@ async fn serve(config: &Config) -> ExitCode {
         Ok(prepared) => prepared,
         Err(code) => return code,
     };
+    // Claim the address before consuming a pending restore or touching the running jobs.
+    let (listener, metrics_listener) = match listen(config).await {
+        Ok(listeners) => listeners,
+        Err(code) => return code,
+    };
+    let restored_from = melodico_core::backup::restore::apply_pending(&config.data_dir);
     let Ok(db) = Db::open(&config.data_dir)
         .await
         .inspect_err(|e| tracing::error!("database: {e}"))
@@ -212,31 +192,25 @@ async fn serve(config: &Config) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let checkpoints = tokio::spawn(db.clone().checkpoint_when_idle(CHECKPOINT_PERIOD));
-    let (logos, streams, deezer) = match providers(&db, config) {
+    let (logos, streams, deezer, openlibrary) = match providers(&db, config) {
         Ok(providers) => providers,
         Err(code) => return code,
     };
-    let (listener, metrics_listener) = match listen(config).await {
-        Ok(listeners) => listeners,
-        Err(code) => return code,
-    };
-    // Once the address is ours: a second instance that cannot listen leaves the jobs alone.
     let events = Events::default();
-    let kinds = libraries::kinds(&db, &events, config);
-    let Ok(jobs) = Jobs::new(db.clone(), events.clone(), kinds)
+    let restart = melodico_server::restore::Restart::default();
+    let Ok((jobs, setup)) = libraries::start(&db, &events, config, restart.clone())
         .await
         .inspect_err(|e| tracing::error!("{e}"))
     else {
         return ExitCode::FAILURE;
     };
-    let Ok(setup) = melodico_server::setup::first_start(&db, config.initial_admin.as_ref())
-        .await
-        .inspect_err(|e| tracing::error!("{e}"))
-    else {
-        return ExitCode::FAILURE;
-    };
-    let stopping = CancellationToken::new();
-    let scheduler = tokio::spawn(schedule::run(jobs.clone(), stopping.clone(), config.jobs));
+    let stopping = restart.stopping.clone();
+    let scheduler = tokio::spawn(schedule::run(
+        jobs.clone(),
+        stopping.clone(),
+        config.jobs,
+        restored_from.is_some(),
+    ));
     tokio::spawn(oidc.clone().keep_discovering(stopping.clone()));
     let watcher = libraries::watch(config, &db, &jobs, &stopping);
     log_listening(config, &listener);
@@ -254,6 +228,7 @@ async fn serve(config: &Config) -> ExitCode {
         site,
         jobs: jobs.clone(),
         data_dir: config.data_dir.clone(),
+        restored_from,
         music_dir: config.music_dir.clone(),
         audiobooks_dir: config.audiobooks_dir.clone(),
         ffmpeg_path: config.ffmpeg_path.clone(),
@@ -274,6 +249,7 @@ async fn serve(config: &Config) -> ExitCode {
         watcher,
         now_playing: NowPlaying::start(events.clone(), stopping.clone()),
         deezer,
+        openlibrary,
         ai,
     };
     let shutdown = stop_signal(signals, stopping.clone());
@@ -299,7 +275,7 @@ async fn serve(config: &Config) -> ExitCode {
         return ExitCode::FAILURE;
     }
     tracing::info!("stopped");
-    ExitCode::SUCCESS
+    restart.exit_code()
 }
 
 /// What comes before the database: file mode, logs, signal handlers, folders, public URL, master
@@ -374,6 +350,7 @@ async fn stop_signal((mut terminate, mut interrupt): StopSignals, stopping: Canc
     tokio::select! {
         _ = terminate.recv() => {}
         _ = interrupt.recv() => {}
+        () = stopping.cancelled() => {}
     }
     tracing::info!("shutting down");
     stopping.cancel();

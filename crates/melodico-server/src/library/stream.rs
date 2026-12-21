@@ -208,7 +208,7 @@ pub(super) async fn send(
     .await
 }
 
-async fn original(
+pub(crate) async fn original(
     state: &AppState,
     input: Input<'_>,
     container: &str,

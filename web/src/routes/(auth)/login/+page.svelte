@@ -2,7 +2,9 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
+  import { tick } from 'svelte';
   import { api, ApiError, queryClient } from '../../../lib/api';
+  import type { components } from '../../../lib/api/schema';
   import Alert from '../../../lib/auth/Alert.svelte';
   import {
     codeMessage,
@@ -16,14 +18,19 @@
   } from '../../../lib/auth/failures';
   import PasswordField from '../../../lib/auth/PasswordField.svelte';
   import Button from '../../../lib/components/Button.svelte';
+  import Icon from '../../../lib/components/Icon.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
   import { m } from '../../../lib/paraglide/messages';
   import Page from '../../../lib/shell/Page.svelte';
   import { serverQuery } from '../../../lib/shell/session';
 
-  /** Sign-in, as on the sign-in page: password, "Remember me", the identity provider. */
   const server = serverQuery();
-  const oidc = $derived(server.data?.oidc?.display_name);
+  // Keep the provider and version visible while the successful sign-in clears the query cache.
+  let info = $state<components['schemas']['ServerInfo']>();
+  $effect(() => {
+    if (server.data) info = server.data;
+  });
+  const oidc = $derived(info?.oidc?.display_name);
 
   // A server without its first admin has nobody to sign in: the setup comes first.
   $effect(() => {
@@ -45,6 +52,7 @@
   let error = $state(oidcError ? codeMessage(oidcError) : left > 0 ? tooMany(left) : '');
   let wrong = $state(false);
   let busy = $state(false);
+  let hello = $state('');
 
   $effect(() => {
     if (until <= Date.now()) return;
@@ -67,14 +75,17 @@
     error = '';
     wrong = false;
     try {
-      await api.POST('/api/auth/login', { body: { username, password, remember } });
+      const answer = await api.POST('/api/auth/login', { body: { username, password, remember } });
+      hello = answer.data?.display_name || username.trim();
       saveRetryAt(0);
       // The pages read the signed-in user again, and nothing of the time before.
       queryClient.clear();
+      await tick();
       // A path of this site only (nextPage), which resolve() cannot type.
       // eslint-disable-next-line svelte/no-navigation-without-resolve
       await goto(nextPage(page.url.searchParams.get('next')), { replaceState: true });
     } catch (failure) {
+      hello = '';
       password = '';
       error = failureMessage(failure);
       wrong = failure instanceof ApiError && failure.code === 'invalid_credentials';
@@ -95,12 +106,15 @@
   }
 </script>
 
-<Page title={m.page_login()}>
-  <p class="auth-sub">{m.login_subtitle({ server: location.host })}</p>
+<Page title={m.page_login()} heading={hello ? m.login_hello({ name: hello }) : undefined}>
+  <p class="auth-sub" aria-live="polite">
+    {hello ? m.login_opening() : m.login_subtitle({ server: location.host })}
+  </p>
   <form class="auth-form" novalidate onsubmit={submit}>
     {#if error}<Alert message={error} />{/if}
     <TextField
       label={m.login_username()}
+      size="lg"
       bind:value={username}
       autocomplete="username"
       autocapitalize="none"
@@ -110,13 +124,17 @@
     />
     <PasswordField
       label={m.login_password()}
+      size="lg"
       bind:value={password}
       autocomplete="current-password"
       error={missing.password ? m.login_password_missing() : undefined}
       invalid={wrong}
     />
     <label class="remember">
-      <input type="checkbox" bind:checked={remember} />
+      <span class="box">
+        <input type="checkbox" bind:checked={remember} />
+        {#if remember}<Icon name="check" size={13} />{/if}
+      </span>
       {m.login_remember()}
     </label>
     <Button
@@ -125,6 +143,7 @@
       size="lg"
       class="auth-submit"
       aria-disabled={busy || wait > 0}
+      aria-busy={busy}
     >
       {#if busy}<span class="spinner" aria-hidden="true"></span>{/if}
       {busy ? m.login_busy() : wait > 0 ? waitLabel(wait) : m.login_submit()}
@@ -132,13 +151,19 @@
   </form>
   {#if oidc}
     <div class="or"><span></span>{m.login_or()}<span></span></div>
-    <Button variant="secondary" size="lg" icon="key" class="auth-submit" onclick={withProvider}>
-      {m.login_sso({ name: oidc })}
+    <Button
+      variant="secondary"
+      size="lg"
+      icon="key"
+      class="auth-submit auth-sso"
+      onclick={withProvider}
+    >
+      <span>{m.login_sso({ name: oidc })}</span>
     </Button>
   {/if}
   <div class="auth-foot foot">
     <p>{m.login_forgot()}</p>
-    {#if server.data}<p class="version">{m.login_version({ version: server.data.version })}</p>{/if}
+    {#if info}<p class="version">{m.login_version({ version: info.version })}</p>{/if}
   </div>
 </Page>
 
@@ -150,14 +175,59 @@
     gap: 10px;
     min-height: var(--control-height);
     color: var(--text-3);
+    font-size: var(--font-size-base);
     cursor: pointer;
   }
 
-  .remember input {
+  .box {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 20px;
+    height: 20px;
+  }
+
+  .box input {
+    appearance: none;
+    box-sizing: border-box;
     width: 20px;
     height: 20px;
     margin: 0;
-    accent-color: var(--accent);
+    border: 1.5px solid var(--white-40);
+    border-radius: var(--radius-sm);
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .box input:checked {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+
+  .box :global(svg) {
+    position: absolute;
+    color: var(--on-accent);
+    stroke-width: 3;
+    pointer-events: none;
+  }
+
+  :global(.auth-sso.btn-secondary) {
+    gap: 10px;
+    padding-block: 8px;
+    border-color: var(--white-18);
+    background: transparent;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  :global(.auth-sso.btn-secondary:hover:not(:disabled)) {
+    border-color: rgba(255, 255, 255, 0.45);
+    background: var(--white-04);
+  }
+
+  :global(.auth-sso.btn-secondary svg) {
+    flex: none;
   }
 
   .spinner {
@@ -187,14 +257,14 @@
   .or span {
     flex: 1;
     height: 1px;
-    background: var(--white-12);
+    background: rgba(255, 255, 255, 0.1);
   }
 
   .foot {
     display: flex;
-    justify-content: space-between;
-    gap: var(--space-4);
-    padding-top: var(--space-1);
+    flex-direction: column;
+    gap: 4px;
+    padding-top: 4px;
   }
 
   .foot p {

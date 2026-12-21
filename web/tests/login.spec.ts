@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { checkA11y, expect, serverInfo, signIn, test } from './fixtures';
+import { checkA11y, expect, homeHeading, serverInfo, signIn, test } from './fixtures';
 import { user } from './user';
 
 // The sign-in page.
@@ -16,8 +16,7 @@ test('signs in and comes back to the page asked for', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Accedi' })).toBeVisible();
   await expect(page).toHaveTitle('Accedi – melodico');
   await expect(page.getByText(/^melodico \d+\.\d+\.\d+(-[\w.]+)?$/)).toBeVisible();
-  // The wall shows logo B in the accent instead of the 120 px name of the sign-in page.
-  const logo = page.locator('.wall svg');
+  const logo = page.getByRole('img', { name: 'melodico' }).locator('svg');
   await expect(logo).toHaveCSS('color', 'rgb(198, 244, 50)');
   expect((await logo.boundingBox())?.height).toBeGreaterThan(32);
   await expect(
@@ -30,6 +29,14 @@ test('signs in and comes back to the page asked for', async ({ page }) => {
   await fill(page, user.username, user.password);
   await expect(page).toHaveURL(/\/artists$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Artisti' })).toBeVisible();
+});
+
+test('opens Home when the return destination is sign-in itself', async ({ page }) => {
+  await page.goto('/login?next=%2Flogin');
+  await fill(page, user.username, user.password);
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('heading', { level: 1, name: homeHeading })).toBeVisible();
+  await checkA11y(page);
 });
 
 test('asks for the missing fields, and shows the password on demand', async ({ page }) => {
@@ -47,6 +54,112 @@ test('asks for the missing fields, and shows the password on demand', async ({ p
     'aria-pressed',
     'true'
   );
+});
+
+test('uses large sign-in controls and a keyboard-operable remember option', async ({ page }) => {
+  await serverInfo(page, { oidc: { display_name: 'Authentik' } });
+  await page.goto('/login');
+
+  const username = page.getByLabel('Nome utente');
+  for (const field of [username, page.getByLabel('Password', { exact: true })]) {
+    await expect(field).toHaveCSS('height', '52px');
+    await expect(field).toHaveCSS('border-radius', '14px');
+    await expect(field).toHaveCSS('font-size', '16px');
+  }
+  await username.focus();
+  await expect(username).toHaveCSS('border-color', 'rgb(198, 244, 50)');
+  await expect(username).not.toHaveCSS('box-shadow', 'none');
+
+  const submit = page.getByRole('button', { name: 'Accedi', exact: true });
+  await expect(submit).toHaveCSS('height', '56px');
+  await expect(submit).toHaveCSS('font-size', '16px');
+  await expect(submit).toHaveCSS('font-weight', '700');
+  const provider = page.getByRole('button', { name: 'Accedi con Authentik' });
+  await expect(provider).toHaveCSS('height', '52px');
+  await expect(provider).toHaveCSS('border-top-color', 'rgba(255, 255, 255, 0.18)');
+
+  const label = 'Ricordami su questo dispositivo';
+  const remember = page.getByRole('checkbox', { name: label });
+  await expect(remember).toBeChecked();
+  await expect(remember).toHaveCSS('width', '20px');
+  await expect(remember).toHaveCSS('height', '20px');
+  await page.getByText(label, { exact: true }).click();
+  await expect(remember).not.toBeChecked();
+  await page.getByText(label, { exact: true }).click();
+  await expect(remember).toBeChecked();
+  await remember.press('Space');
+  await expect(remember).not.toBeChecked();
+  await checkA11y(page);
+});
+
+test('wraps a long provider name on a narrow phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const name = 'Authentik'.repeat(12);
+  await serverInfo(page, { oidc: { display_name: name } });
+  await page.goto('/login');
+  const provider = page.getByRole('button', { name: `Accedi con ${name}` });
+  await expect(provider).toBeVisible();
+  expect((await provider.boundingBox())!.height).toBeGreaterThan(52);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await checkA11y(page);
+});
+
+test('shows a spinner while signing in and greets the accepted user before Home', async ({
+  page
+}) => {
+  const submitted = Promise.withResolvers<void>();
+  await page.route('**/api/auth/login', async (route) => {
+    await submitted.promise;
+    await route.continue();
+  });
+  await serverInfo(page, { oidc: { display_name: 'Authentik' } });
+  await page.goto('/login');
+  await expect(page.getByRole('button', { name: 'Accedi con Authentik' })).toBeVisible();
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      const heading = document.querySelector('main h1')?.textContent;
+      const subtitle = document.querySelector('main .auth-sub')?.textContent?.trim();
+      if (subtitle !== 'Apro la tua libreria…') return;
+      document.documentElement.dataset.welcome = JSON.stringify({
+        heading,
+        subtitle,
+        provider: document.querySelector('main .auth-sso')?.textContent?.trim(),
+        version: document.querySelector('main .version')?.textContent?.trim(),
+        title: document.title
+      });
+      observer.disconnect();
+    });
+    observer.observe(document.querySelector('main')!, {
+      subtree: true,
+      childList: true,
+      characterData: true
+    });
+  });
+  const response = page.waitForResponse('**/api/auth/login');
+
+  try {
+    await fill(page, user.username, user.password);
+    const busy = page.getByRole('button', { name: 'Accesso in corso' });
+    await expect(busy).toHaveAttribute('aria-busy', 'true');
+    await expect(busy).toHaveAttribute('aria-disabled', 'true');
+    await expect(busy).toHaveCSS('opacity', '1');
+    await expect(busy.locator('.spinner')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Accedi' })).toBeVisible();
+    await checkA11y(page);
+  } finally {
+    submitted.resolve();
+  }
+
+  const { display_name } = await (await response).json();
+  await expect(page.getByRole('heading', { level: 1, name: homeHeading })).toBeVisible();
+  const welcome = await page.evaluate(() => document.documentElement.dataset.welcome);
+  expect(welcome && JSON.parse(welcome)).toEqual({
+    heading: `Ciao, ${display_name}`,
+    subtitle: 'Apro la tua libreria…',
+    provider: 'Accedi con Authentik',
+    version: expect.stringMatching(/^melodico /),
+    title: 'Accedi – melodico'
+  });
 });
 
 test.describe('failures', () => {
@@ -83,6 +196,7 @@ test.describe('failures', () => {
     // The clock of the page flows meanwhile: a slow browser may already show 29.
     const wait = page.getByRole('button', { name: /^Attendi \d+ secondi$/ });
     await expect(wait).toHaveAttribute('aria-disabled', 'true');
+    await expect(wait).toHaveCSS('opacity', '0.45');
     await checkA11y(page);
     const before = Number((await wait.textContent())?.match(/\d+/)?.[0]);
     expect(before).toBeGreaterThan(20);
@@ -111,9 +225,11 @@ test.describe('failures', () => {
     await expect(page.getByRole('alert')).toHaveText(told);
     const wait = page.getByRole('button', { name: 'Attendi circa 15 minuti' });
     await expect(wait).toHaveAttribute('aria-disabled', 'true');
+    await expect(wait).toHaveCSS('opacity', '0.45');
     await page.reload();
     await expect(page.getByRole('alert')).toHaveText(told);
     await expect(wait).toHaveAttribute('aria-disabled', 'true');
+    await expect(wait).toHaveCSS('opacity', '0.45');
     await checkA11y(page);
   });
 
@@ -127,21 +243,19 @@ test.describe('failures', () => {
     await checkA11y(page);
   });
 
-  test('Authentik finds no account for the email', async ({ page }) => {
-    await page.goto('/login?oidc_error=oidc_no_account');
-    await expect(page.getByRole('alert')).toHaveText(
-      'Non c’è un account per questa email: chiedi all’amministratore.'
-    );
-    await checkA11y(page);
-  });
-
-  test('the identity provider refuses', async ({ page }) => {
-    await page.goto('/login?oidc_error=oidc_denied');
-    await expect(page.getByRole('alert')).toHaveText(
-      'Il provider d’identità non ti ha dato accesso a melodico.'
-    );
-    await checkA11y(page);
-  });
+  for (const [code, message] of [
+    ['oidc_unavailable', 'Il provider d’identità non risponde. Riprova tra poco.'],
+    ['oidc_denied', 'Il provider d’identità non ti ha dato accesso a melodico.'],
+    ['oidc_failed', 'Accesso con il provider d’identità non riuscito. Riprova.'],
+    ['oidc_no_account', 'Non c’è un account per questa email: chiedi all’amministratore.'],
+    ['account_disabled', 'Il tuo account è disattivato. Chiedi all’amministratore del server.']
+  ]) {
+    test(`shows the provider error for ${code}`, async ({ page }) => {
+      await page.goto(`/login?oidc_error=${code}`);
+      await expect(page.getByRole('alert')).toHaveText(message);
+      await checkA11y(page);
+    });
+  }
 });
 
 test('signs in with the identity provider (a fake one)', async ({ page }) => {
@@ -185,7 +299,9 @@ test('signs in with the identity provider (a fake one)', async ({ page }) => {
 test('without an identity provider there is no second way in', async ({ page }) => {
   await page.goto('/login');
   await expect(page.getByRole('heading', { level: 1, name: 'Accedi' })).toBeVisible();
+  await expect(page.locator('.version')).toBeVisible();
   await expect(page.getByText('oppure', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Accedi con / })).toHaveCount(0);
 });
 
 test('a server without its first admin opens the setup', async ({ page }) => {
@@ -197,12 +313,14 @@ test('a server without its first admin opens the setup', async ({ page }) => {
 test.describe('the logo', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('lines up with the address below it on the wall', async ({ page }) => {
+  test('lines up with the heading in the card', async ({ page }) => {
     await page.goto('/login');
-    // The path of the "m" starts 5.7 px right of its ink at this size: the round end of its stroke.
-    const wave = (await page.locator('.wall svg g').boundingBox())!;
-    const host = (await page.locator('.wall .host').boundingBox())!;
-    expect(Math.abs(wave.x - host.x)).toBeLessThan(8);
+    const wave = (await page
+      .getByRole('img', { name: 'melodico' })
+      .locator('svg g')
+      .boundingBox())!;
+    const heading = (await page.getByRole('heading', { level: 1 }).boundingBox())!;
+    expect(Math.abs(wave.x - heading.x)).toBeLessThan(8);
   });
 });
 
@@ -216,7 +334,8 @@ test.describe('on a phone', () => {
   for (const path of ['/login', '/reset-password/nessuno']) {
     test(`${path} shows the logo above the form`, async ({ page }) => {
       await page.goto(path);
-      await expect(page.locator('.wall')).toBeHidden();
+      await expect(page.locator('.wall')).toHaveCSS('height', '200px');
+      expect((await page.getByRole('main').boundingBox())?.y).toBe(120);
       const logo = page.locator('main svg.mark');
       await expect(logo).toBeVisible();
       expect((await logo.boundingBox())!.height).toBeGreaterThanOrEqual(32);

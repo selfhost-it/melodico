@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT image_ref, image_hash FROM audiobook_authors WHERE id = ? AND EXISTS (\n             SELECT 1 FROM audiobooks AS b JOIN json_each(b.authors) AS j\n             WHERE b.missing_since IS NULL AND audiobook_authors.name = j.value)",
+  "describe": {
+    "columns": [
+      {
+        "name": "image_ref",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audiobook_authors",
+            "name": "image_ref"
+          }
+        }
+      },
+      {
+        "name": "image_hash",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audiobook_authors",
+            "name": "image_hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "b0d0c6a45601bb8990fed9e9f52dd494f78baf7c448f6e792fd2b070f404debc"
+}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api } from '../api';
   import Button from '../components/Button.svelte';
+  import DialogSteps from '../components/DialogSteps.svelte';
   import Dialog from '../components/Dialog.svelte';
   import Icon from '../components/Icon.svelte';
   import { toast } from '../components/toast.svelte';
@@ -9,7 +10,7 @@
   import { failed as refused, importAlbum, importedMessage, restoreAlbum } from './importing';
   import Match from './Match.svelte';
   import type { Choices, Mapped } from './matching';
-  import Offline from './Offline.svelte';
+  import ServiceOffline from '../components/ServiceOffline.svelte';
   import Results from './Results.svelte';
   import Review from './Review.svelte';
 
@@ -169,11 +170,7 @@
   wide
 >
   {#snippet subhead()}
-    <ol class="steps" aria-label={m.deezer_steps()}>
-      {#each steps as label, i (label)}
-        <li aria-current={i === step ? 'step' : undefined}><span>{i + 1}</span>{label}</li>
-      {/each}
-    </ol>
+    <DialogSteps label={m.deezer_steps()} {steps} current={step} />
   {/snippet}
   {#if step === 2 && results?.[picked]}
     <Match {albumId} found={results[picked]} bind:choices bind:incomplete bind:mapping />
@@ -206,7 +203,11 @@
       {#if busy}
         <p class="count">{m.deezer_searching()}</p>
       {:else if failed}
-        <Offline onretry={() => void search(query)} />
+        <ServiceOffline
+          title={m.deezer_offline()}
+          hint={m.deezer_offline_hint()}
+          onretry={() => void search(query)}
+        />
       {:else if results?.length === 0}
         <div class="empty">
           <Icon name="search" size={22} />
@@ -249,54 +250,6 @@
 <style>
   p {
     margin: 0;
-  }
-
-  .steps {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-    margin: -8px 0 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .steps li {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    color: var(--text-subtle);
-    font-size: var(--font-size-md);
-    font-weight: 600;
-  }
-
-  .steps li + li::before {
-    content: '';
-    width: 22px;
-    height: 1px;
-    background: var(--white-18);
-  }
-
-  .steps span {
-    display: grid;
-    place-items: center;
-    width: 22px;
-    height: 22px;
-    box-sizing: border-box;
-    border: 1px solid var(--white-18);
-    border-radius: 50%;
-    font-size: var(--font-size-xs);
-    font-weight: 800;
-  }
-
-  .steps [aria-current] {
-    color: var(--text);
-  }
-
-  .steps [aria-current] span {
-    border-color: transparent;
-    background: var(--accent);
-    color: var(--on-accent);
   }
 
   .search {

@@ -25,7 +25,7 @@ pub async fn albums(db: &Db, group_member: Option<i64>) -> Result<Vec<Album>, Er
     Ok(sqlx::query_as(
         "WITH books AS (
             SELECT id,title,coalesce(json_extract(authors,'$[0]'),title) AS author,
-                   added_at,duration_ms,cover_hash IS NOT NULL AS cover,genre,year
+                   added_at,duration_ms,coalesce(json_extract(override_values,'$.cover_hash'),cover_hash) IS NOT NULL AS cover,genre,year
             FROM audiobooks WHERE missing_since IS NULL)
          SELECT books.*,min(id) OVER (PARTITION BY author) AS author_id,
                 (SELECT count(*) FROM audiobook_files WHERE book_id=books.id) AS count
@@ -73,7 +73,7 @@ pub async fn songs(db: &Db, user: i64, selection: Selection<'_>) -> Result<Vec<S
         "SELECT f.id,f.book_id,b.title AS album,
             CASE WHEN b.kind='m4b' THEN b.title ELSE first.title END AS title,
             coalesce(json_extract(b.authors,'$[0]'),b.title) AS author,
-            f.path,f.ord,f.duration_ms,b.added_at,b.cover_hash IS NOT NULL AS cover,
+            f.path,f.ord,f.duration_ms,b.added_at,coalesce(json_extract(b.override_values,'$.cover_hash'),b.cover_hash) IS NOT NULL AS cover,
             CASE WHEN current.file_id=f.id
                 THEN p.position_ms-current.start_ms+current.file_offset_ms END AS position,
             p.started_at,p.updated_at
@@ -116,6 +116,14 @@ pub async fn songs(db: &Db, user: i64, selection: Selection<'_>) -> Result<Vec<S
 
 /// Update under the writer lock so a concurrent rescan cannot change the file mapping.
 pub async fn bookmark(db: &Db, user: i64, file: i64, position: Option<i64>) -> Result<(), Error> {
+    let auto_finish = if position.is_some() {
+        crate::prefs::load(db, user)
+            .await?
+            .ok_or(Error::NotFound)?
+            .book_auto_finish
+    } else {
+        false
+    };
     let mut tx = db.begin_write().await?;
     let (book, duration, start): (i64, i64, i64) = sqlx::query_as(
         "SELECT f.book_id,f.duration_ms,c.start_ms-c.file_offset_ms
@@ -137,6 +145,7 @@ pub async fn bookmark(db: &Db, user: i64, file: i64, position: Option<i64>) -> R
             user,
             book,
             start.checked_add(position).ok_or(outside)?,
+            auto_finish,
         )
         .await?;
     } else {

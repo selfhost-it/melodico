@@ -5,7 +5,8 @@ import { toast } from '../components/toast.svelte';
 import { m } from '../paraglide/messages';
 
 /** What a user rates and marks as favorite. */
-export type Kind = 'track' | 'album' | 'artist';
+export type MusicKind = 'track' | 'album' | 'artist';
+export type Kind = MusicKind | 'audiobook';
 type Field = 'rating' | 'favorite' | 'disabled';
 
 /**
@@ -83,12 +84,22 @@ export async function change(
 /** "Il tuo voto": 1 to 5, or null to remove it. */
 export function rate(kind: Kind, id: number, rating: number | null): Promise<boolean> {
   return change(kind, id, 'rating', rating, () =>
-    api.PUT('/api/ratings/{kind}/{id}', { params: { path: { kind, id } }, body: { rating } })
+    kind === 'audiobook'
+      ? api.PUT('/api/audiobooks/{id}/rating', { params: { path: { id } }, body: { rating } })
+      : api.PUT('/api/ratings/{kind}/{id}', { params: { path: { kind, id } }, body: { rating } })
   );
 }
 
 /** "Aggiungi ai preferiti" / "Togli dai preferiti". */
 export function setFavorite(kind: Kind, id: number, favorite: boolean): Promise<boolean> {
+  if (kind === 'audiobook') {
+    const options = { params: { path: { id } } };
+    return change(kind, id, 'favorite', favorite, () =>
+      favorite
+        ? api.PUT('/api/audiobooks/{id}/favorite', options)
+        : api.DELETE('/api/audiobooks/{id}/favorite', options)
+    );
+  }
   const options = { params: { path: { kind, id } } };
   return change(kind, id, 'favorite', favorite, () =>
     favorite

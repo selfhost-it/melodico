@@ -290,18 +290,26 @@ Antarctica is left out.
   outside the play queue: a station pauses the music, and the music stops the station. A stream that
   fails shows a toast; the server's error code (`hls_not_supported`, `station_unavailable`) tells why a
   personal station is refused.
-- **Player.** While a station plays, the player island is the station's: "In diretta", its
-  logo, the track on air from the event `radio.title`, no progress and no seek. Previous and next
-  (buttons, Shift+arrows, media keys) go round the favorites; the volume is the player's. The Media
-  Session shows the title on air, the station and its logo. A stopped station gives the island back
-  to the music queue, which stayed where it was.
-- **Full player.** A click on the island (or Enter) opens the full player of the radio, in the frame of
-  the music's: the logo, or the initials, at the place and size of the cover; the song on air, or a
-  note when the stream tells none; since when the station plays; the favorite heart (not for a
-  listener), previous, stop and next, the volume; place and country, genre and format (radio-browser
-  gives one name for the place, for most stations the region, so no city stands beside it). "Artist -
-  Track", as most stations write the title, shows as two lines. A station stopped here stays until the
-  player closes. The pin opens the place of the station on the map (`/radio?country=IT&place=Roma`),
+- **Player.** The top-bar pill shows the station logo, the track on air from `radio.title` and
+  the station name. Without a title it shows the station and its location, if known. A pulsing red
+  dot and "Diretta" turn into a gray dot and "Ferma" when stopped. The last title stays on the
+  stopped pill until restart. Its only playback button stops the stream or starts it live again.
+  There is no progress bar or seeking. Previous and next
+  (panel buttons, Shift+arrows and media keys) cycle through the list in its order when playback
+  started, whether from favorites, a place on the map or search results. A station started on its
+  own outside that list uses favorites. The volume is shared with music. The Media
+  Session shows the title on air, the station and its logo. Stopping the stream brings back
+  the paused music queue at its previous position. If the full player is open, the station
+  stays visible until you close the panel.
+- **Full player.** Click the pill or press Enter or Space on it to open the panel below it.
+  With ambient backgrounds enabled, its color comes from the logo or the initials
+  ([player colors](streaming.md#player-island)). The panel shows the song on air, or a
+  note when the stream tells none, and the listening time beside a dashed line. Controls include
+  a favorite heart (except for listeners), previous, stop or play, next and volume with a percentage.
+  The station details show place and country, genre and format. "Artist - Track" appears on two
+  lines. Stopping the stream keeps the last song, artist, station and elapsed listening time
+  in the panel. If there was no title, the panel explains how to restart the stream.
+  The pin opens the place of the station on the map (`/radio?country=IT&place=Roma`),
   also when it is not among the places the map draws, and the last icon the site of the station in a
   new tab; each shows only when the station has one.
 

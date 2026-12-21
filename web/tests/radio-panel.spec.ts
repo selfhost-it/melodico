@@ -9,8 +9,8 @@ import { catalog, chosen, personalStation } from './radio';
 test.use({ locale: 'it-IT' });
 
 const opener = (page: Page) =>
-  page.getByRole('banner').getByRole('button', { name: /^Apri il player della radio/ });
-const panel = (page: Page) => page.getByRole('region', { name: 'Player della radio' });
+  page.getByRole('banner').getByRole('button', { name: /^Apri il player: / });
+const panel = (page: Page) => page.getByRole('region', { name: 'Player', exact: true });
 
 test('the full player follows the station on air, then the music comes back', async ({
   page,
@@ -33,9 +33,7 @@ test('the full player follows the station on air, then the music comes back', as
       .getByRole('button', { name: `Ascolta ${uno}` })
       .click();
     const island = opener(page);
-    await expect(island).toHaveAccessibleName(
-      `Apri il player della radio: In diretta, Prima canzone, ${uno}, brano di Nina`
-    );
+    await expect(island).toHaveAccessibleName(`Apri il player: Prima canzone, ${uno}, Diretta`);
     await expect(island).toHaveAttribute('aria-expanded', 'false');
     const full = panel(page);
 
@@ -63,6 +61,9 @@ test('the full player follows the station on air, then the music comes back', as
     // The song on air, and no seek.
     await expect(full.getByText('In diretta')).toBeVisible();
     await expect(full.getByText('Prima canzone', { exact: true })).toBeVisible();
+    await expect(full).toHaveCSS('background-image', /linear-gradient/);
+    await expect(full.locator('.bar')).toHaveCSS('height', '3px');
+    await expect(full.locator('.bar')).toHaveCSS('animation-name', 'none');
     await expect(full.getByText('Nina', { exact: true })).toBeVisible();
     await expect(full.getByText(`su ${uno}`)).toBeVisible();
     await expect(full.getByText('Ascolti da meno di un minuto')).toBeVisible();
@@ -90,19 +91,33 @@ test('the full player follows the station on air, then the music comes back', as
     await expect(full.getByText('5%', { exact: true })).toBeVisible();
     await expect(muted).toHaveAttribute('aria-pressed', 'false');
 
+    // Both views keep the last song. The panel also keeps the artist and listening time.
+    await full.getByRole('button', { name: 'Ferma la radio' }).click();
+    await expect(island).toHaveAccessibleName(`Apri il player: Seconda canzone, ${uno}, Ferma`);
+    await expect(full.getByText('Seconda canzone', { exact: true })).toBeVisible();
+    await expect(full.getByText('Nina', { exact: true })).toBeVisible();
+    await expect(full.getByText(`su ${uno}`)).toBeVisible();
+    await expect(full.getByText('Ascolti da meno di un minuto')).toBeVisible();
+
     // Next keeps it open, on a station whose title names no artist.
-    await full.getByRole('button', { name: 'Stazione preferita successiva' }).click();
+    await full.getByRole('button', { name: 'Stazione successiva' }).click();
     await expect(full.getByText('Notiziario', { exact: true })).toBeVisible();
     await expect(full.getByText(`su ${due}`)).toBeVisible();
 
     // Stopped, it stays open and starts again; closed, the island goes back to the music.
-    await full.getByRole('button', { name: `Ferma ${due}` }).click();
-    await expect(full.getByText('Stream fermo: premi play per tornare in diretta.')).toBeVisible();
+    await full.getByRole('button', { name: 'Ferma la radio' }).click();
+    await expect(full.getByText('Notiziario', { exact: true })).toBeVisible();
+    await expect(full.getByText(`su ${due}`)).toBeVisible();
+    await expect(full.locator('.artist')).toHaveCount(0);
+    await expect(full.locator('.dot')).toHaveCSS('background-color', 'rgb(145, 145, 153)');
+    await expect(full.locator('.dot')).toHaveCSS('animation-name', 'none');
+    await expect(full.locator('.bar')).toHaveCSS('opacity', '0.3');
+    await expect(island).toHaveAccessibleName(`Apri il player: Notiziario, ${due}, Ferma`);
     await expect(full.getByText('Ferma', { exact: true })).toBeVisible();
     await checkA11y(page);
-    await full.getByRole('button', { name: `Ascolta ${due}` }).click();
+    await full.getByRole('button', { name: 'Ascolta la radio' }).click();
     await expect(full.getByText('In diretta')).toBeVisible();
-    await full.getByRole('button', { name: `Ferma ${due}` }).click();
+    await full.getByRole('button', { name: 'Ferma la radio' }).click();
     await reduce.click();
     await expect(full).toHaveCount(0);
     const music = page.getByRole('banner').getByRole('button', { name: 'Apri il player: Lungo' });

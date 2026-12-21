@@ -67,19 +67,25 @@ async fn an_upload_replaces_the_collage_until_the_owner_goes_back_to_it() {
     assert_eq!(set_collage(&db, id, Some(&file("c1"))).await.unwrap(), None);
     assert_eq!(cover(&db, 1, id).await.unwrap(), Some(file("c1")));
 
-    assert_eq!(
-        set_upload(&db, 2, id, &file("u1")).await,
-        Err(Error::NotFound)
-    );
-    set_upload(&db, 1, id, &file("u1")).await.unwrap();
+    let image = crate::playlists::covers::add(
+        &db,
+        1,
+        false,
+        id,
+        &crate::playlists::covers::NewCover::upload(&file("u1"), None),
+    )
+    .await
+    .unwrap();
+    choose(&db, 1, false, id, Choice::Image(image.id))
+        .await
+        .unwrap();
     assert_eq!(collage_albums(&db, id).await.unwrap(), None);
     // A collage made meanwhile does not replace the upload.
     assert_eq!(set_collage(&db, id, Some(&file("c2"))).await.unwrap(), None);
     assert_eq!(cover(&db, 1, id).await.unwrap(), Some(file("u1")));
-    // The collage it replaced stays, as the previous cover.
-    assert_eq!(cover_files(&db).await.unwrap(), ["c1.jpg", "u1.jpg"]);
+    assert_eq!(cover_files(&db).await.unwrap(), ["u1.jpg"]);
 
-    use_collage(&db, 1, id).await.unwrap();
+    choose(&db, 1, false, id, Choice::Collage).await.unwrap();
     assert_eq!(cover(&db, 1, id).await.unwrap(), None);
     assert!(
         set_collage(&db, id, Some(&file("c2")))
@@ -90,79 +96,4 @@ async fn an_upload_replaces_the_collage_until_the_owner_goes_back_to_it() {
     assert_eq!(cover(&db, 1, id).await.unwrap(), Some(file("c2")));
     // Another user does not see a playlist that is not shared.
     assert_eq!(cover(&db, 2, id).await, Err(Error::NotFound));
-}
-
-async fn kind(db: &Db, id: i64) -> String {
-    sqlx::query_scalar("SELECT cover_kind FROM playlists WHERE id = ?")
-        .bind(id)
-        .fetch_one(db.read())
-        .await
-        .unwrap()
-}
-
-#[tokio::test]
-async fn the_previous_cover_comes_back_and_a_second_time_goes_again() {
-    let (_dir, db) = library().await;
-    let id = create(&db, 1, "Mix", "").await.unwrap();
-    // The owner never changed the cover: nothing to go back to.
-    assert!(matches!(
-        use_previous(&db, 1, id).await,
-        Err(Error::Invalid(_))
-    ));
-    assert!(
-        !crate::playlists::show(&db, 1, id)
-            .await
-            .unwrap()
-            .summary
-            .has_previous
-    );
-    set_upload(&db, 1, id, &file("u1")).await.unwrap();
-    set_ai(&db, 1, id, &file("a1")).await.unwrap();
-    assert_eq!(
-        (
-            kind(&db, id).await.as_str(),
-            cover(&db, 1, id).await.unwrap()
-        ),
-        ("ai", Some(file("a1")))
-    );
-    assert!(
-        crate::playlists::show(&db, 1, id)
-            .await
-            .unwrap()
-            .summary
-            .has_previous
-    );
-    // The previous file stays, as it may come back.
-    let mut files = cover_files(&db).await.unwrap();
-    files.sort();
-    assert_eq!(files, ["a1.jpg", "u1.jpg"]);
-
-    assert_eq!(use_previous(&db, 2, id).await, Err(Error::NotFound));
-    use_previous(&db, 1, id).await.unwrap();
-    assert_eq!(
-        (
-            kind(&db, id).await.as_str(),
-            cover(&db, 1, id).await.unwrap()
-        ),
-        ("upload", Some(file("u1")))
-    );
-    use_previous(&db, 1, id).await.unwrap();
-    assert_eq!(
-        (
-            kind(&db, id).await.as_str(),
-            cover(&db, 1, id).await.unwrap()
-        ),
-        ("ai", Some(file("a1")))
-    );
-    // "Collage", then back to the generated cover.
-    use_collage(&db, 1, id).await.unwrap();
-    assert_eq!(kind(&db, id).await, "collage");
-    use_previous(&db, 1, id).await.unwrap();
-    assert_eq!(
-        (
-            kind(&db, id).await.as_str(),
-            cover(&db, 1, id).await.unwrap()
-        ),
-        ("ai", Some(file("a1")))
-    );
 }

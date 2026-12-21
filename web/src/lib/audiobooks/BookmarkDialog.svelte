@@ -5,44 +5,41 @@
   import Dialog from '../components/Dialog.svelte';
   import TextField from '../components/TextField.svelte';
   import { m } from '../paraglide/messages';
-  import { addBookmark, editBookmark } from './api';
-  import { clock } from './format';
-  import type { AudiobookBookmark } from './types';
+  import { editBookmark } from './api';
+  import { bookmarkTime } from './format';
+  import type { AudiobookBookmark, AudiobookDetail } from './types';
 
-  let { id, position, mark }: { id: number; position: number; mark?: AudiobookBookmark } = $props();
+  let { detail, mark }: { detail: AudiobookDetail; mark: AudiobookBookmark } = $props();
   let open = $state(false);
   let note = $state('');
-  let at = $state(0);
   let saving = $state(false);
-  const title = $derived(mark ? m.book_edit() : m.book_add());
+  const title = $derived(m.book_edit());
   $effect(() => {
     if (open)
       untrack(() => {
-        note = mark?.note ?? '';
-        at = position;
+        note = mark.note ?? '';
       });
   });
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (saving) return;
     saving = true;
-    const saved = mark ? await editBookmark(id, mark.id, note) : await addBookmark(id, at, note);
+    const saved = await editBookmark(detail, mark.id, note);
     saving = false;
     if (saved) open = false;
   }
 </script>
 
-<Dialog bind:open {title} description={clock(at)} closeLabel={m.close()}>
+<Dialog
+  bind:open
+  {title}
+  description={m.book_mark_at(bookmarkTime(detail, mark))}
+  closeLabel={m.close()}
+>
   {#snippet trigger(props)}
-    {#if mark}
-      <button {...props} type="button" class="btn btn-icon" aria-label={title}>
-        <Icon name="edit" size={18} />
-      </button>
-    {:else}
-      <button {...props} type="button" class="btn btn-secondary btn-lg">
-        <Icon name="bookmark" size={18} />{title}
-      </button>
-    {/if}
+    <button {...props} type="button" class="btn btn-icon" aria-label={title}>
+      <Icon name="edit" size={18} />
+    </button>
   {/snippet}
   <form onsubmit={submit}>
     <TextField label={m.book_note()} bind:value={note} placeholder={m.book_blank()} />

@@ -19,7 +19,7 @@
     type Mapped,
     type Matching
   } from './matching';
-  import Offline from './Offline.svelte';
+  import ServiceOffline from '../components/ServiceOffline.svelte';
   import TrackPick from './TrackPick.svelte';
 
   /**
@@ -117,7 +117,11 @@
     </div>
   </div>
   {#if failed}
-    <Offline onretry={() => void load(found.id)} />
+    <ServiceOffline
+      title={m.deezer_offline()}
+      hint={m.deezer_offline_hint()}
+      onretry={() => void load(found.id)}
+    />
   {:else}
     <p class="summary" aria-live="polite">
       {#if matching}{summaryText}. {m.deezer_match_hint()}{:else}{m.deezer_matching()}{/if}

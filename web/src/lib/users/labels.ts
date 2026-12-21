@@ -74,3 +74,21 @@ export function deviceWhen(device: Device, now = Date.now()): string {
   if (device.current || now / 1000 - device.last_seen_at < NOW_S) return m.session_now();
   return ago(device.last_seen_at, now);
 }
+
+export function matchesUser(user: User, search: string): boolean {
+  const needle = search.trim().toLocaleLowerCase();
+  return [user.display_name, user.username, user.email ?? ''].some((text) =>
+    text.toLocaleLowerCase().includes(needle)
+  );
+}
+
+export function signInLabel(user: User, configured: boolean): string {
+  if (user.oidc && !user.local_password) return m.users_oidc_only();
+  return user.oidc && configured ? m.users_oidc_both() : m.login_password();
+}
+
+export function oidcState(user: User, configured: boolean) {
+  if (!configured) return 'off';
+  if (user.oidc) return 'linked';
+  return user.email ? 'pending' : 'missing';
+}

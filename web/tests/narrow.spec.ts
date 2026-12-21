@@ -97,13 +97,16 @@ test.describe('at 320 px', () => {
     expect(await overflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test('the variables of Settings stay in their card', async ({ page }) => {
+  test('the service cards stack and their text fits', async ({ page }) => {
     await signIn(page);
-    await page.goto('/settings');
-    const section = page.getByRole('region', { name: 'Connessioni' });
-    // The longest name, in the row of the AI provider, not configured on the server of the tests.
-    await expect(section.getByText('MELODICO_AI__ANTHROPIC__API_KEY').first()).toBeVisible();
-    expect(await outside(page, '.connection code', '.connection')).toEqual([]);
+    await page.goto('/settings/services');
+    const section = page.getByRole('region', { name: 'Monitoraggio' });
+    const cards = section.getByRole('article');
+    await expect(cards.first()).toHaveAccessibleName('Authentik (OIDC)');
+    await expect(cards.last()).toContainText('1 variabile (+3 facoltative)');
+    const first = (await cards.first().boundingBox())!;
+    expect((await cards.nth(1).boundingBox())!.y).toBeGreaterThan(first.y + first.height);
+    expect(await outside(page, 'article footer', 'article')).toEqual([]);
     expect(await overflow(page)).toBeLessThanOrEqual(0);
     await checkA11y(page);
   });
@@ -138,7 +141,7 @@ for (const [width, height] of [
   test.describe(`/users at ${width}x${height}`, () => {
     test.use({ viewport: { width, height } });
 
-    test('a long name with no space wraps, in "Connessi ora" and on its card', async ({
+    test('a long name with no space wraps, on the selected card and in its detail', async ({
       page,
       browserName
     }) => {
@@ -149,11 +152,11 @@ for (const [width, height] of [
       });
       expect(saved.status()).toBe(200);
       // /users opens the card of the admin itself, who is online.
-      await page.goto('/users');
+      await page.goto('/settings/users');
       await expect(page.getByRole('heading', { level: 2, name: longName })).toBeVisible();
       const row = page
-        .getByRole('region', { name: 'Connessi ora' })
-        .getByRole('listitem')
+        .getByRole('list', { name: 'Elenco utenti' })
+        .getByRole('button', { pressed: true })
         .filter({ hasText: longName })
         // The admin of a test at another width can be online with the same name.
         .first();
@@ -161,7 +164,7 @@ for (const [width, height] of [
       // The name ends before the state starts: it does not cover it.
       const name = (await row.locator('.name').boundingBox())!;
       const state = (await row.locator('.state').boundingBox())!;
-      expect(name.x + name.width).toBeLessThanOrEqual(state.x);
+      expect(name.y + name.height).toBeLessThanOrEqual(state.y + 0.5);
       expect(await outside(page, '.card h2', '.card')).toEqual([]);
       expect(await overflow(page)).toBeLessThanOrEqual(0);
       await checkA11y(page);
@@ -180,19 +183,18 @@ for (const [width, height] of [
       });
       expect(saved.status()).toBe(200);
       await newUser(page, `utenti-gestore-${width}-${browserName}`, 'admin');
-      await page.goto('/users');
+      await page.goto('/settings/users');
       await page.getByLabel('Cerca utente').fill(user);
       // The live activity above the results can move a row during a pointer click.
       const results = page.getByRole('list', { name: 'Elenco utenti' });
-      await expect(results.getByRole('button')).toHaveCount(1);
+      await expect(results.getByRole('button')).toHaveCount(2);
       await results.getByRole('button', { name: new RegExp(other) }).press('Enter');
       await expect(page.getByRole('heading', { level: 2, name: other })).toBeVisible();
-      const section = page.getByRole('region', { name: `Elimina ${other}` });
-      await expect(section).toBeVisible();
-      expect(await outside(page, '.panel .title', '.panel')).toEqual([]);
+      const remove = page.getByRole('button', { name: `Elimina ${other}` });
+      await expect(remove).toBeVisible();
+      expect(await outside(page, '.delete-user', '.card')).toEqual([]);
       expect(await overflow(page)).toBeLessThanOrEqual(0);
-
-      await section.getByRole('button', { name: 'Elimina utente' }).click();
+      await remove.click();
       const dialog = page.getByRole('dialog', { name: `Eliminare ${other}?` });
       await expect(dialog).toBeVisible();
       expect(await outside(page, '.dialog-title', '.dialog')).toEqual([]);
@@ -212,3 +214,31 @@ for (const [width, height] of [
     });
   });
 }
+
+test('library cards stack and the tabs scroll on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await page.goto('/settings/library');
+  const library = page.getByRole('region', { name: 'Libreria' });
+  const backup = page.getByRole('region', { name: 'Backup' });
+  await expect(backup).toBeVisible();
+  const first = (await library.boundingBox())!;
+  expect((await backup.boundingBox())!.y).toBeGreaterThan(first.y + first.height);
+  expect(await page.getByRole('tablist').evaluate((bar) => bar.scrollWidth > bar.clientWidth)).toBe(
+    true
+  );
+  await page.getByRole('button', { name: 'Dettagli del server' }).click();
+  await expect(page.getByText('Spazio usato')).toBeVisible();
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  await checkA11y(page);
+});
+
+test('a direct link keeps the last tab visible after the user count loads', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await page.goto('/settings/services');
+  await expect(page.getByRole('tab', { name: /^Utenti \d+$/ })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page.getByRole('tab', { selected: true })).toBeInViewport({ ratio: 1 });
+  await checkA11y(page);
+});

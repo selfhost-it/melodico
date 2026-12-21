@@ -41,6 +41,18 @@ fn names(dir: &Path) -> Vec<String> {
     names
 }
 
+#[test]
+fn snapshot_errors_keep_the_disk_diagnostic_and_hide_the_output_path() {
+    let name = "melodico-20261218-0400.db";
+    let target = format!("/data/backups/{name}.part");
+    let error = super::snapshot_error(name, &target, "disk I/O error");
+    assert_eq!(error, format!("backup {name}: disk I/O error"));
+    let cause = format!("unable to open database: {target}");
+    let error = super::snapshot_error(name, &target, &cause);
+    let expected = format!("backup {name}: unable to open database: {name}.part");
+    assert_eq!(error, expected);
+}
+
 #[tokio::test]
 async fn a_snapshot_is_a_sound_copy_of_the_database() {
     let (dir, db) = temp_db().await;
@@ -155,4 +167,26 @@ async fn the_setting_tells_how_many_to_keep() {
         set(&db, KEEP_KEY, invalid).await;
         assert_eq!(keep(&db).await, KEEP_DEFAULT, "{invalid}");
     }
+}
+
+#[test]
+fn snapshots_list_only_finished_files_in_utc_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("backups");
+    assert!(super::snapshots(&path).unwrap().is_empty());
+    std::fs::create_dir(&path).unwrap();
+    for file in [
+        "melodico-20261201-0330.db",
+        "melodico-19700101-0001.db",
+        "melodico-20261201-0331.db.part",
+        "pre-migration-1.db",
+        "melodico-20261301-0400.db",
+    ] {
+        std::fs::write(path.join(file), b"").unwrap();
+    }
+    std::fs::create_dir(path.join("melodico-20261203-0330.db")).unwrap();
+    let list = super::snapshots(&path).unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0].at, 60);
+    assert_eq!(list[1].file, "melodico-20261201-0330.db");
 }

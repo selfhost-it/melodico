@@ -146,7 +146,14 @@ impl Jobs {
             return Err(StartError::Unknown);
         };
         let mut running = self.0.running.lock().await;
-        if let Some(job) = running.get(kind) {
+        // Restore takes a safety snapshot. It shares the backup job's temporary files
+        // and rotation, so neither job may start while the other is running.
+        let conflicts = match kind {
+            "restore" => "backup",
+            "backup" => "restore",
+            _ => kind,
+        };
+        if let Some(job) = running.get(kind).or_else(|| running.get(conflicts)) {
             return Err(StartError::AlreadyRunning(job.id));
         }
         let trigger = trigger.to_string();
@@ -244,6 +251,25 @@ pub async fn last_done(db: &Db, kind: &str) -> sqlx::Result<Option<i64>> {
         kind
     )
     .fetch_one(db.read())
+    .await
+}
+
+/// A restore whose completion event may have been lost during a disconnect.
+#[derive(Serialize, utoipa::ToSchema)]
+pub struct RestoreStatus {
+    pub id: i64,
+    pub state: String,
+    pub error: Option<String>,
+}
+
+/// Read only the requested restore, even if a different job has since started.
+pub async fn restore_status(db: &Db, id: i64) -> sqlx::Result<Option<RestoreStatus>> {
+    sqlx::query_as!(
+        RestoreStatus,
+        r#"SELECT id AS "id!", state, error FROM jobs WHERE kind = 'restore' AND id = ?"#,
+        id
+    )
+    .fetch_optional(db.read())
     .await
 }
 

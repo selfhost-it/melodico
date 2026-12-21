@@ -6,6 +6,8 @@ export class FakeAudio extends EventTarget {
   currentTime = 0;
   /** `HAVE_METADATA` at once; a test sets 0 for an element still before its metadata. */
   readyState = 1;
+  /** NETWORK_IDLE until a test simulates an active download. */
+  networkState = 1;
   /** Seconds; NaN before the metadata, Infinity for a stream of unknown length. */
   duration = NaN;
   paused = true;

@@ -1,7 +1,7 @@
 # Authentik
 
 How to let the users of an Authentik instance sign in to melodico with OIDC, from an empty Authentik to the
-green tick in **Settings → Connections**. How melodico uses the provider is in [../auth.md](../auth.md),
+active connection in **Settings → AI and services → Monitoring**. How melodico uses the provider is in [../auth.md](../auth.md),
 "Sign-in with OIDC"; its settings in [../configuration.md](../configuration.md), "OIDC". The names of the
 Authentik menus may differ a little between versions.
 
@@ -67,14 +67,16 @@ enter that person's account in melodico:
 ## 4. Accounts
 
 melodico creates no account at a sign-in, and has no registration. For each person, an admin of melodico
-creates the account on the Users page, with the email that the person has in Authentik; the card of
-the user on the same page sets or corrects that email later. At the first
+creates the account in **Settings › Users**, with the email that the person has in Authentik.
+The admin can correct that email on the user’s card until the account is linked. At the first
 sign-in with Authentik the account is linked to the person, and stays linked whatever the email later.
 A person without an account with that email, or with two of them, stays out: the sign-in page tells
 them to ask the admin.
 
-The role is set in melodico only, on the Users page: the groups of Authentik do not change it. A linked
-account keeps its password of melodico, if it has one.
+Set the role in **Settings › Users**. The groups of Authentik do not change it. A linked
+account keeps its password of melodico, if it has one. With a local password, the admin can
+choose **Unlink** on the card. Existing sessions stay open. The next sign-in with that verified
+email can link the account again.
 
 ## 5. Access policy
 
@@ -118,11 +120,11 @@ melodico tries again, and the sign-in page shows no Authentik button.
 
 ## Check
 
-1. In melodico, as an admin, open **Settings → Connections** (Impostazioni → Connessioni). The row "Sign-in
-   with Authentik (OIDC)" has a green tick. **Check again** checks once more, for example after a change
+1. In melodico, as an admin, open **Settings → AI and services → Monitoring**. The Authentik (OIDC)
+   card shows **Active**. **Check again** checks once more, for example after a change
    in Authentik. The check reads the discovery document of the issuer: Authentik answers and the
    application exists. It does not try the client secret.
-2. In melodico, on the Users page, create a user with the email of a person of Authentik.
+2. In **Settings › Users**, create a user with the email of a person of Authentik.
 3. The sign-in page shows **Sign in with Authentik**. Sign in as that person: you enter that user, with
    the role you chose. This first sign-in is what proves the client secret.
 4. Sign in as a person of Authentik whose email no user of melodico has: back on the sign-in page with
@@ -133,13 +135,13 @@ melodico tries again, and the sign-in page shows no Authentik button.
 
 | What you see | What to check |
 | --- | --- |
-| Grey row, **Not configured**, with the variables | No `MELODICO_OIDC__*` variable is in the environment of melodico: the file is not given to Docker, systemd or NixOS. Restart after a change |
+| Grey card, **Not configured** | No `MELODICO_OIDC__*` variable is in the environment of melodico: the file is not given to Docker, systemd or NixOS. Restart after a change |
 | melodico does not start: ``missing field `issuer_url` `` or ``missing field `client_id` `` | Any `MELODICO_OIDC__*` variable turns OIDC on, and then each one is needed. Set `MELODICO_OIDC__ISSUER_URL` or `MELODICO_OIDC__CLIENT_ID`; a line commented out counts as missing |
 | melodico does not start: `oidc needs public_url` | Set `MELODICO_PUBLIC_URL` |
 | melodico does not start: `oidc.client_secret: missing` | Set `MELODICO_OIDC__CLIENT_SECRET` (or its `_FILE`); an empty value counts as missing |
 | melodico does not start: `… not both` | The secret is in the variable and in a file: keep one |
-| Red cross, `cannot reach auth.example.org:443: …` | Authentik is down, or melodico cannot reach it: the host name in `MELODICO_OIDC__ISSUER_URL`, DNS, firewall, a TLS certificate that melodico does not trust |
-| Red cross, `application not found: … (HTTP 404)` | The slug in `MELODICO_OIDC__ISSUER_URL` names no application: copy **OpenID Configuration Issuer** again, with its final `/` |
-| Red cross with another message | The message of the discovery: for example a document whose issuer differs from `MELODICO_OIDC__ISSUER_URL` (a missing final `/`) |
-| "There is no account for this email" for a person who has one | The email of the user in melodico differs from the one in Authentik, two users of melodico have it, or Authentik sends `email_verified` false: step 3. The log of melodico names the reason. To correct the email, or to give one to a user who has none, open the user's card on the Users page of melodico, field **Email**, then **Save** |
-| Green tick, but the sign-in ends on the sign-in page with an error | The client secret or the Client ID is wrong, or the redirect URI differs from step 2: compare them with the provider and restart. The log of melodico names the reason |
+| **Error**, `cannot reach auth.example.org:443: …` | Authentik is down, or melodico cannot reach it: the host name in `MELODICO_OIDC__ISSUER_URL`, DNS, firewall, a TLS certificate that melodico does not trust |
+| **Error**, `application not found: … (HTTP 404)` | The slug in `MELODICO_OIDC__ISSUER_URL` names no application: copy **OpenID Configuration Issuer** again, with its final `/` |
+| **Error** with another message | The message of the discovery: for example a document whose issuer differs from `MELODICO_OIDC__ISSUER_URL` (a missing final `/`) |
+| "There is no account for this email" for a person who has one | The email of the user in melodico differs from the one in Authentik, two users of melodico have it, or Authentik sends `email_verified` false: step 3. The log of melodico names the reason. To correct the email, or to give one to a user who has none, select the account in **Settings › Users**, choose **Edit email**, then **Save the email** |
+| **Active**, but the sign-in ends on the sign-in page with an error | The client secret or the Client ID is wrong, or the redirect URI differs from step 2: compare them with the provider and restart. The log of melodico names the reason |

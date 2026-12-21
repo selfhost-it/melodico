@@ -31,6 +31,7 @@ fn a_missing_data_dir_is_created_with_its_folders() {
         .check_dirs()
         .expect("a writable data_dir");
     assert_eq!(about_folders(warnings), Vec::<String>::new());
+    assert!(data.join("openlibrary").is_dir());
     for folder in LAYOUT {
         assert!(data.join(folder).is_dir(), "{folder}");
     }

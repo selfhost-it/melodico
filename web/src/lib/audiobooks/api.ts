@@ -1,17 +1,12 @@
 import { goto } from '$app/navigation';
 import { react, toApiError } from '../api/errors';
-import { queryClient } from '../api/queries';
+import { keys, queryClient } from '../api/queries';
 import { toast } from '../components/toast.svelte';
 import { m } from '../paraglide/messages';
-import type {
-  AudiobookProgress,
-  Audiobook,
-  AudiobookDetail,
-  AudiobookBookmark,
-  RecentBookmark
-} from './types';
+import { bookmarkTime } from './format';
+import type { AudiobookProgress, Audiobook, AudiobookDetail, AudiobookBookmark } from './types';
 
-export const booksKey = ['library', 'audiobooks'];
+export const booksKey = keys.audiobooks;
 
 /** Same-origin session, including PUTs that need to outlive the page. */
 export async function request<T>(
@@ -80,6 +75,14 @@ export async function saveProgress(
   return progress;
 }
 
+export async function markProgress(id: number, at: number | null, signal: AbortSignal) {
+  if (at === null)
+    await request<void>(`audiobooks/${id}/progress`, 'DELETE', undefined, true, signal);
+  else await saveProgress(id, at, false, signal);
+}
+
+export const refreshBooks = () => queryClient.invalidateQueries({ queryKey: booksKey });
+
 export const getBook = (id: number, signal?: AbortSignal) =>
   request<AudiobookDetail>(`audiobooks/${id}`, 'GET', undefined, false, signal);
 export const listBooks = (queryString: string) =>
@@ -104,18 +107,13 @@ export const bookmarks = (id: number) => ({
   queryKey: [...marksKey, id],
   queryFn: () => request<AudiobookBookmark[]>(marksPath(id))
 });
-export const recentBookmarks = {
-  queryKey: marksKey,
-  queryFn: () => request<RecentBookmark[]>('audiobooks/bookmarks')
-};
 
-export async function addBookmark(id: number, position: number, note?: string) {
+export async function addBookmark(detail: AudiobookDetail, position: number) {
   try {
-    const mark = await request<AudiobookBookmark>(marksPath(id), 'POST', {
-      position_ms: position,
-      note
+    const mark = await request<AudiobookBookmark>(marksPath(detail.book.id), 'POST', {
+      position_ms: position
     });
-    toast(m.book_saved({ n: mark.chapter_idx + 1 }));
+    toast(m.book_saved(bookmarkTime(detail, mark)));
     void queryClient.invalidateQueries({ queryKey: marksKey });
     return mark;
   } catch {
@@ -132,12 +130,16 @@ export async function deleteBookmark(id: number, mark: number) {
   }
 }
 
-export async function editBookmark(id: number, mark: number, note: string) {
+export async function editBookmark(detail: AudiobookDetail, mark: number, note: string) {
   try {
-    const saved = await request<AudiobookBookmark>(marksPath(id) + '/' + mark, 'PATCH', {
-      note: note.trim() || null
-    });
-    toast(m.book_saved({ n: saved.chapter_idx + 1 }));
+    const saved = await request<AudiobookBookmark>(
+      marksPath(detail.book.id) + '/' + mark,
+      'PATCH',
+      {
+        note: note.trim() || null
+      }
+    );
+    toast(m.book_saved(bookmarkTime(detail, saved)));
     void queryClient.invalidateQueries({ queryKey: marksKey });
     return saved;
   } catch {

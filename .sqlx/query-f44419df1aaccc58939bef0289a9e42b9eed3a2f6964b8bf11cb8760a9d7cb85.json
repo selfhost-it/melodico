@@ -1,0 +1,88 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id, coalesce(display_name, name) AS \"name!: String\", name AS tag_name,\n                  sort_name, image_hash AS image, bio, book_author_id IS NOT NULL AS \"linked!: bool\"\n           FROM audiobook_authors WHERE id = ? AND EXISTS (\n               SELECT 1 FROM audiobooks AS b JOIN json_each(b.authors) AS j\n               WHERE b.missing_since IS NULL AND audiobook_authors.name = j.value)",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "audiobook_authors",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "tag_name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audiobook_authors",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "sort_name",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audiobook_authors",
+            "name": "sort_name"
+          }
+        }
+      },
+      {
+        "name": "image",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audiobook_authors",
+            "name": "image_hash"
+          }
+        }
+      },
+      {
+        "name": "bio",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audiobook_authors",
+            "name": "bio"
+          }
+        }
+      },
+      {
+        "name": "linked!: bool",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "f44419df1aaccc58939bef0289a9e42b9eed3a2f6964b8bf11cb8760a9d7cb85"
+}

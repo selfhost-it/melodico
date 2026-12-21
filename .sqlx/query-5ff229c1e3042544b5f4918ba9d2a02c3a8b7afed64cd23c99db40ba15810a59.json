@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO playlist_plays (user_id, playlist_id, played_at)\n         SELECT ?1, id, unixepoch() FROM playlists\n         WHERE id = ?2 AND (owner_id = ?1 OR shared = 1)\n         ON CONFLICT (user_id, playlist_id) DO UPDATE SET played_at = excluded.played_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "5ff229c1e3042544b5f4918ba9d2a02c3a8b7afed64cd23c99db40ba15810a59"
+}

@@ -9,12 +9,12 @@ use super::{COVERS_DIR, save, scan_ended, sweep};
 #[test]
 fn a_cover_is_saved_under_its_hash() {
     let dir = tempfile::tempdir().unwrap();
-    let cover = save(dir.path(), b"jpeg").unwrap();
+    let cover = save(&dir.path().join(COVERS_DIR), b"jpeg").unwrap();
     assert_eq!(cover.reference, format!("{}.jpg", cover.hash));
     let path = dir.path().join(COVERS_DIR).join(&cover.reference);
     assert_eq!(std::fs::read(path).unwrap(), b"jpeg");
     // The same image again: the same file.
-    assert_eq!(save(dir.path(), b"jpeg").unwrap(), cover);
+    assert_eq!(save(&dir.path().join(COVERS_DIR), b"jpeg").unwrap(), cover);
 }
 
 #[test]

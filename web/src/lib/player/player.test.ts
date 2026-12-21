@@ -112,9 +112,9 @@ describe('the queue drives the engine', () => {
 
   it('a list without a playable track leaves the queue and the music as they are', () => {
     const p = player();
-    p.play([track(1), track(2)]);
+    expect(p.play([track(1), track(2)])).toBe(true);
     const before = changes;
-    p.play([track(5, true)]);
+    expect(p.play([track(5, true)])).toBe(false);
     expect(p.queue.tracks.map((t) => t.id)).toEqual([1, 2]);
     expect([p.engine.track?.id, p.engine.state]).toEqual([1, 'loading']);
     expect(changes).toBe(before);

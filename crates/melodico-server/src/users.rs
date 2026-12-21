@@ -22,6 +22,7 @@ use crate::session::now;
 
 pub(crate) mod create;
 pub(crate) mod email;
+pub(crate) mod oidc;
 
 /// A user seen this recently, in seconds, is "Connessa ora"; sessions record a use every minute.
 pub(crate) const ONLINE_FOR: i64 = 5 * 60;
@@ -80,6 +81,9 @@ pub(crate) struct UserView {
     disabled: bool,
     /// Signs in through OIDC.
     oidc: bool,
+    /// When the account was linked, in Unix seconds. Null for older links and unlinked accounts.
+    #[schema(required = true)]
+    oidc_linked_at: Option<i64>,
     /// Has a password of melodico: the admin can send a link for a new one.
     local_password: bool,
     /// Unix seconds: "Dal 3 gennaio 2025".
@@ -159,6 +163,7 @@ fn view(user: Listed, now_playing: Vec<Entry>, now: i64) -> UserView {
         max_quality: user.rights.max_quality,
         disabled: user.disabled,
         oidc: user.oidc,
+        oidc_linked_at: user.oidc_linked_at,
         local_password: user.local_password,
         created_at: user.created_at,
         last_seen_at: user.last_seen_at,

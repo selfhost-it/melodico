@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE audiobook_authors SET image_ref = ?, image_hash = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "fafa180209ac95bce25b05e3ea252eab9f73e175e1528bca26bcce39e72e6412"
+}

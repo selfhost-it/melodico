@@ -7,19 +7,21 @@
     value = $bindable(''),
     hint,
     error,
+    size = 'md',
     ...rest
-  }: Omit<HTMLInputAttributes, 'value'> & {
+  }: Omit<HTMLInputAttributes, 'value' | 'size'> & {
     label: string;
     value?: string;
     hint?: string;
     error?: string;
+    size?: 'md' | 'lg';
   } = $props();
 
   const id = $props.id();
   const note = $derived(error ?? hint);
 </script>
 
-<div class="field">
+<div class="field" class:large={size === 'lg'}>
   <label for={id}>{label}</label>
   <input
     {id}
@@ -62,6 +64,19 @@
 
   input[aria-invalid='true'] {
     border-color: var(--danger);
+  }
+
+  .large input {
+    height: var(--control-height-lg);
+    padding: 0 16px;
+    border-radius: var(--radius-2xl);
+    font-size: 1rem;
+  }
+
+  .large input:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
   }
 
   p {

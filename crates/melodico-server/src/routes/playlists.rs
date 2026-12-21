@@ -1,5 +1,5 @@
 //! The routes of the playlists: reading needs the music library; creating, copying and
-//! changing need a contributor of the music library, and changing needs the owner (`not_owner`).
+//! changing need a contributor of the music library, and admins may change shared covers.
 
 use axum::http::Method;
 use melodico_core::access::Library;
@@ -7,7 +7,7 @@ use melodico_core::access::Library;
 use super::{Route, route};
 use crate::auth::{contribute_in, require_library};
 use crate::images;
-use crate::playlists::{self, ai_cover, cover, smart, tracks};
+use crate::playlists::{self, ai_cover, covers, smart, tracks};
 
 /// The routes of the playlists.
 pub(super) fn routes() -> Vec<Route> {
@@ -18,6 +18,7 @@ pub(super) fn routes() -> Vec<Route> {
         route(M::GET, "/playlists", listen, playlists::list),
         route(M::POST, "/playlists", change, playlists::create),
         route(M::GET, "/playlists/{id}", listen, playlists::show),
+        route(M::POST, "/playlists/{id}/played", listen, playlists::played),
         route(M::PATCH, "/playlists/{id}", change, playlists::update),
         route(M::DELETE, "/playlists/{id}", change, playlists::delete),
         route(M::POST, "/playlists/{id}/copy", change, playlists::copy),
@@ -29,8 +30,27 @@ pub(super) fn routes() -> Vec<Route> {
             tracks::remove,
         ),
         route(M::POST, "/playlists/{id}/move", change, tracks::move_to),
-        route(M::PUT, "/playlists/{id}/cover", change, cover::upload).upload(),
-        route(M::DELETE, "/playlists/{id}/cover", change, cover::collage),
+        route(M::GET, "/playlists/{id}/covers", change, covers::panel),
+        route(
+            M::POST,
+            "/playlists/{id}/covers/upload",
+            change,
+            covers::upload,
+        )
+        .upload(),
+        route(M::PUT, "/playlists/{id}/cover", change, covers::choose),
+        route(
+            M::DELETE,
+            "/playlists/{id}/covers/{image}",
+            change,
+            covers::delete,
+        ),
+        route(
+            M::GET,
+            "/images/playlist/{id}/covers/{image}",
+            listen,
+            covers::thumbnail,
+        ),
         route(
             M::POST,
             "/playlists/{id}/cover/prompt",
@@ -40,17 +60,11 @@ pub(super) fn routes() -> Vec<Route> {
         // The image model may take longer than the API timeout: its own timeout bounds it.
         route(
             M::POST,
-            "/playlists/{id}/cover/ai",
+            "/playlists/{id}/covers/generate",
             change,
             ai_cover::generate,
         )
         .stream(),
-        route(
-            M::POST,
-            "/playlists/{id}/cover/previous",
-            change,
-            cover::previous,
-        ),
         route(M::GET, "/images/playlist/{id}", listen, images::playlist),
         route(M::POST, "/smart/preview", listen, smart::preview),
     ]

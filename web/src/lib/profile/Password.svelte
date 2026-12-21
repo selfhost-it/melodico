@@ -1,7 +1,6 @@
 <script lang="ts">
-  import { api, ApiError } from '../api';
+  import { api, ApiError, keys, queryClient } from '../api';
   import Button from '../components/Button.svelte';
-  import Switch from '../components/Switch.svelte';
   import TextField from '../components/TextField.svelte';
   import { toast } from '../components/toast.svelte';
   import { m } from '../paraglide/messages';
@@ -14,7 +13,8 @@
 
   let current = $state('');
   let next = $state('');
-  let revokeOthers = $state(false);
+  let revokeOthers = $state(true);
+  const rules = $props.id();
   let weak = $state(false);
   let busy = $state(false);
 
@@ -27,7 +27,8 @@
         body: { current, new: next, revoke_others: revokeOthers }
       });
       current = next = '';
-      toast(m.password_changed());
+      toast(revokeOthers ? m.password_changed_revoked() : m.password_changed());
+      if (revokeOthers) void queryClient.invalidateQueries({ queryKey: keys.sessions });
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 0;
       if (status === 422) weak = true;
@@ -44,26 +45,37 @@
   <h3>{m.password_title()}</h3>
   <!-- For the password managers: the account whose password changes. -->
   <input type="text" name="username" value={username} autocomplete="username" hidden />
-  <TextField
-    label={m.password_current()}
-    type="password"
-    bind:value={current}
-    required
-    autocomplete="current-password"
-  />
-  <TextField
-    label={m.password_new()}
-    type="password"
-    bind:value={next}
-    required
-    minlength={10}
-    maxlength={128}
-    autocomplete="new-password"
-    hint={weak ? undefined : m.password_rules()}
-    error={weak ? m.password_rules() : undefined}
-  />
-  <Switch label={m.password_revoke_others()} bind:checked={revokeOthers} />
-  <div><Button type="submit" disabled={busy}>{m.password_change()}</Button></div>
+  <div class="fields">
+    <TextField
+      label={m.password_current()}
+      type="password"
+      bind:value={current}
+      required
+      autocomplete="current-password"
+    />
+    <TextField
+      label={m.password_new()}
+      type="password"
+      bind:value={next}
+      required
+      minlength={10}
+      maxlength={128}
+      autocomplete="new-password"
+      aria-invalid={weak || undefined}
+      aria-describedby={rules}
+    />
+  </div>
+  <p id={rules} class:weak>{m.password_rules()}</p>
+  <div class="actions">
+    <label>
+      <input
+        type="checkbox"
+        bind:checked={revokeOthers}
+        disabled={busy}
+      />{m.password_revoke_others()}
+    </label>
+    <Button type="submit" disabled={busy}>{m.password_change()}</Button>
+  </div>
 </form>
 
 <style>
@@ -71,13 +83,44 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-    max-width: 32rem;
-    padding-top: var(--space-4);
+    padding-top: 18px;
     border-top: 1px solid var(--white-06);
   }
 
   h3 {
     margin: 0;
-    font-size: var(--font-size-xl);
+    font: inherit;
+    font-weight: 600;
+  }
+  .fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+    gap: var(--space-3);
+  }
+  p {
+    margin: 0;
+    color: var(--text-subtle);
+    font-size: var(--font-size-sm);
+  }
+  .weak {
+    color: var(--danger);
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+  }
+  input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--accent);
   }
 </style>

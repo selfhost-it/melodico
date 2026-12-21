@@ -37,6 +37,8 @@ pub struct Listed {
     pub disabled: bool,
     /// Signs in through OIDC.
     pub oidc: bool,
+    /// Unix seconds, unknown for older links.
+    pub oidc_linked_at: Option<i64>,
     /// Has a password of melodico, linked to OIDC or not.
     pub local_password: bool,
     /// Unix seconds: "Dal 3 gennaio 2025".
@@ -65,7 +67,7 @@ pub async fn list(db: &Db) -> Result<Vec<Listed>, Error> {
         r#"SELECT u.id, u.username, u.display_name, u.email, u.role, u.perm_overrides,
                   u.lib_music AS "lib_music: bool", u.lib_audiobooks AS "lib_audiobooks: bool",
                   u.lib_radio AS "lib_radio: bool", u.max_quality, u.disabled AS "disabled: bool",
-                  u.oidc_subject IS NOT NULL AS "oidc!: bool",
+                  u.oidc_subject IS NOT NULL AS "oidc!: bool", u.oidc_linked_at,
                   u.password_hash IS NOT NULL AS "local_password!: bool", u.created_at,
                   nullif(max(coalesce(u.last_seen_at, 0),
                              coalesce((SELECT max(k.last_used_at) FROM app_keys k
@@ -96,6 +98,7 @@ pub async fn list(db: &Db) -> Result<Vec<Listed>, Error> {
                 rights,
                 disabled: row.disabled,
                 oidc: row.oidc,
+                oidc_linked_at: row.oidc_linked_at,
                 local_password: row.local_password,
                 created_at: row.created_at,
                 last_seen_at: row.last_seen_at,

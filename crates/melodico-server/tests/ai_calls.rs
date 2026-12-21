@@ -95,7 +95,14 @@ async fn match_tracks(app: &TestApp, user: &CurrentUser) -> Result<String, &'sta
     };
     call(&app.state, user, Function::TrackMatch, DAY, ask)
         .await
-        .map_err(|e| e.code)
+        .map(|(value, _)| value)
+        .map_err(|e| {
+            if e.code == "provider_error" {
+                assert_eq!(e.status, 502);
+                assert_eq!(e.details, Some(json!({"reason":"invalid_key"})));
+            }
+            e.code
+        })
 }
 
 #[tokio::test]
@@ -146,7 +153,7 @@ async fn the_daily_limits_of_the_user_and_of_the_server_stop_the_calls() {
 }
 
 #[tokio::test]
-async fn a_provider_failure_is_a_502_and_the_call_counts() {
+async fn a_provider_failure_is_a_502_and_the_call_does_not_count() {
     let server = provider().await;
     let app = app(&server, "sk-wrong").await;
     let anna = user(&app, "anna", true).await;
@@ -155,7 +162,7 @@ async fn a_provider_failure_is_a_502_and_the_call_counts() {
         usage::used(&app.db, anna.user_id, Function::TrackMatch, DAY)
             .await
             .unwrap(),
-        1
+        0
     );
     app.stop().await;
 }

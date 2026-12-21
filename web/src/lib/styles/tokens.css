@@ -11,7 +11,7 @@
   --surface-elevated: #1c1c24;
   --surface-high: #2a2a33;
   --surface-track: #3a3a44;
-  --surface-island: #000000;
+  --surface-island: #15151b;
   --scrim: rgba(5, 5, 8, 0.72);
 
   /* White overlays: hover and selected backgrounds, borders, dividers. */
@@ -20,6 +20,7 @@
   --white-06: rgba(255, 255, 255, 0.06);
   --white-07: rgba(255, 255, 255, 0.07);
   --white-08: rgba(255, 255, 255, 0.08);
+  --white-10: rgba(255, 255, 255, 0.1);
   --white-12: rgba(255, 255, 255, 0.12);
   --white-14: rgba(255, 255, 255, 0.14);
   --white-16: rgba(255, 255, 255, 0.16);
@@ -36,6 +37,7 @@
   --text-muted: #a1a1aa;
   /* #8a8a93 in the design. */
   --text-subtle: #919199;
+  --live: #ff5a4e;
   /* Disabled controls only: WCAG exempts them from the contrast minimum. */
   --text-disabled: #4a4a55;
   /* Icons of an off state, such as an empty star; #63636f in the design. */
@@ -105,6 +107,7 @@
   --shadow-cover: 0 14px 30px rgba(0, 0, 0, 0.5);
   --shadow-menu: 0 20px 50px rgba(0, 0, 0, 0.6);
   --shadow-toast: 0 18px 50px rgba(0, 0, 0, 0.5);
+  --island-edge: inset 0 1px 0 rgba(255, 255, 255, 0.09), inset 0 0 0 1px var(--white-04);
   --shadow-island: 0 30px 80px rgba(0, 0, 0, 0.75);
   --shadow-dialog: 0 40px 120px rgba(0, 0, 0, 0.7);
 

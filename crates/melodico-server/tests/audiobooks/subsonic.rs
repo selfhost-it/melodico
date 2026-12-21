@@ -74,6 +74,7 @@ async fn app_bookmarks_track_the_same_listener_across_files_in_both_directions()
     let detail = get(&router, &web, "/api/audiobooks/2").await;
     assert_eq!(detail["book"]["progress"]["position_ms"], 4999);
     assert_eq!(detail["book"]["progress"]["chapter_idx"], 2);
+    assert_eq!(detail["book"]["progress"]["finished"], false);
     assert_eq!(
         call(&router, &reader, "deleteBookmark", "id=bf-4").await["status"],
         "ok"

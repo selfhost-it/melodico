@@ -28,4 +28,9 @@ export function submenu<P extends Record<string, unknown>>(
 }
 
 /** `cover`: the picture; null for a track or an album without one, which shows the placeholder alone. */
-export type MenuHeader = { title: string; subtitle?: string; cover?: string | null };
+export type MenuHeader = {
+  title: string;
+  subtitle?: string;
+  cover?: string | null;
+  ratio?: string;
+};

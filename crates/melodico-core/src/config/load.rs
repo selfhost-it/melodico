@@ -17,7 +17,7 @@ pub const DEFAULT_FILE: &str = "melodico.toml";
 
 /// The first-level keys read from the environment as TOML values: the schema's. Other `MELODICO_*`
 /// variables belong to other tools and are left alone.
-const KEYS: [&str; 21] = [
+const KEYS: [&str; 22] = [
     "listen",
     "public_url",
     "data_dir",
@@ -36,6 +36,7 @@ const KEYS: [&str; 21] = [
     "ai",
     "radio_browser",
     "deezer",
+    "openlibrary",
     "jobs",
     "metrics",
     "log",
@@ -113,7 +114,7 @@ impl Config {
                 Err(VarError::NotUnicode(_)) => return Err(format!("{variable}: not valid UTF-8")),
             }
         }
-        let config: Config = figment.extract().map_err(|errors| {
+        let mut config: Config = figment.extract().map_err(|errors| {
             errors
                 .into_iter()
                 .map(|e| e.to_string())
@@ -150,8 +151,26 @@ impl Config {
             )?;
         }
         config.ai.check()?;
+        if let Some(contact) = &mut config.openlibrary.contact {
+            *contact = contact.trim().to_owned();
+            check_contact(contact)?;
+        }
         Ok(config)
     }
+}
+
+fn check_contact(contact: &str) -> Result<(), String> {
+    let email = contact.split_once('@').is_some_and(|(local, host)| {
+        !local.is_empty() && !host.is_empty() && !host.contains('@') && !contact.contains('/')
+    });
+    let web = Url::parse(contact).is_ok_and(|url| matches!(url.scheme(), "http" | "https"));
+    if !(3..=254).contains(&contact.len())
+        || !contact.bytes().all(|b| b.is_ascii_graphic())
+        || !(email || web)
+    {
+        return Err("openlibrary.contact: an email address or an http(s) URL".into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

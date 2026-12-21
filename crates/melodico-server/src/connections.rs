@@ -1,6 +1,6 @@
-//! `GET /api/admin/connections`: the external services that need a credential, whether it is set and
-//! whether the connection works (Settings → Connections): OIDC and the AI providers. Each request checks again: nothing checks at
-//! start or by itself. The answer never holds the value of a secret. See docs/settings.md.
+//! `GET /api/admin/connections` supplies Monitoring under Settings → AI and services.
+//! Each request checks OIDC and the AI providers and reports whether their credentials are set
+//! and the connections work. The response never includes secret values. See docs/settings.md.
 
 use axum::Json;
 use axum::extract::State;

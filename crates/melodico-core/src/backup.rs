@@ -2,6 +2,8 @@
 //! checked with `PRAGMA integrity_check`; the newest `backup.keep` (default 7) are kept. The job
 //! `backup` takes one every night (`schedule.backup`). See docs/backup.md.
 
+pub mod restore;
+
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -57,10 +59,8 @@ async fn snapshot(
     let file = dir.join(&name);
     let part = dir.join(format!("{name}.part"));
     remove(&part).await?;
-    let target = part
-        .to_str()
-        .ok_or_else(|| format!("{}: not valid UTF-8", dir.display()))?;
-    let failed = |e: sqlx::Error| format!("backup {}: {e}", file.display());
+    let target = part.to_str().ok_or("backup path is not valid UTF-8")?;
+    let failed = |e: sqlx::Error| snapshot_error(&name, target, &e.to_string());
     // On a read connection: writes go on during the copy. The connection is closed after, so its
     // progress handler goes with it.
     let mut conn = db.read().acquire().await.map_err(failed)?;
@@ -83,10 +83,19 @@ async fn snapshot(
     Ok(file)
 }
 
+// SQLite's ATTACH error can include the output path. Redact only that path in job events.
+fn snapshot_error(name: &str, target: &str, cause: &str) -> String {
+    let cause = cause.replace(target, &format!("{name}.part"));
+    format!("backup {name}: {cause}")
+}
+
 /// `PRAGMA integrity_check` of the database file `path`, until `cancel` fires.
 async fn check(path: &Path, cancel: &CancellationToken) -> Result<(), String> {
-    let failed = |e: sqlx::Error| format!("{}: {e}", path.display());
-    let options = SqliteConnectOptions::new().filename(path);
+    let failed = |e: sqlx::Error| format!("{}: {e}", label(path));
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .read_only(true)
+        .immutable(true);
     let mut conn = SqliteConnection::connect_with(&options)
         .await
         .map_err(failed)?;
@@ -95,13 +104,16 @@ async fn check(path: &Path, cancel: &CancellationToken) -> Result<(), String> {
         .fetch_all(&mut conn)
         .await
         .map_err(failed)?;
+    // SQLite also considers an empty file a healthy database. Require a known migration
+    // history so an empty, unrelated or newer database cannot replace the live one.
+    crate::db::check_snapshot(&mut conn).await.map_err(failed)?;
     conn.close().await.map_err(failed)?;
     if rows == ["ok"] {
         Ok(())
     } else {
         Err(format!(
             "{}: integrity_check: {}",
-            path.display(),
+            label(path),
             rows.join("; ")
         ))
     }
@@ -142,6 +154,42 @@ async fn rotate(dir: &Path, keep: usize) -> Result<(), String> {
         remove(path).await?;
     }
     Ok(())
+}
+
+/// A finished backup on disk.
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct Snapshot {
+    pub file: String,
+    /// UTC start time in the file name, in seconds since 1970.
+    pub at: i64,
+}
+
+/// Finished snapshots in the backup directory, oldest first. Run on a blocking thread.
+pub fn snapshots(dir: &Path) -> io::Result<Vec<Snapshot>> {
+    let entries = match std::fs::read_dir(dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        result => result?,
+    };
+    let mut list = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let Ok(file) = entry.file_name().into_string() else {
+            continue;
+        };
+        if !entry.file_type()?.is_file() || !restore::available(dir, &file) {
+            continue;
+        }
+        if let Ok(date) = jiff::civil::DateTime::strptime("melodico-%Y%m%d-%H%M.db", &file)
+            && let Ok(timestamp) = jiff::tz::Offset::UTC.to_timestamp(date)
+        {
+            list.push(Snapshot {
+                file,
+                at: timestamp.as_second(),
+            });
+        }
+    }
+    list.sort_unstable_by_key(|s| s.at);
+    Ok(list)
 }
 
 /// True for `melodico-YYYYMMDD-HHMM.db`.
@@ -194,9 +242,16 @@ async fn remove(path: &Path) -> Result<(), String> {
     }
 }
 
+/// Job messages reach every signed-in user. Only include the last path component.
+fn label(path: &Path) -> &str {
+    path.file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("backup")
+}
+
 /// The message of an I/O error on `path`.
 fn on(path: &Path) -> impl FnOnce(io::Error) -> String + '_ {
-    move |e| format!("{}: {e}", path.display())
+    move |e| format!("{}: {e}", label(path))
 }
 
 #[cfg(test)]

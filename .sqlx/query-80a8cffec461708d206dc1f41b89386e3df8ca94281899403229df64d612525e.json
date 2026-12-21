@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET oidc_issuer = NULL, oidc_subject = NULL, oidc_linked_at = NULL\n         WHERE id = ? AND password_hash IS NOT NULL AND oidc_subject IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "80a8cffec461708d206dc1f41b89386e3df8ca94281899403229df64d612525e"
+}

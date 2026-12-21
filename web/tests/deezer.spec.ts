@@ -156,7 +156,7 @@ test('"Cerca metadati" is on the Folders page of an album too', async ({ page })
   await fakeDeezer(page, found);
   await signIn(page);
   await albumId(page, 'Due rive');
-  await page.goto('/folders/Lago Nero/2019 – Due rive');
+  await page.goto('/settings/library/music/Lago Nero/2019 – Due rive');
   const metadata = page.getByRole('region', { name: 'Metadati' });
   await metadata.getByRole('button', { name: 'Cerca metadati' }).click();
   await expect(

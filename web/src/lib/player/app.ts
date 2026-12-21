@@ -1,10 +1,12 @@
 import { appBook, connectBook } from '../audiobooks/player.svelte';
 import { userData } from '../api/events.svelte';
-import { playsChanged, queryClient } from '../api/queries';
+import type { Prefs } from '../shell/session';
+import { keys, playsChanged, queryClient } from '../api/queries';
 import { appRadio, connectRadio } from '../radio/listen.svelte';
 import { playback } from '../search/play';
 import { connectMediaSession } from './media-session.svelte';
 import { NowPlayingReporter, SEND_TIMEOUT_MS } from './now-playing';
+import { playbackOf } from './playback';
 import { Player } from './player.svelte';
 import { PlayCounter } from './plays';
 import { tracksOf } from './sources';
@@ -23,6 +25,8 @@ export function appPlayer(): Player {
   if (instance) return instance;
   const reporter = (nowPlaying = new NowPlayingReporter());
   return (instance = new Player({
+    playback: () => playbackOf(queryClient.getQueryData<Prefs>(keys.prefs)),
+    quality: () => queryClient.getQueryData<Prefs>(keys.prefs)?.stream_quality ?? 'original',
     plays: (counter = new PlayCounter({ onsent: () => playsChanged(queryClient) })),
     onchange: (engine) => {
       reporter.changed(engine);
@@ -70,6 +74,7 @@ export function startPlayer({ queue }: { queue: boolean }): () => void {
     userData.disabled = undefined;
     // Signed out: the music stops, and whoever signs in next in this tab gets a player of their own.
     player.engine.stop();
+    player.engine.dispose();
     counter?.dispose();
     instance = counter = nowPlaying = flushQueue = undefined;
   };

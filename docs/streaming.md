@@ -237,24 +237,79 @@ than asking for nothing.
 
 ## Web player
 
-The audio engine of the web player is `AudioEngine` in `web/src/lib/player/engine.svelte.ts`:
-a TypeScript class whose state is Svelte runes, on two `HTMLAudioElement`s (`slot.ts`: an element and
-what it holds).
+The web player coordinates transitions in `AudioEngine` (`web/src/lib/player/engine.svelte.ts`).
+Its `Transport` base (`transport.svelte.ts`) manages playback state, controls and retries.
+`Elements` (`elements.ts`) manages two reusable `HTMLAudioElement`s. Each slot
+(`slot.ts`) pairs a streaming element or decoded voice with its track and stream details.
 
-- It asks for `GET /api/tracks/{id}/stream?quality=auto&opus=…`: the user's maximum quality, and the
-  container of Opus the browser plays, which `canPlayType` finds (`ogg`, else `webm`, else `none`),
+- The music player reads playback preferences from the settings cache. When any of volume
+  normalization, gapless playback or crossfade is enabled, the next play or resume gesture
+  opens a Web Audio context. Once running it routes each element through a separate gain
+  node to a common volume and mute control. Until then the elements play directly.
+  The context closes on sign-out. The player requests the playback audio session where
+  available. For decoded music an unmuted element loops locally generated silence to
+  retain audio focus and lock-screen controls. The real playback position and metadata
+  drive the Media Session. Pausing also pauses the loop. If the loop cannot start, the
+  player uses the streaming elements.
+- Volume normalization applies ReplayGain in album or track mode, falling back to the other
+  if the selected gain is missing. The multiplier is `10^(dB/20)`, capped at the reciprocal of the matching peak (1 if missing). Without gain tags, or
+  with normalization off, it is 1. Mode changes take effect smoothly on the next position update.
+- The streaming quality in Settings › Preferences applies from the next music track. The player
+  requests `quality=auto` for Original, or `quality=320` or `quality=128` for a lower rate.
+  The server applies the account limit. Seeks and retries keep the current track's quality.
+  The player also sends the container of Opus the browser plays, which `canPlayType` finds (`ogg`, else `webm`, else `none`),
   and `unplayable`: the formats of the scan (`flac`, `alac`, `aac`, `mp3`, `opus`, `vorbis`, `wav`,
   `aiff`, `wavpack`, `ape`; PCM is named by its container) for which `canPlayType` answers
   nothing, so the server transcodes them. Chrome and Firefox play neither ALAC, AIFF,
   WavPack nor APE.
+- For gapless playback the first track starts streaming immediately. In parallel the player
+  fetches the same URL for decoding. With more than three seconds left, it aligns the
+  decoded audio with the stream and switches at a quiet point in the next five seconds.
+  A linear 30 ms overlap keeps the two gains at a constant sum for the same recording.
+  Playback controls work on either source. Seeking in a buffer needs no network request.
+  The player skips decoding above ten minutes or 256 MiB of download and keeps streaming
+  on network or decode failure. Decoded PCM requires about 20 MiB per minute at 44.1 kHz
+  in stereo. The cache holds the current and next tracks. A fading voice keeps its own
+  buffer until the overlap ends.
+- Crossfade overlaps tracks from different known albums at a natural boundary. Equal-power
+  curves scale each track’s gain for the selected time, capped at half of each track.
+  Repeat-one and tracks on the same album play without overlap. Playback commands end an
+  overlap immediately. When the current track plays from a buffer, the player decodes the
+  next one in advance and schedules both ramps on the audio clock. The queue moves at the
+  start of the overlap. If the next track needs an element, a timer starts it and the
+  outgoing buffer fades on the audio clock. With two elements, the ramps start when the
+  new element plays. The player adds the fade duration to the preload time.
 - States: `idle`, `loading`, `playing`, `paused`, `buffering` (the element waits for data) and
   `error`. The position moves in steps of a quarter second, at each `timeupdate`; the duration comes
   from the metadata of the track (`duration_ms`).
-- The next track (`next`, which the queue sets) starts loading in the second element about 15 s before
-  the end of the current one. On `ended` the elements swap and the next one plays at once: the gap
-  between tracks stays under 300 ms on local files ("quasi gapless", not a perfect gapless).
-  `onadvance` tells the queue the engine moved on, so it sets the following `next`.
-- Seek: the engine asks once per track what the stream is, with `HEAD` on the same URL and
+- For a gapless transition the player queues a download of the next track with 60 seconds
+  left. Only one decoder download runs at once. Once both buffers are ready the player
+  schedules the next source at the exact end of the current one on the audio clock.
+  The queue advances on `ended` without restarting the source. Repeat-one uses the same buffer.
+  A queue change, pause or seek cancels a scheduled start. A manual selection can play a
+  cached track immediately.
+- When Web Audio is unavailable, gapless is off or decoding fails, the usual element
+  transition can leave a short gap. The second element normally preloads about 15 seconds
+  before the end. If still streaming at that deadline, the player gives the spare element
+  the decoder's server slot. For tracks of 15 seconds or less, the spare element preloads
+  the next track from the first playback update.
+  For these tracks, the decoder starts at the first idle interval in the playing
+  element's download if more than three seconds remain.
+  If that element resumes downloading, the decoder keeps running. The playing element,
+  the spare and the decoder can then download at the same time.
+  With the current track already decoded, the spare preloads alongside a pending
+  download and is released if scheduling succeeds.
+  A streaming track uses the next element even if the decoder has cached that track. A late buffer
+  can also start on `ended` if the current track already plays from a buffer.
+  `onadvance` tells the queue to select the following track.
+- When decoding an original MP3, the player reads the frame count and LAME delay and
+  padding from Xing or Info with a LAME, Lavf or Lavc encoder ID. It trims only if the
+  decoded duration still includes the full frames. For MP3 transcoded through a pipe,
+  it skips 1,105 samples at the encoded rate
+  and plays the duration in `X-Melodico-Duration`. The streaming element also plays that
+  delay, so the two clocks align before trimming. MP3 without gapless metadata and some
+  AAC files can retain a short pause. Decoder delay can vary slightly across browsers.
+- For a seek on an element the engine asks once per track what the stream is, with `HEAD` on the same URL and
   its `X-Melodico-Stream`; the server answers a `HEAD` of a transcode without starting ffmpeg, so it
   needs no slot. The original file seeks in the element, with `Range` requests, once the element has
   the metadata (before them WebKit drops the move and starts at 0); opened again at a position (a
@@ -347,16 +402,30 @@ The server keeps the queue of each user, so another browser or device finds it a
 
 ## Player island
 
-The player of the web app is the "island" on the right of the top bar of every page:
-`web/src/lib/player/island/`. It shows the queue of `appPlayer()` and is hidden while the queue
-is empty.
+The pill on the right of the top bar shows the current audiobook, radio station or music track.
+It disappears when there is nothing to control. The implementation lives in
+`web/src/lib/player/island/`.
 
-- Compact (`Island.svelte`): the record with the cover, "brano · artista", the state (bars that move
-  while it plays), Play/Pause and a thin progress line. The button "Apri il player: …" opens the full
-  player over it. The island is as wide as the full player (440 px, less on a narrow window, where the
-  search of the top bar keeps at least 180 px) and both
-  have a border in the user's accent, so the full player grows downwards only; on a phone the island
-  shows only its record and Play/Pause.
+- For music the pill shows a spinning record, track title and artists, three moving bars and a
+  separate Play/Pause button. The accent fades from 3% to 20% behind the portion already played.
+  Pausing freezes the record, bars and fill. Hovering over the part that opens the panel enlarges
+  the pill by 3%. It measures up to 440 × 44 px. On phones only the artwork and action button remain.
+- Click the artwork or text, or press Enter or Space on the opener. The panel appears 8 px below
+  the pill. Both stay aligned on the right as the page scrolls. A short window lets the panel
+  scroll internally. Escape inside the panel or the collapse button returns focus to the opener.
+  The opener also closes the panel, as do an outside click, navigation and switching source.
+- From the top right the panel fades in, moves down 8 px and scales from 98% to full size in
+  200 ms (`cubic-bezier(.2,.8,.2,1)`). Closing reverses the motion in 160 ms
+  (`cubic-bezier(.4,0,1,1)`), then removes the panel. Reduced motion skips both animations
+  and stops the record and equalizer.
+- With ambient backgrounds enabled, the panel mixes the album's `ambient_color` at 55% over
+  #15151b and fades to #15151b at 70% of its height. A track change updates the background in
+  place. `panelTint` darkens the color in 2% steps until muted text (#a1a1aa) has at least 4.5:1
+  contrast at the top. With no color or with the preference off, the background is solid #15151b.
+- For station logos (including generated initials) and audiobook covers the browser samples the
+  same-origin image on a 16 × 16 canvas. It averages RGB channels of pixels with alpha at least
+  128, caches the result by image URL and applies the same contrast check. Unavailable or fully
+  transparent images leave the panel solid.
 - Full (`Panel.svelte`): the cover with the record turning behind it, the state ("In riproduzione",
   "In pausa", "Caricamento"), the title (two lines at most, then "…"; the tooltip shows it whole),
   artists and album as links on one line, format and year ("FLAC 24/96 ·
@@ -367,18 +436,12 @@ is empty.
 - "Prossimi" (`UpNext.svelte`): the next five playable tracks; a row plays its track, its buttons
   move it past the previous or next row shown (the disabled tracks it hides stay where they are) and
   remove it from the queue.
-- The "ambient" background takes the `ambient_color` of the album, mixed half with black so the muted
-  text keeps its contrast, when the preference `ambient` is on.
-- Keyboard: Escape and "Riduci il player" close the full player and give the focus back to the island;
-  a click outside or a navigation closes it too. Closing, it shrinks back up into the island (a short
-  fade with "riduci movimento"). Shuffle, Repeat and Mute tell their state with
-  `aria-pressed`, the sliders with `aria-valuetext` ("1:36 di 4:12", "70%").
-- The record stops in pause; with "riduci movimento" (`prefers-reduced-motion`) `app.css` turns
-  every CSS animation off, the record included.
+- Shuffle, Repeat and Mute expose their state with `aria-pressed`. Sliders use `aria-valuetext`
+  ("1:36 di 4:12", "70%").
 
 `web/tests/island.spec.ts` checks it with axe in each state (no queue, compact and full, paused and
 playing) on Chromium, Firefox and WebKit; `web/tests/island-frame.spec.ts` checks the width, the
-border, the long title and the closing.
+alignment, the long title and the closing animation.
 
 ### Shortcuts and Media Session
 
@@ -411,8 +474,8 @@ written again. `web/tests/radio-live.spec.ts` stops a station as it starts.
 
 ## Downloads
 
-Users with the permission `download_originals` ([permissions.md](permissions.md)) and the music
-library download the original files. The routes are declared in
+Users with the permission `download_originals` ([permissions.md](permissions.md)) and access to the
+corresponding library can download original files. The music routes are declared in
 `crates/melodico-server/src/routes/library.rs`, the handlers are in
 `crates/melodico-server/src/library/download.rs`, and the names and the ZIP are in
 `melodico_media::download`. The Subsonic `download` uses the same code
@@ -422,8 +485,12 @@ library download the original files. The routes are declared in
 | --- | --- |
 | `GET /api/tracks/{id}/download` | The original file, as `GET /api/tracks/{id}/stream` sends it (ranges included, so a download can resume), with `Content-Disposition: attachment` |
 | `GET /api/albums/{id}/download` | A ZIP of the tracks of the album that are not missing, disabled ones included: `application/zip`, `Content-Disposition: attachment` |
+| `GET /api/audiobooks/{id}/download` | Original with range support for a single file, otherwise a ZIP in playback order |
 
-Without a session the answer is 401 `unauthorized`; without the music library 403
+Audiobook downloads require the Audiobooks library and a configured audiobook folder.
+The server opens each file beneath that folder without following symlinks.
+
+Without a session the answer is 401 `unauthorized`; without the requested library 403
 `forbidden_library`; without the permission 403 `forbidden_permission`. An unknown track, or an
 album that is unknown or has no track left, is 404 `not_found`.
 
@@ -434,7 +501,8 @@ album that is unknown or has no track left, is 404 `not_found`.
 | A track | `NN - Title.ext`: the number on its disc with two digits at least, the title, the extension of the file |
 | A track without a number | `Title.ext` |
 | A track of an album of several discs, in the ZIP | `D-NN - Title.ext` |
-| The ZIP | `Artist - Album.zip`, or `Album.zip` without an album artist |
+| An audiobook | `Author - Title.ext` or `Author - Title.zip` with the original file names under `Author - Title/`. Without an author use the title alone. |
+| The album ZIP | `Artist - Album.zip`, or `Album.zip` without an album artist |
 | A track in the ZIP | `Artist - Album/NN - Title.ext` |
 
 Each name is cleaned so Windows, macOS and Linux all take it: `< > : " / \ | ? *` and control
@@ -463,7 +531,7 @@ client is slow, so the memory stays that of a few chunks, whatever the size of t
 - Each entry has the modification time of its file, in the server's local time to 2 seconds, as
   MS-DOS dates are; a file dated before 1980 keeps the ZIP default.
 - The size is not known in advance: the answer has no `Content-Length` and no ranges.
-- A file gone from the disk since the scan is left out. Any other error, and the shutdown of the
+- Albums skip files gone since the scan. A missing or unreadable book file, any other error or shutdown of the
   server, ends the answer with an error, so the client sees a failed download, never a cut ZIP that
   looks whole.
 - The download has no API timeout; it ends when the client leaves or the server shuts down.
@@ -481,14 +549,23 @@ file at its first chapter. Seeking uses the same stream negotiation as music.
 The browser writes changed progress every 15 seconds, on pause and on completion. On page hide,
 a keepalive PUT sends any unsaved change. Viewing a book does not change progress.
 
-Open the audiobook player in the top bar to see the current chapter, elapsed and remaining chapter
-time, a seek bar, bookmarks, volume and the chapter list. Left and Right move back 15 seconds and
-forward 30 seconds across chapter and file boundaries. Shift with those arrows selects the previous
-or next chapter. Space toggles playback outside controls. The speed selector ranges from 0.75× to
-2.5× in steps of 0.25×. The browser preserves pitch and the rate follows the book across files and
-pauses in this session. Music and radio keep their normal speed.
+The pill shows a portrait cover, chapter title, book title and chapter number with the total.
+Its fill tracks the current chapter. Open the panel to see the authors, narrator and format,
+seek between elapsed and remaining chapter time, add a bookmark or adjust the volume.
+The chapter list shows the previous chapter, the current one with a progress bar and up to two
+more. Choosing one starts it from the beginning and saves that position when playback starts.
+The panel stays open. The time left for the whole book reflects the reading speed.
+
+Left and Right skip across chapter and file boundaries. Settings › Preferences controls the
+intervals for both the buttons and the arrow keys (15 seconds back and 30 forward by default).
+Shift with those arrows selects the previous or next chapter. Space toggles playback outside
+controls. The player panel offers five reading speeds (0.8×, 1×, 1.2×, 1.5× and 2×).
+The browser preserves pitch and remembers the speed for each account and
+book on this device. A browser without a saved speed uses the account default even when resuming
+a book started elsewhere. Music and radio keep their normal speed.
 
 On browsers with Media Session, the chapter is the track, the book is the album and the authors
 are the artists. The system timeline seeks within the chapter. The system skip and chapter buttons
-follow the same rules as the keyboard. Return to music closes the book and reveals the paused
-queue. Play resumes that queue. Losing access to Audiobooks releases a buffered book too.
+follow the same rules as the keyboard. Close audiobook saves the position and removes the
+book pill. If music was queued, its pill returns and Play resumes the paused queue.
+Losing access to Audiobooks releases a buffered book too.

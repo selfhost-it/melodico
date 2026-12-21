@@ -4,6 +4,7 @@ import { createQuery } from '@tanstack/svelte-query';
 import { api, connectEvents, keys, queryClient } from '../api';
 import type { components } from '../api/schema';
 import { stopPlayer } from '../player/app';
+import { setRestoreJob } from '../settings/restore-session.svelte';
 
 // The data the shell needs on every page: the signed-in user, their preferences and what
 // the server tells about itself. Call the query functions while a component starts.
@@ -72,9 +73,9 @@ export function savePrefs(change: Partial<Prefs>): Promise<void> {
   saving = saving.then(async () => {
     try {
       const next = { ...body(await api.GET('/api/me/prefs')), ...change };
-      await api.PUT('/api/me/prefs', { body: next });
+      const saved = body(await api.PUT('/api/me/prefs', { body: next }));
       // A later change already shows; its own save brings the rest.
-      if (mine === changes) queryClient.setQueryData(keys.prefs, next);
+      if (mine === changes) queryClient.setQueryData(keys.prefs, saved);
     } catch {
       await queryClient.invalidateQueries({ queryKey: keys.prefs });
     }
@@ -111,6 +112,7 @@ export async function signOut(): Promise<void> {
   stopEvents = undefined;
   await stopPlayer();
   await api.POST('/api/auth/logout');
+  setRestoreJob(undefined);
   await goto(resolve('/(auth)/login'));
   // After the shell has gone: its queries would load again, without a session.
   queryClient.clear();

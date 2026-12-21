@@ -39,7 +39,7 @@ async fn with_plays(plays: &[(i64, &str, i64)]) -> (TempDir, Db) {
 }
 
 #[test]
-fn the_peak_is_the_three_hours_with_the_most_plays() {
+fn the_peak_is_the_three_hours_with_the_most_listening_time() {
     let mut heat = vec![vec![0; 24]; 7];
     assert_eq!(peak(&heat), None);
     heat[1][9] = 5;
@@ -72,9 +72,9 @@ fn the_peak_is_the_three_hours_with_the_most_plays() {
 #[tokio::test]
 async fn the_rhythm_follows_the_time_zone_of_the_user() {
     let (_dir, db) = with_plays(&[
-        // Tuesday 20:30 and 21:10 in Rome, 19:30 and 20:10 in UTC.
-        (1, "2026-12-08T19:30:00Z", 60_000),
-        (2, "2026-12-08T19:30:00Z", 60_000),
+        // Tuesday 20:30, 20:50 and 21:10 in Rome, 19:30 and 20:10 in UTC.
+        (1, "2026-12-08T19:30:00Z", 90_000),
+        (2, "2026-12-08T19:50:00Z", 30_000),
         (1, "2026-12-01T20:10:00Z", 60_000),
         // More than 8 weeks ago.
         (1, "2026-10-01T20:00:00Z", 60_000),
@@ -111,6 +111,7 @@ async fn the_week_starts_on_monday_in_the_time_zone_of_the_user() {
             listened_ms: 180_000,
             previous_ms: 90_000,
             change_percent: Some(100),
+            day_index: 3,
             days_ms: vec![60_000, 0, 120_000, 0, 0, 0, 0],
         }
     );
@@ -120,7 +121,14 @@ async fn the_week_starts_on_monday_in_the_time_zone_of_the_user() {
         (120_000, 90_000, Some(33))
     );
     let none = week(&db, 2, &clock("UTC")).await.unwrap();
-    assert_eq!(none, Week::default(), "no change without a week before");
+    assert_eq!(
+        none,
+        Week {
+            day_index: 3,
+            ..Week::default()
+        },
+        "the statistics clock also sets the day of an empty week"
+    );
 }
 
 #[tokio::test]
@@ -146,4 +154,90 @@ async fn the_month_counts_the_plays_of_the_present_tracks_from_the_first_of_the_
         .await
         .unwrap();
     assert_eq!(month(&db, 1, &clock("UTC")).await.unwrap(), (None, None));
+}
+
+#[tokio::test]
+async fn monthly_rankings_count_repeats_and_break_ties_by_latest_play() {
+    let (_dir, db) = with_plays(&[
+        (2, "2026-12-01T10:00:00Z", 60_000),
+        (1, "2026-12-02T10:00:00Z", 60_000),
+        (1, "2026-12-03T10:00:00Z", 60_000),
+        (2, NOW, 60_000),
+    ])
+    .await;
+    sqlx::raw_sql(
+        "INSERT INTO folders (id, path, name, mtime) VALUES (3, 'Second', 'Second', 0);
+         INSERT INTO albums (id, folder_id, title, sort_title) VALUES (2, 3, 'Two', 'two');
+         UPDATE tracks SET album_id = 2, folder_id = 3 WHERE id = 2;
+         UPDATE track_artists SET artist_id = 2 WHERE track_id = 2;",
+    )
+    .execute(db.write())
+    .await
+    .unwrap();
+    let (artist, album) = month(&db, 1, &clock("UTC")).await.unwrap();
+    assert_eq!(artist.map(|a| (a.id, a.plays)), Some((2, 2)));
+    assert_eq!(album, Some((2, 2)));
+}
+
+#[tokio::test]
+async fn the_peak_precedes_rounding_to_minutes() {
+    let (_dir, db) = with_plays(&[(1, "2026-12-03T12:00:00Z", 20_000)]).await;
+    let found = rhythm(&db, 1, &clock("UTC")).await.unwrap();
+    assert_eq!(found.heatmap[3][12], 0);
+    assert_eq!(found.peak.unwrap().start_hour, 10);
+}
+
+#[tokio::test]
+async fn genres_count_only_the_primary_genre_of_present_tracks_this_local_month() {
+    let (_dir, db) = with_plays(&[
+        (1, "2026-11-30T22:59:59Z", 60_000),
+        (1, "2026-11-30T23:00:00Z", 60_000),
+        (2, NOW, 60_000),
+    ])
+    .await;
+    sqlx::raw_sql("UPDATE tracks SET missing_since = 1 WHERE id = 2")
+        .execute(db.write())
+        .await
+        .unwrap();
+    let rome = clock("Europe/Rome");
+    let found = genres(&db, 1, &rome).await.unwrap();
+    assert_eq!(found.plays, 1);
+    assert_eq!(
+        found.genres,
+        [GenrePlays {
+            id: 1,
+            name: "Jazz".into(),
+            plays: 1
+        }]
+    );
+    assert_eq!(genres(&db, 2, &rome).await.unwrap(), MonthGenres::default());
+    assert_eq!(
+        genres(&db, 1, &clock("UTC")).await.unwrap(),
+        MonthGenres::default()
+    );
+}
+
+#[tokio::test]
+async fn the_top_five_genres_break_ties_by_name_and_keep_the_full_total() {
+    let (_dir, db) = with_plays(&[(1, NOW, 60_000), (1, NOW, 60_000)]).await;
+    sqlx::raw_sql(
+        "INSERT INTO genres (id, name, name_norm) VALUES
+          (3, 'Pop', 'pop'), (4, 'Rock', 'rock'), (5, 'Folk', 'folk'), (6, 'Blues', 'blues');
+         INSERT INTO tracks (id, album_id, folder_id, path, file_size, file_mtime, fingerprint,
+                title, sort_title, codec, container, is_lossless, is_hires)
+             SELECT id+1, 1, 2, name, 1, 0, name, name, name, 'flac', 'flac', 1, 0 FROM genres WHERE id > 1;
+         INSERT INTO track_genres (track_id, genre_id, position) SELECT id+1, id, 0 FROM genres WHERE id > 1;
+         INSERT INTO plays (user_id, track_id, played_at, listened_ms, source)
+             SELECT 1, id+1, (SELECT max(played_at) FROM plays), 60000, 'web' FROM genres WHERE id > 1;"
+    ).execute(db.write()).await.unwrap();
+    let found = genres(&db, 1, &clock("UTC")).await.unwrap();
+    assert_eq!(found.plays, 7);
+    assert_eq!(
+        found
+            .genres
+            .iter()
+            .map(|g| g.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Jazz", "Blues", "Folk", "Pop", "Rock"]
+    );
 }

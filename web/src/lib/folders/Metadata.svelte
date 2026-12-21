@@ -23,7 +23,7 @@
 
 <section class={['panel', warn && 'warn']} aria-labelledby="folders-metadata">
   <div class="head">
-    <h3 id="folders-metadata">{m.folders_metadata()}</h3>
+    <h4 id="folders-metadata">{m.folders_metadata()}</h4>
     {#if entry}
       <span class="pill"><span class="dot" aria-hidden="true"></span>{label}</span>
       <span class="file">{entry.name}</span>
@@ -72,7 +72,7 @@
     gap: var(--space-3);
   }
 
-  h3 {
+  h4 {
     margin: 0;
     font-size: var(--font-size-lg);
     font-weight: 600;
@@ -111,7 +111,7 @@
 
   dl {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
     gap: 14px var(--space-6);
     margin: 0;
   }
@@ -147,5 +147,13 @@
 
   .warn .note {
     color: #f2e2b0;
+  }
+  @container (max-width:420px) {
+    .panel {
+      padding: 12px;
+    }
+    .action {
+      margin-left: 0;
+    }
   }
 </style>

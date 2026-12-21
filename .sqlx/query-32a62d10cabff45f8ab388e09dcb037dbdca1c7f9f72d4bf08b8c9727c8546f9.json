@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT json_object(\n              'id', p.id, 'owner_id', p.owner_id, 'name', p.name, 'description', p.description,\n              'kind', p.kind, 'shared', p.shared, 'cover_kind', p.cover_kind,\n              'cover_ref', p.cover_ref, 'cover_hash', p.cover_hash, 'rules', json(p.rules),\n              'sort', p.sort, 'limit_n', p.limit_n, 'created_at', p.created_at,\n              'updated_at', p.updated_at, 'cover_id', p.cover_id,\n              'covers', json((SELECT json_group_array(json_object(\n                   'id', c.id, 'playlist_id', c.playlist_id, 'user_id', c.user_id,\n                   'source', c.source, 'file', c.file, 'hash', c.hash,\n                   'description', c.description, 'prompt', c.prompt, 'provider', c.provider,\n                   'model', c.model, 'original_name', c.original_name, 'created_at', c.created_at))\n                   FROM (SELECT * FROM playlist_covers WHERE playlist_id=p.id\n                         ORDER BY created_at, id) AS c)),\n              'tracks', json((SELECT json_group_array(json_object(\n                             'track_id', e.track_id, 'path', e.path, 'added_at', e.added_at))\n                         FROM (SELECT pt.track_id, t.path, pt.added_at FROM playlist_tracks AS pt\n                               LEFT JOIN tracks AS t ON t.id = pt.track_id\n                               WHERE pt.playlist_id = p.id ORDER BY pt.position) AS e))\n           ) AS \"row!: String\"\n           FROM playlists AS p ORDER BY p.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "row!: String",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "32a62d10cabff45f8ab388e09dcb037dbdca1c7f9f72d4bf08b8c9727c8546f9"
+}

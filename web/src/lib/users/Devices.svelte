@@ -5,7 +5,6 @@
   import { toast } from '../components/toast.svelte';
   import { m } from '../paraglide/messages';
   import { deviceMeta, deviceWhen } from './labels';
-  import Panel from './Panel.svelte';
   import { devicesQuery, failed, refresh, type Device } from './users';
 
   /**
@@ -46,12 +45,8 @@
   }
 </script>
 
-<Panel title={m.users_devices()}>
-  {#snippet aside()}
-    {#if list.length > 0}
-      <Button variant="ghost" onclick={endAll}>{m.users_logout_all()}</Button>
-    {/if}
-  {/snippet}
+<section aria-labelledby="devices-title">
+  <h3 id="devices-title">{m.users_devices()}</h3>
   {#if devices.isSuccess && list.length === 0}
     <p class="muted">{m.users_no_devices()}</p>
   {:else}
@@ -72,12 +67,16 @@
       {/each}
     </ul>
   {/if}
-</Panel>
+  {#if list.length > 0}
+    <Button variant="ghost" onclick={endAll}>{m.users_logout_all()}</Button>
+  {/if}
+</section>
 
 <style>
   ul {
     display: flex;
     flex-direction: column;
+    gap: 8px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -87,23 +86,28 @@
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    padding: 10px 0;
-    border-top: 1px solid var(--white-06);
+    padding: 10px 12px;
+    border-radius: var(--radius-xl);
+    background: var(--white-04);
+    flex-wrap: wrap;
   }
 
   .icon {
     display: grid;
     place-items: center;
-    width: 36px;
-    height: 36px;
-    border-radius: var(--radius-lg);
-    background: var(--white-05);
     color: var(--text-muted);
+  }
+
+  section :global(.btn) {
+    font-size: var(--font-size-md);
+    padding-inline: 10px;
+    max-width: 100%;
+    white-space: normal;
   }
 
   .text {
     display: flex;
-    flex: 1;
+    flex: 1 1 100px;
     flex-direction: column;
     min-width: 0;
   }

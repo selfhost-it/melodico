@@ -1,0 +1,105 @@
+{
+  "alternate_names": [
+    "Dzhon R. R. Tolkin",
+    "J. R. R. Tolkien",
+    "J. R. R. Tolkiën",
+    "J. R.R. Tolkien",
+    "John R. R. Tolkien",
+    "John Ronald Reuel Tolkien",
+    "Tolkien",
+    "Yue Han Luo Na De Rui Er Tuo Er Jin",
+    "J.R.R Tolkien",
+    "J.R.R. TOLKIEN",
+    "Tolkien, J. R. R. (John Ronald Reuel)"
+  ],
+  "personal_name": "J. R. R. Tolkien",
+  "type": {
+    "key": "/type/author"
+  },
+  "death_date": "2 September 1973",
+  "photos": [
+    6155606,
+    6433524,
+    6433525,
+    6433526,
+    5731377,
+    -1
+  ],
+  "links": [
+    {
+      "title": "The Tolkien Society",
+      "url": "http://www.tolkiensociety.org/index.html",
+      "type": {
+        "key": "/type/link"
+      }
+    },
+    {
+      "title": "The Official Website of the JRR Tolkien Estate",
+      "url": "http://www.tolkienestate.com/",
+      "type": {
+        "key": "/type/link"
+      }
+    },
+    {
+      "title": "TheOneRing.com",
+      "url": "http://www.theonering.com/",
+      "type": {
+        "key": "/type/link"
+      }
+    },
+    {
+      "title": "Planet Tolkien",
+      "url": "http://www.planet-tolkien.com/",
+      "type": {
+        "key": "/type/link"
+      }
+    },
+    {
+      "title": "The Tolkien Library: Collecting Tolkien books",
+      "url": "http://www.tolkienlibrary.com/",
+      "type": {
+        "key": "/type/link"
+      }
+    },
+    {
+      "title": "Tolkien Gateway - The J.R.R. Tolkien encyclopedia",
+      "url": "https://tolkiengateway.net",
+      "type": {
+        "key": "/type/link"
+      }
+    }
+  ],
+  "name": "J.R.R. Tolkien",
+  "key": "/authors/OL26320A",
+  "entity_type": "person",
+  "bio": "John Ronald Reuel Tolkien (1892-1973) was a major scholar of the English language, specialising in Old and Middle English. Twice Professor of Anglo-Saxon (Old English) at the University of Oxford, he also wrote a number of stories, including most famously The Hobbit (1937) and The Lord of the Rings (1954-1955), which are set in a pre-historic era in an invented version of the world which he called by the Middle English name of Middle-earth. This was peopled by Men (and women), Elves, Dwarves, Trolls, Orcs (or Goblins) and of course Hobbits. He has regularly been condemned by the Eng. Lit. establishment, with honourable exceptions, but loved by literally millions of readers worldwide.\r\n\r\nIn the 1960s he was taken up by many members of the nascent \"counter-culture\" largely because of his concern with environmental issues. In 1997 he came top of three British polls, organised respectively by Channel 4 / Waterstone's, the Folio Society, and SFX, the UK's leading science fiction media magazine, amongst discerning readers asked to vote for the greatest book of the 20th century. \r\n\r\n([Source][1])\r\n\r\n\r\n  [1]: http://www.tolkiensociety.org/tolkien/biography.html",
+  "title": "(John Ronald Reuel)",
+  "remote_ids": {
+    "viaf": "95218067",
+    "storygraph": "ab1242c9-8f9b-475c-845f-ea406db30ebc",
+    "amazon": "B000ARC6KA",
+    "wikidata": "Q892",
+    "isni": "0000000121441970",
+    "goodreads": "656983",
+    "project_gutenberg": "42379",
+    "musicbrainz": "97f3efea-558f-4137-9e4c-8a2fcec3c2d4",
+    "bookbrainz": "4e8f8704-7c34-4a00-8ce5-f02bf26ca7df",
+    "imdb": "nm0866058",
+    "lc_naf": "n79005673",
+    "librarything": "tolkienjrr",
+    "librivox": "1536",
+    "opac_sbn": "CFIV015811"
+  },
+  "fuller_name": "John Ronald Reuel Tolkien",
+  "birth_date": "3 January 1892",
+  "latest_revision": 63,
+  "revision": 63,
+  "created": {
+    "type": "/type/datetime",
+    "value": "2008-04-01T03:28:50.625462"
+  },
+  "last_modified": {
+    "type": "/type/datetime",
+    "value": "2026-07-15T21:04:07.836456"
+  }
+}

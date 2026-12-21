@@ -10,6 +10,7 @@ const users = ['users'] as const;
  */
 export const keys = {
   albums: ['albums'],
+  audiobooks: ['library', 'audiobooks'],
   // The Albums page: every page of up to 8,000 albums, out of the root of the albums.
   albumList: ['album-list'],
   artists: ['artists'],
@@ -55,12 +56,19 @@ export const invalidations: Record<string, readonly QueryKey[]> = {
   'library.changed': library,
   // A rating, favorite or disabled track shows in the lists and pages of albums, artists and tracks,
   // and in the tracks of the playlists. The album list is patched instead (patchAlbumList).
-  'userdata.changed': [keys.albums, keys.artists, keys.tracks, keys.search, keys.playlists],
+  'userdata.changed': [
+    keys.audiobooks,
+    keys.albums,
+    keys.artists,
+    keys.tracks,
+    keys.search,
+    keys.playlists
+  ],
   'playlist.changed': [keys.playlists, keys.home],
   // The server info says which features are on, Deezer among them.
   'settings.changed': [keys.settings, keys.server],
   'job.finished': [keys.jobs],
-  // Who plays what: "Connessi ora" on the Users page.
+  // Refresh online status on user cards when playback changes.
   'nowplaying.changed': [keys.userList]
 };
 

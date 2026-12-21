@@ -98,6 +98,26 @@ test('a station plays and stops, and "Sorprendimi" plays one never heard', async
   await checkA11y(page);
 });
 
+test('the player follows the order of the stations on the map', async ({ page, browserName }) => {
+  await newUser(page, `radio-order-${browserName}`);
+  await catalog(page);
+  const audio = tone();
+  await page.route('**/api/radio/stations/*/stream', (route) =>
+    route.fulfill({ body: audio, contentType: 'audio/mpeg' })
+  );
+  await mute(page, browserName === 'firefox');
+  await page.goto('/radio');
+  const fresh = page.getByRole('region', { name: '6 stazioni nel mondo' });
+  await fresh.getByRole('button', { name: 'Ascolta Roma Jazz' }).click();
+  await page.getByRole('button', { name: /^Apri il player/ }).click();
+  const panel = page.locator('#player-panel');
+  await panel.getByRole('button', { name: 'Stazione successiva' }).click();
+  await expect(panel.locator('.title')).toHaveText('Harbor FM');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect(panel.locator('.title')).toHaveText('Roma Jazz');
+  await checkA11y(page);
+});
+
 test.describe('personal stations', () => {
   // The server refuses a URL that answers no audio: the browser logs the 422.
   test.use({ expectedErrors: [/status of 422/] });

@@ -3,7 +3,7 @@
 //! style that every prompt ends with, whatever the user wrote. See docs/playlists.md, "Covers".
 
 use super::cover::track_ids;
-use super::{Error, owned};
+use super::{Error, cover_owned};
 use crate::db::Db;
 
 /// The instructions every cover prompt ends with: the user cannot take them away.
@@ -26,18 +26,17 @@ pub struct CoverFacts {
     pub genres: Vec<String>,
 }
 
-/// The facts of the playlist `id` of `user`: `NotFound` if the user cannot see it, `NotOwner` if
-/// it is shared by another.
-pub async fn cover_facts(db: &Db, user: i64, id: i64) -> Result<CoverFacts, Error> {
-    let smart = {
+/// Use the playlist owner's library for smart rules, even for an admin.
+pub async fn cover_facts(db: &Db, user: i64, admin: bool, id: i64) -> Result<CoverFacts, Error> {
+    let playlist = {
         let mut conn = db.read().acquire().await?;
-        owned(&mut conn, user, id).await?.smart
+        cover_owned(&mut conn, user, admin, id).await?
     };
     let row = sqlx::query!("SELECT name, description FROM playlists WHERE id = ?", id)
         .fetch_optional(db.read())
         .await?
         .ok_or(Error::NotFound)?;
-    let ids = track_ids(db, id, user, smart).await?;
+    let ids = track_ids(db, id, playlist.owner, playlist.smart).await?;
     let genres = sqlx::query_scalar!(
         r#"SELECT g.name AS "name!" FROM json_each(?1) AS j
            JOIN tracks AS t ON t.id = j.value AND t.missing_since IS NULL
@@ -56,24 +55,39 @@ pub async fn cover_facts(db: &Db, user: i64, id: i64) -> Result<CoverFacts, Erro
     })
 }
 
+#[derive(Clone, Copy)]
+pub enum Language {
+    English,
+    Italian,
+}
+
 /// The draft of the prompt: the part the user sees and may change. The mood comes from the genres,
 /// the name and the description: the library has no mood of its own.
-pub fn draft(facts: &CoverFacts) -> String {
-    let mut lines = vec![format!(
-        "Cover art for the music playlist \"{}\".",
-        facts.name.trim()
-    )];
+pub fn draft(facts: &CoverFacts, language: Language) -> String {
+    let name = facts.name.trim();
+    let (title, about, genres, mood) = match language {
+        Language::English => (
+            format!(r#"Cover art for the music playlist "{name}"."#),
+            "About the playlist",
+            "Main genres",
+            "Mood: the atmosphere of this music, told with colors, shapes, light and texture.",
+        ),
+        Language::Italian => (
+            format!("Copertina per la playlist musicale «{name}»."),
+            "Descrizione della playlist",
+            "Generi principali",
+            "Atmosfera: racconta lo spirito di questa musica con colori, forme, luce e materiali.",
+        ),
+    };
+    let mut lines = vec![title];
     let description = facts.description.trim();
     if !description.is_empty() {
-        lines.push(format!("About the playlist: {description}"));
+        lines.push(format!("{about}: {description}"));
     }
     if !facts.genres.is_empty() {
-        lines.push(format!("Main genres: {}.", facts.genres.join(", ")));
+        lines.push(format!("{genres}: {}.", facts.genres.join(", ")));
     }
-    lines.push(
-        "Mood: the atmosphere of this music, told with colors, shapes, light and texture."
-            .to_owned(),
-    );
+    lines.push(mood.to_owned());
     let draft = lines.join("\n");
     draft.chars().take(PROMPT_MAX).collect()
 }

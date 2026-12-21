@@ -56,7 +56,8 @@ impl Stored {
 
 pub(super) async fn read(db: &mut SqliteConnection) -> sqlx::Result<Vec<Stored>> {
     let books = sqlx::query_as::<_, (i64, String, bool, String, String, i64)>(
-        "SELECT id, folder_path, missing_since IS NULL, title, authors, duration_ms FROM audiobooks",
+        "SELECT id, folder_path, missing_since IS NULL, title,
+         coalesce(json_extract(file_values, '$.authors'), authors), duration_ms FROM audiobooks",
     )
     .fetch_all(&mut *db)
     .await?;
@@ -191,13 +192,18 @@ pub(super) async fn save(
     let meta = &book.meta;
     let id = sqlx::query_scalar::<_, i64>(
         "INSERT INTO audiobooks (id, folder_path, title, authors, narrators, series, series_index,
-          year, genre, description, cover_source, cover_ref, cover_hash, duration_ms, format_summary, kind)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          year, genre, description, cover_source, cover_ref, cover_hash, dominant_color,
+          duration_ms, format_summary, kind, file_values)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                 json_object('authors',json(?),'year',?,'description',?))
          ON CONFLICT(id) DO UPDATE SET folder_path=excluded.folder_path, title=excluded.title,
-          authors=excluded.authors, narrators=excluded.narrators, series=excluded.series,
-          series_index=excluded.series_index, year=excluded.year, genre=excluded.genre,
-          description=excluded.description, cover_source=excluded.cover_source, cover_ref=excluded.cover_ref,
-          cover_hash=excluded.cover_hash, duration_ms=excluded.duration_ms,
+          file_values=excluded.file_values,
+          authors=coalesce(json_extract(audiobooks.override_values,'$.authors'),excluded.authors),
+          narrators=excluded.narrators, series=excluded.series,
+          series_index=excluded.series_index, year=coalesce(json_extract(audiobooks.override_values,'$.year'),excluded.year), genre=excluded.genre,
+          description=coalesce(json_extract(audiobooks.override_values,'$.description'),excluded.description),
+          cover_source=excluded.cover_source, cover_ref=excluded.cover_ref,
+          cover_hash=excluded.cover_hash, dominant_color=excluded.dominant_color, duration_ms=excluded.duration_ms,
           format_summary=excluded.format_summary, kind=excluded.kind, missing_since=NULL
          RETURNING id",
     )
@@ -214,6 +220,7 @@ pub(super) async fn save(
     .bind(book.cover.source)
     .bind(&book.cover.reference)
     .bind(&book.cover.hash)
+    .bind(&book.cover.color)
     .bind(duration)
     .bind(if book.files.iter().all(|file| file.container() == first.container()) {
         Some(format)
@@ -221,6 +228,9 @@ pub(super) async fn save(
         None
     })
     .bind(kind)
+    .bind(serde_json::json!(&meta.authors).to_string())
+    .bind(meta.year)
+    .bind(&meta.description)
     .fetch_one(&mut *db)
     .await?;
     save_files(db, id, book).await

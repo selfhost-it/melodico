@@ -26,6 +26,7 @@ impl From<playlists::Error> for Error {
         use playlists::Error as Playlists;
         match error {
             Playlists::NotFound => Error::new(Code::NotFound, "playlist not found"),
+            Playlists::InUse => Error::new(Code::Generic, "cover in use"),
             Playlists::NotOwner => read_only("only the owner changes a playlist"),
             Playlists::Invalid(message) => Error::new(Code::Generic, message),
             Playlists::Rules(problems) => Error::new(Code::Generic, format!("{problems:?}")),

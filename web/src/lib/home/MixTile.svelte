@@ -1,10 +1,14 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
+  import { currentAlbum, nowOf, toggle } from '../albums/now';
+  import { artistName } from '../i18n/names';
+  import Mosaic from './Mosaic.svelte';
   import Cover from '../components/Cover.svelte';
   import { placeholder } from '../components/cover';
   import { m } from '../paraglide/messages';
   import PageState from '../shell/PageState.svelte';
   import { albumCover, mixText, type Mix } from './home';
-  import { playMix } from './queries';
+  import { firstAlbumQuery, playMix } from './queries';
   import RoundPlay from './RoundPlay.svelte';
   import Tile from './Tile.svelte';
 
@@ -14,13 +18,11 @@
    * when they fail, the tile says so instead of showing none.
    */
   let {
-    rows = 2,
     mixes = [],
     loading = false,
     error = false,
     onretry
   }: {
-    rows?: number;
     mixes?: Mix[];
     loading?: boolean;
     error?: boolean;
@@ -29,12 +31,29 @@
   let picked = $state(0);
   const at = $derived(mixes.length ? picked % mixes.length : 0);
   const mix = $derived(mixes[at]);
-  const text = $derived(mix && mixText(mix));
-  // Four squares: the covers of the mix, then placeholders.
-  const squares = $derived(mix ? Array.from({ length: 4 }, (_, i) => mix.covers[i] ?? null) : []);
+  const fallback = $derived(!loading && !error && !mix);
+  const first = firstAlbumQuery(() => fallback);
+  const album = $derived(fallback ? first.data : null);
+  const now = $derived(album ? nowOf(album.id, currentAlbum()) : undefined);
+  const playing = $derived(now === 'playing');
+  const text = $derived(
+    mix
+      ? mixText(mix)
+      : album
+        ? {
+            title: album.title,
+            hint: artistName(album.artist),
+            badge: m.home_featured_album()
+          }
+        : null
+  );
+  const color = $derived(mix?.covers[0]?.dominant_color ?? album?.dominant_color);
+  const glow = $derived(
+    color ? `linear-gradient(${color}, ${color})` : text ? placeholder(text.title) : undefined
+  );
 </script>
 
-<Tile label={m.home_featured()} span={7} {rows} glow={text ? placeholder(text.title) : undefined}>
+<Tile label={m.home_featured()} {glow}>
   {#snippet aside()}
     {#if mixes.length > 1}
       <div class="dots" role="group" aria-label={m.home_featured()}>
@@ -51,35 +70,47 @@
       </div>
     {/if}
   {/snippet}
-  <PageState {loading} {error} {onretry}>
-    {#if mix && text}
+  <PageState
+    loading={loading || (fallback && first.isPending)}
+    error={error || (fallback && first.isError)}
+    onretry={fallback ? () => first.refetch() : onretry}
+  >
+    {#if text}
       <p class="badge">{text.badge}</p>
       <div class="body">
         <div class="art">
           <div class="covers">
-            {#each squares as cover, i (i)}
-              <Cover
-                src={cover ? albumCover(cover.album_id, cover.cover_hash, 256) : undefined}
-                seed={`${text.title} ${cover?.album_id ?? i}`}
-              />
-            {/each}
+            {#if album}
+              <Cover src={albumCover(album.id, album.cover_hash, 512)} seed={album.title} />
+            {:else if mix}
+              <Mosaic {mix} />
+            {/if}
           </div>
           <span class="play">
             <RoundPlay
-              label={m.action_play({ title: text.title })}
+              label={playing
+                ? m.action_pause({ title: text.title })
+                : m.action_play({ title: text.title })}
+              icon={playing ? 'pause' : 'play'}
               size={60}
-              onclick={() => void playMix(mix)}
+              onclick={() => (album ? toggle({ ...album, kind: 'album' }, now) : void playMix(mix))}
             />
           </span>
         </div>
         <div class="text">
-          <h3>{text.title}</h3>
-          <p class="hint">{text.hint}</p>
-          <p class="meta">{m.tracks_count({ count: mix.track_count })}</p>
-          <div class="chips">
-            <span class="chip">{m.home_mix_chip()}</span>
-            <span class="chip outline">{m.home_mix_daily()}</span>
-          </div>
+          <h3>
+            {#if album}<a href={resolve('/(app)/albums/[id]', { id: String(album.id) })}>
+                {text.title}
+              </a>{:else}{text.title}{/if}
+          </h3>
+          {#if text.hint}<p class="hint">{text.hint}</p>{/if}
+          <p class="meta">{m.tracks_count({ count: album?.track_count ?? mix.track_count })}</p>
+          {#if mix}
+            <div class="chips">
+              <span class="chip">{m.home_mix_chip()}</span>
+              <span class="chip outline">{m.home_mix_daily()}</span>
+            </div>
+          {/if}
         </div>
       </div>
     {:else}
@@ -94,13 +125,12 @@
 <style>
   .dots {
     display: flex;
-    gap: 2px;
   }
 
   .dots button {
     display: grid;
     place-items: center;
-    width: 32px;
+    width: 44px;
     height: 44px;
     border: 0;
     background: none;
@@ -139,16 +169,15 @@
 
   .art {
     position: relative;
-    flex: 0 1 300px;
+    flex: 0 1 252px;
+    max-width: 252px;
     min-width: 0;
   }
 
   .covers {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     overflow: hidden;
     border-radius: 18px;
-    box-shadow: var(--shadow-cover);
+    box-shadow: 0 30px 60px rgb(0 0 0 / 0.5);
   }
 
   .covers :global(.cover) {
@@ -176,6 +205,12 @@
     font-size: 2.875rem;
     line-height: 0.95;
     text-wrap: balance;
+    overflow-wrap: anywhere;
+    letter-spacing: -0.03em;
+  }
+  h3 a {
+    display: inline-block;
+    min-height: 44px;
   }
 
   .empty h3 {
@@ -185,6 +220,7 @@
   .hint {
     margin: 0;
     color: var(--text-2);
+    overflow-wrap: anywhere;
     font-size: var(--font-size-lg);
   }
 

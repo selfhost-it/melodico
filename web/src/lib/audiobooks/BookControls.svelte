@@ -1,11 +1,14 @@
 <script lang="ts">
+  import Select from '../components/Select.svelte';
   import Icon from '../components/Icon.svelte';
   import { numberFormat } from '../i18n/format';
   import { m } from '../paraglide/messages';
   import { getLocale } from '../paraglide/runtime';
   import { addBookmark } from './api';
   import { listen } from './listen.svelte';
-  import { appBook, destination, speeds, type BookMove } from './player.svelte';
+  import { speeds } from './book-prefs';
+  import { appBook } from './player.svelte';
+  import { destination, type BookMove } from './navigation';
   import type { AudiobookDetail } from './types';
 
   /** Shared by the library and the expanded player. A preview only starts on an explicit action. */
@@ -26,33 +29,44 @@
   const position = $derived(active ? player.position : (detail.book.progress?.position_ms ?? 0));
   const rate = (speed: number) => numberFormat(getLocale(), {}).format(speed) + '×';
 
+  const skips = $derived(player.preferences.skips);
+  const options = $derived(speeds.map((speed) => ({ value: String(speed), label: rate(speed) })));
+
   function move(action: BookMove) {
     if (active) return player.move(action);
-    const at = destination(detail, position, action);
+    const at = destination(detail, position, action, skips);
     if (at !== undefined) player.play(detail, at);
   }
 </script>
 
 {#snippet skip(forward: boolean)}
+  {@const seconds = numberFormat(getLocale(), {}).format(forward ? skips.forward : skips.back)}
   <button
     type="button"
-    class="btn btn-icon skip"
-    aria-label={forward ? m.book_player_forward() : m.book_player_back()}
+    class="btn btn-icon"
+    aria-label={forward ? m.book_player_forward({ seconds }) : m.book_player_back({ seconds })}
     aria-keyshortcuts={forward ? 'ArrowRight' : 'ArrowLeft'}
     onclick={() => move(forward ? 'forward' : 'back')}
   >
-    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
       <path
-        d="M3 9A10.5 10.5 0 1 1 3 16M3 3v6h6"
-        transform={forward ? 'translate(26) scale(-1 1)' : undefined}
+        d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"
+        transform={forward ? 'translate(24) scale(-1 1)' : undefined}
         stroke="currentColor"
         stroke-width="1.7"
         fill="none"
         stroke-linecap="round"
         stroke-linejoin="round"
       />
-      <text x="13" y="17" text-anchor="middle" fill="currentColor" font-size="10" font-weight="700">
-        {forward ? 30 : 15}
+      <text
+        x="12"
+        y="15.2"
+        text-anchor="middle"
+        fill="currentColor"
+        font-size="7.5"
+        font-weight="700"
+      >
+        {seconds}
       </text>
     </svg>
   </button>
@@ -92,30 +106,21 @@
   {@render skip(true)}
 </div>
 <div class="tools">
-  <select
-    class="btn btn-secondary num"
-    aria-label={m.book_player_speed()}
-    value={player.speed}
-    onchange={(e) => player.setSpeed(Number(e.currentTarget.value))}
-  >
-    {#each speeds as speed (speed)}
-      <option value={speed}>{rate(speed)}</option>
-    {/each}
-  </select>
+  <Select
+    label={m.book_player_speed()}
+    hideLabel
+    items={options}
+    bind:value={
+      () => String(player.preferences.speedFor(detail.book)),
+      (v) => player.setSpeed(Number(v), detail.book)
+    }
+  />
   <button
     type="button"
     class="btn btn-secondary"
-    onclick={() => (onmark ? onmark() : addBookmark(detail.book.id, position))}
+    onclick={() => (onmark ? onmark() : addBookmark(detail, position))}
   >
-    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-      <path
-        d="M3 2h10v12L8 10l-5 4Z"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.5"
-        stroke-linejoin="round"
-      />
-    </svg>
+    <Icon name="bookmark" size={14} />
     {m.book_player_mark()}
   </button>
 </div>
@@ -128,6 +133,8 @@
     justify-content: space-between;
   }
   .transport .btn {
+    width: 44px;
+    min-height: 44px;
     color: var(--text);
   }
   .transport .play {
@@ -135,22 +142,23 @@
     min-height: 56px;
     color: var(--on-accent);
   }
-  .skip {
-    width: 48px;
-    min-height: 48px;
-  }
   .tools {
     gap: 8px;
     flex-wrap: wrap;
   }
-  .tools .btn {
+  .tools :global(.btn) {
+    gap: 6px;
+    min-height: 34px;
     padding: 0 12px;
-    border-color: var(--white-14);
-    font-size: var(--font-size-md);
+    border-color: var(--white-12);
+    background: transparent;
+    color: var(--text-2);
+    font-size: var(--font-size-sm);
+    font-weight: 600;
   }
-  option {
-    color: var(--text);
-    background: var(--surface-raised);
+  .tools :global(.select svg) {
+    width: 14px;
+    height: 14px;
   }
   @media (min-width: 600px) {
     .large .play {

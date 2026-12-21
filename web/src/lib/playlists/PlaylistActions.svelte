@@ -16,15 +16,19 @@
   import { change, copyPlaylist, editPlaylist } from './edit';
   import EditDialog from './EditDialog.svelte';
   import { tracksIn } from './page';
-  import type { Playlist } from './queries';
+  import { markPlayed, type Playlist } from './queries';
 
   /**
    * The actions of a playlist page: "Riproduci" and "Casuale" for all; for the owner "Aggiungi brani"
    * (manual playlist) or "Modifica regole" (smart playlist), and "Condividi" (with the permission
    * share_playlists); "Salva una copia" of a playlist shared by another user; "Azioni" (rename,
-   * delete) for the owner.
+   * delete) for the owner, and cover editing for the owner and admins of shared playlists.
    */
-  let { playlist, me }: { playlist: Playlist; me: Me | undefined } = $props();
+  let {
+    playlist,
+    me,
+    changeCover
+  }: { playlist: Playlist; me: Me | undefined; changeCover?: () => void } = $props();
 
   const manual = $derived(playlist.kind === 'manual');
   const canShare = $derived(!!me?.permissions.includes('share_playlists'));
@@ -37,7 +41,7 @@
     const player = appPlayer();
     if (shuffle) player.setShuffle(true);
     // "Casuale" starts from a track at random, as on the album page, so the first one changes too.
-    player.play(available, shuffle ? shuffleStart(available) : 0);
+    if (player.play(available, shuffle ? shuffleStart(available) : 0)) void markPlayed(playlist.id);
   }
 
   async function share() {
@@ -55,10 +59,16 @@
     await goto(resolve('/(app)/playlists/[id]', { id: String(copied.id) }));
   }
 
-  const menu: MenuItem[] = $derived([
-    { label: m.playlist_rename(), icon: 'edit', onSelect: () => (editing = true) },
-    { label: m.playlist_delete(), icon: 'trash', onSelect: () => (deleting = true) }
-  ]);
+  const menu = $derived.by(() => {
+    const items: MenuItem[] = [];
+    if (changeCover) items.push({ label: m.cover_change(), icon: 'image', onSelect: changeCover });
+    if (playlist.mine)
+      items.push(
+        { label: m.playlist_rename(), icon: 'edit', onSelect: () => (editing = true) },
+        { label: m.playlist_delete(), icon: 'trash', onSelect: () => (deleting = true) }
+      );
+    return items;
+  });
 </script>
 
 <div class="actions">
@@ -92,7 +102,7 @@
   {#if !playlist.mine && can(me).contribute}
     <Button size="lg" icon="plus" onclick={() => void copy()}>{m.playlist_copy()}</Button>
   {/if}
-  {#if playlist.mine}
+  {#if menu.length}
     <DropdownMenu label={m.playlist_actions()} items={menu} />
   {/if}
 </div>

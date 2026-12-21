@@ -8,11 +8,11 @@ async fn the_facts_have_the_name_the_description_and_the_main_genres() {
     let id = create(&db, 1, "Sera", "Per le sere d'inverno")
         .await
         .unwrap();
-    let empty = cover_facts(&db, 1, id).await.unwrap();
+    let empty = cover_facts(&db, 1, false, id).await.unwrap();
     assert_eq!(empty.genres, Vec::<String>::new());
     // Both tracks have Jazz as their main genre; Soul is only the second genre of track 1.
     add(&db, 1, id, &[1, 2], None).await.unwrap();
-    let facts = cover_facts(&db, 1, id).await.unwrap();
+    let facts = cover_facts(&db, 1, false, id).await.unwrap();
     assert_eq!(
         facts,
         CoverFacts {
@@ -21,8 +21,8 @@ async fn the_facts_have_the_name_the_description_and_the_main_genres() {
             genres: vec!["Jazz".to_owned()],
         }
     );
-    // Only the owner asks for a cover.
-    assert_eq!(cover_facts(&db, 2, id).await, Err(Error::NotFound));
+    // Even admins cannot see a private playlist.
+    assert_eq!(cover_facts(&db, 2, true, id).await, Err(Error::NotFound));
 }
 
 #[test]
@@ -32,7 +32,11 @@ fn the_draft_names_the_playlist_its_description_its_genres_and_the_mood() {
         description: "Per le sere d'inverno".to_owned(),
         genres: vec!["Jazz".to_owned(), "Soul".to_owned()],
     };
-    let text = draft(&facts);
+    let text = draft(&facts, Language::English);
+    let italian = draft(&facts, Language::Italian);
+    assert!(italian.contains("Generi principali: Jazz, Soul."));
+    assert!(italian.contains("Copertina per la playlist musicale «Sera»."));
+    assert!(!italian.contains(COVER_RULES));
     assert!(text.contains("\"Sera\""), "{text}");
     assert!(text.contains("Per le sere d'inverno"), "{text}");
     assert!(text.contains("Main genres: Jazz, Soul."), "{text}");
@@ -44,7 +48,7 @@ fn the_draft_names_the_playlist_its_description_its_genres_and_the_mood() {
         genres: vec![],
         ..facts
     };
-    let bare = draft(&bare);
+    let bare = draft(&bare, Language::English);
     assert!(!bare.contains("About"), "{bare}");
     assert!(!bare.contains("genres"), "{bare}");
 }

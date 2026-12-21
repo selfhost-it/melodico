@@ -68,6 +68,8 @@ pub struct Config {
     #[serde(default)]
     pub deezer: Deezer,
     #[serde(default)]
+    pub openlibrary: OpenLibrary,
+    #[serde(default)]
     pub jobs: Jobs,
     #[serde(default)]
     pub metrics: Metrics,
@@ -257,4 +259,16 @@ fn default_display_name() -> String {
 
 fn default_scopes() -> Vec<String> {
     ["openid", "profile", "email"].map(str::to_owned).to_vec()
+}
+
+/// Addresses and optional operator contact sent to Open Library.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct OpenLibrary {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub api_url: Option<Url>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub covers_url: Option<Url>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contact: Option<String>,
 }

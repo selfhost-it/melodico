@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE ai_usage SET count=count-1\n        WHERE user_id=? AND function=? AND day=? AND count>1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "59c33535599999dac28707383b615903bbdf0012846bac9abf8a52d285606171"
+}

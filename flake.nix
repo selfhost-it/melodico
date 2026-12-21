@@ -91,6 +91,7 @@
                   nodejs_24
                   pnpm
                   ffmpeg
+                  pulseaudio # Virtual output for Firefox Web Audio tests.
                   sqlite
                   jq
                   curl
@@ -108,6 +109,7 @@
               PLAYWRIGHT_BROWSERS_PATH = pkgs.playwright-driver.browsers;
               PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1";
               PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS = "true";
+              PLAYWRIGHT_PULSE_LIB = pkgs.lib.makeLibraryPath [ pkgs.libpulseaudio ];
               # Hosts without fontconfig or a GPU driver (build machines, CI): Chromium needs fonts
               # to lay out text, WebKit (WPE) needs an EGL driver, here Mesa's software one.
               FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };

@@ -110,7 +110,9 @@ test('"Crea una playlist" and the sidebar add playlists with free names', async 
 test('a listener sees the shared playlists and creates none', async ({ page, browser }) => {
   await newUser(page, 'pl-owner');
   const name = `Condivisa ${Date.now()}`;
-  const id = await create(page, name, await someTracks(page, 2));
+  // Every sidebar sees this playlist until teardown. Keep it empty so deleting its owner
+  // cannot race another test fetching its collage.
+  const id = await create(page, name);
   const shared = await page.request.patch(`/api/playlists/${id}`, {
     data: { shared: true },
     headers: origin

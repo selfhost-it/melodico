@@ -191,7 +191,7 @@
               {/snippet}
             </RadioMap>
             <FreshStations spot={now}>
-              {#snippet actions(station)}<StationActions {station} />{/snippet}
+              {#snippet actions(station, list)}<StationActions {station} {list} />{/snippet}
             </FreshStations>
           </div>
           <p id="radio-map-keys" class="keys">{m.radio_map_keys()}</p>

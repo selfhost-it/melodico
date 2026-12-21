@@ -8,20 +8,21 @@ covers, artist pictures and radio logos come through the server.
 
 ## Every connection
 
-This list covers every HTTP client in the code: `melodico_providers` (Deezer, radio-browser, AI),
+This list covers every HTTP client in the code: `melodico_providers` (Deezer, Open Library, radio-browser, AI),
 `melodico_media` (radio streams and logos) and `melodico_server::oidc`. With none of these features in
 use, melodico makes no connection to the Internet.
 
 | Service | When | What it sends |
 | --- | --- | --- |
 | Deezer, `api.deezer.com` and its image servers | A user with the permission to edit metadata searches Deezer for an album or an artist, compares an album, imports it, or looks for an artist picture. Nothing in the background; never when "Deezer" is off in the Settings | The words searched and the Deezer ids chosen. Answers and images stay in `data_dir/deezer`, so a second import asks only for what is missing |
+| Open Library, `openlibrary.org`, `covers.openlibrary.org` and image redirects to `archive.org` | A user with Audiobooks and permission to edit metadata searches, views result covers, compares, imports or refreshes book metadata and author photos while Open Library is enabled | Search words, ISBN, selected ids and User-Agent with the configured contact if set. Responses and images stay in `data_dir/openlibrary` |
 | radio-browser, `*.api.radio-browser.info` | The catalog update: every week (setting `schedule.radio`, Sunday at 05:00 by default) and when an admin asks for it through "Aggiorna ora" on the Radio page (`POST /api/admin/radio/catalog`). The server names come from the DNS of `all.api.radio-browser.info` | A request for the list of stations |
 | radio-browser, click count | A user starts a station of the catalog: one click on `/json/url/{uuid}`, at most once an hour for each user and station | The id of the station, from the address of the server. radio-browser ranks the stations by their clicks |
 | Radio stations | A user plays a station: the server reads the stream and passes it on. Also when a user adds or tries a station of their own | A request for the stream, from the address of the server: the station never sees the listener |
 | Radio logos | Someone looks at a station whose logo is not in the cache yet; a failed logo is tried again after 24 hours | A request for the image, from the address of the server |
-| AI providers: OpenAI, Google, Anthropic, xAI, Moonshot, or your Ollama | Only for the providers whose key (or URL) the operator set. A user with the AI permission asks for a generated playlist cover, after an admin accepted the costs of the provider | The prompt of the cover, which melodico drafts from the name and description of the playlist and its three most frequent genres, and the user can change; when a text model is set for the prompt, it writes the draft again first, as a second call. The provider charges the call to whoever owns the key ([ai.md](ai.md)) |
-| AI providers, list of models | An admin opens Settings → Connections or presses "Check again", or picks a model in Settings → AI | A request for the list of models, with the key. Free, and no data of the library |
-| OIDC identity provider (Authentik, for example) | Only with an `[oidc]` section. At start and until it answers: the discovery document and the keys. At each sign-in with the provider: the code exchange, and userinfo when the ID token lacks the email or the name. When an admin opens Settings → Connections or presses "Check again": the discovery document | The client id and secret and the code of the sign-in, as OIDC requires |
+| AI providers: OpenAI, Google, Anthropic, xAI, Moonshot, or your Ollama | Only for the providers whose key (or URL) the operator set. A user with the AI permission asks for a generated playlist cover, after an admin accepted the costs of the provider | The image model receives the description the user submits and fixed style rules. If the user asks for a suggestion and a text model is configured, that model receives a draft using the playlist name, description and up to three main genres. The provider charges the call to whoever owns the key ([ai.md](ai.md)) |
+| AI providers, list of models | An admin opens Settings or presses "Check again", or picks a provider in AI and services | A request for the list of models, with the key. Free, and no data of the library |
+| OIDC identity provider (Authentik, for example) | Only with an `[oidc]` section. At start and until it answers: the discovery document and the keys. At each sign-in with the provider: the code exchange, and userinfo when the ID token lacks the email or the name. When an admin opens Settings or presses "Check again": the discovery document | The client id and secret and the code of the sign-in, as OIDC requires |
 
 The browser of a user who signs in with OIDC also visits the identity provider: that is the sign-in itself.
 
@@ -35,6 +36,17 @@ The browser of a user who signs in with OIDC also visits the identity provider: 
   ([metrics.md](metrics.md)).
 - Each user can export their own data as JSON ([export.md](export.md)).
 
+## Listening history
+
+Choose Preferences from the user menu and find Listening history. Turning off listening stats on
+Home freezes the week and rhythm. The server keeps recording plays for play counts, smart
+playlists and Subsonic apps. Turning stats back on includes those plays.
+
+Choose Clear history and confirm to remove your music plays, totals and last play times for
+playlists from the live database. The sidebar returns to its default order, with the last edited
+playlists first. Your playlists, favorites, ratings, radio history, audiobook progress and
+existing backups stay intact.
+
 ## Checking this list
 
 Every outgoing connection goes through `reqwest`, or through a plain TCP connection for Shoutcast v1
@@ -44,7 +56,7 @@ radio streams in `melodico_media::outbound`. To check the list against the code:
 grep -rn 'reqwest::Client\|Outbound::new\|TcpStream::connect' crates/*/src
 ```
 
-The clients are `deezer.rs` and `radio_browser.rs` in `melodico-providers`, the AI clients in
+The clients are `deezer.rs`, `openlibrary.rs` and `radio_browser.rs` in `melodico-providers`, the AI clients in
 `melodico-providers/src/ai/`, `outbound.rs` in `melodico-media` (radio streams and logos) and `oidc.rs` in
 `melodico-server`. `healthcheck.rs` connects only to melodico itself, for the health check of a
 container.

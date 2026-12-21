@@ -57,11 +57,17 @@ With the example systemd unit ([deploy/melodico.service](../deploy/melodico.serv
    ([configuration.md](configuration.md#memory)): add it under `ExecStart=`, then run `systemctl daemon-reload`.
 3. Run `systemctl restart melodico`.
 
+The unit also restarts melodico after a [database restore](backup.md#restore) exits with code 75
+(`Restart=on-failure`). Without automatic restarts, start melodico again to finish the restore.
+
 ## What happens at the first start
 
 - When the new version has migrations that the database lacks, melodico first copies the database to
   `data_dir/backups/pre-migration-<last applied migration>-<UTC time>.db`, logs the path, then migrates.
   Details: [database.md](database.md#migrations).
+- When an upgrade adds support for new tags such as ReplayGain, the next full music scan reads
+  every file once to collect them. Run "Scan now" or let the nightly scan do it. This scan can take
+  as long as the initial scan. Track ids stay the same. Subsonic apps may refresh their index once.
 - A setting that the new version no longer accepts stops the start, with exit code 1 and a message that
   names the key: `melodico: configuration: …`. Fix it as the CHANGELOG says, then start again.
 - The log shows the version at start, in the line with `listening`; `GET /healthz` and

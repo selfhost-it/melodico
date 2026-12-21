@@ -6,16 +6,22 @@
   import AlbumCard from '../../../lib/albums/AlbumCard.svelte';
   import AlbumMenu from '../../../lib/albums/AlbumMenu.svelte';
   import AlbumTable from '../../../lib/albums/AlbumTable.svelte';
-  import Genres from '../../../lib/albums/Genres.svelte';
   import { currentAlbum, nowOf } from '../../../lib/albums/now';
-  import { indexName, readState, writeState, type AlbumsState } from '../../../lib/albums/state';
-  import Summary from '../../../lib/albums/Summary.svelte';
-  import Toolbar from '../../../lib/albums/Toolbar.svelte';
+  import {
+    SORTS,
+    indexName,
+    readState,
+    writeState,
+    type AlbumsState
+  } from '../../../lib/albums/state';
   import { api, keys } from '../../../lib/api';
   import { coverColumns } from '../../../lib/components/cover';
-  import { formatHours } from '../../../lib/i18n/format';
+  import { formatHours, formatNumber } from '../../../lib/i18n/format';
   import { m } from '../../../lib/paraglide/messages';
   import ListPage from '../../../lib/shell/ListPage.svelte';
+  import ListSummary from '../../../lib/shell/ListSummary.svelte';
+  import ListFilters from '../../../lib/shell/ListFilters.svelte';
+  import ListToolbar from '../../../lib/shell/ListToolbar.svelte';
   import PageState from '../../../lib/shell/PageState.svelte';
   import { meQuery, prefsQuery, savePrefs, serverQuery } from '../../../lib/shell/session';
   import AlphabetIndex from '../../../lib/virtual/AlphabetIndex.svelte';
@@ -91,6 +97,20 @@
   });
   const genre = $derived(genres.data?.find((g) => g.id === query.genre));
 
+  const sortLabels = $derived({
+    added: m.albums_sort_added(),
+    title: m.albums_sort_title(),
+    artist: m.albums_sort_artist(),
+    year: m.albums_sort_year(),
+    plays: m.albums_sort_plays()
+  });
+  const filters = $derived([
+    { key: 'all', label: m.albums_genre_all(), count: summary.data?.albums },
+    ...(genres.data ?? [])
+      .filter((g) => g.album_count > 0)
+      .map((g) => ({ key: String(g.id), label: g.name, count: g.album_count }))
+  ]);
+
   const current = $derived(currentAlbum());
 
   // The letter index follows the title, or the artist when sorted by artist. In another sort a
@@ -124,11 +144,17 @@
 <ListPage
   title={m.nav_albums()}
   {facts}
-  genre={genre && { name: genre.name, count: genre.album_count }}
+  filter={genre && {
+    label: m.list_genre(),
+    name: genre.name,
+    count: genre.album_count,
+    clear: m.list_genre_clear({ genre: genre.name })
+  }}
   onclear={() => set({ genre: undefined })}
 >
   {#snippet controls()}
-    <Toolbar
+    <ListToolbar
+      sorts={SORTS.map((value) => ({ value, label: sortLabels[value] }))}
       sort={query.sort}
       {view}
       {size}
@@ -142,12 +168,22 @@
   {/snippet}
   {#snippet intro()}
     <div class="overview">
-      {#if summary.data}<Summary summary={summary.data} />{/if}
-      <Genres
-        genres={genres.data ?? []}
-        total={summary.data?.albums}
-        selected={query.genre}
-        onpick={(genre) => set({ genre })}
+      {#if summary.data}
+        <ListSummary
+          label={m.albums_summary()}
+          facts={[
+            [m.albums_summary_albums(), formatNumber(summary.data.albums)],
+            [m.albums_summary_tracks(), formatNumber(summary.data.tracks)],
+            [m.albums_summary_hours(), formatHours(summary.data.duration_ms)],
+            [m.albums_summary_artists(), formatNumber(summary.data.artists)]
+          ]}
+        />
+      {/if}
+      <ListFilters
+        label={m.albums_genres()}
+        items={filters}
+        selected={String(query.genre ?? 'all')}
+        onpick={(key) => set({ genre: key === 'all' ? undefined : Number(key) })}
       />
     </div>
   {/snippet}

@@ -217,3 +217,118 @@ async fn an_admin_sets_the_email_that_links_an_account_without_one() {
     assert_eq!(user_count(&app).await, 2);
     app.stop().await;
 }
+
+async fn unlink(app: &TestApp, client: &reqwest::Client, id: i64) -> (u16, Value) {
+    let response = client
+        .delete(app.url(&format!("/api/admin/users/{id}/oidc")))
+        .header("sec-fetch-site", "same-origin")
+        .send()
+        .await
+        .unwrap();
+    let status = response.status().as_u16();
+    let body: Value = response.json().await.unwrap_or(Value::Null);
+    (status, body["error"]["code"].clone())
+}
+
+async fn listed(app: &TestApp, admin: &reqwest::Client, id: i64) -> Value {
+    let list: Value = admin
+        .get(app.url("/api/admin/users"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    list["users"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|u| u["id"] == id)
+        .unwrap()
+        .clone()
+}
+
+#[tokio::test]
+async fn unlink_keeps_sessions_and_allows_a_new_link_by_verified_email() {
+    let idp = Idp::start().await;
+    let app = TestApp::start_oidc(idp.oidc().await).await;
+    let (_, admin) = app.user("giulia", "admin").await;
+    let hash = password::hash(PASSWORD);
+    let id = account(&app.db, "mario", "user", Some(&hash)).await;
+    let session = app.session(id, None, None).await;
+    assert_eq!(sign_in(&app, &idp, Person::new("mario")).await.0, "/");
+    let linked = listed(&app, &admin, id).await;
+    assert_eq!(linked["oidc"], true);
+    assert!(linked["oidc_linked_at"].as_i64().unwrap() >= linked["created_at"].as_i64().unwrap());
+    assert_eq!(unlink(&app, &session, id).await.0, 403);
+    assert_eq!(unlink(&app, &admin, id).await.0, 204);
+    let unlinked = listed(&app, &admin, id).await;
+    assert_eq!(unlinked["oidc"], false);
+    assert_eq!(unlinked.get("oidc_linked_at"), Some(&Value::Null));
+    assert_eq!(unlink(&app, &admin, id).await.0, 204);
+    assert_eq!(
+        session
+            .get(app.url("/api/auth/me"))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    let (_, profile) = sign_in(&app, &idp, Person::new("mario")).await;
+    assert_eq!(profile.unwrap()["id"], id);
+    assert_eq!(listed(&app, &admin, id).await["oidc"], true);
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn unlink_requires_an_existing_user_with_a_password() {
+    let idp = Idp::start().await;
+    let app = TestApp::start_oidc(idp.oidc().await).await;
+    let (_, admin) = app.user("giulia", "admin").await;
+    let id = account(&app.db, "mario", "user", None).await;
+    assert_eq!(sign_in(&app, &idp, Person::new("mario")).await.0, "/");
+    assert_eq!(
+        unlink(&app, &admin, id).await,
+        (409, json!("no_local_password"))
+    );
+    assert_eq!(listed(&app, &admin, id).await["oidc"], true);
+    assert_eq!(
+        unlink(&app, &admin, id + 1).await,
+        (404, json!("not_found"))
+    );
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn only_an_actual_unlink_logs_the_removed_identity() {
+    let log = tempfile::NamedTempFile::new().unwrap();
+    let subscriber = tracing_subscriber::fmt()
+        .json()
+        .with_writer(std::sync::Mutex::new(log.reopen().unwrap()))
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let idp = Idp::start().await;
+    let app = TestApp::start_oidc(idp.oidc().await).await;
+    let (admin_id, admin) = app.user("giulia", "admin").await;
+    let hash = password::hash(PASSWORD);
+    let id = account(&app.db, "mario", "user", Some(&hash)).await;
+
+    assert_eq!(unlink(&app, &admin, id).await.0, 204);
+    assert_eq!(sign_in(&app, &idp, Person::new("mario")).await.0, "/");
+    assert_eq!(unlink(&app, &admin, id).await.0, 204);
+    assert_eq!(unlink(&app, &admin, id).await.0, 204);
+    app.stop().await;
+
+    let entries: Vec<Value> = std::fs::read_to_string(log.path())
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap()["fields"].take())
+        .filter(|fields| fields["message"] == "OIDC identity unlinked")
+        .collect();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["user"], id);
+    assert_eq!(entries[0]["admin"], admin_id);
+    assert_eq!(entries[0]["issuer"], idp.issuer);
+    assert_eq!(entries[0]["subject"], "sub-mario");
+}

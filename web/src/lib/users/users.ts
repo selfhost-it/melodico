@@ -9,7 +9,6 @@ import { m } from '../paraglide/messages';
 export type User = components['schemas']['UserView'];
 export type UserList = components['schemas']['UserList'];
 export type Device = components['schemas']['DeviceView'];
-export type Track = components['schemas']['Track'];
 
 /** The users, what each library holds and the tracks that play; `nowplaying.changed` makes it stale. */
 export const usersQuery = (enabled: () => boolean) =>

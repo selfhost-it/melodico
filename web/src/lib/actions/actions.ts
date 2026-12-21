@@ -10,6 +10,7 @@ import PlaylistChoices from '../playlists/PlaylistChoices.svelte';
 import { appPlayer } from '../player/app';
 import type { QueueTrack } from '../player/queue.svelte';
 import { artistRadio, tracksOf } from '../player/sources';
+import { download } from './download';
 import { headerOf, menuOf, type Can, type Run, type Target } from './menus';
 import { setDisabled, shown } from './userdata.svelte';
 
@@ -71,14 +72,6 @@ export async function playRadio(artist: number): Promise<void> {
   const tracks = await artistRadio(artist);
   if (tracks.length) appPlayer().play(tracks);
   else toast(m.artist_radio_empty());
-}
-
-/** Saves the original file of a track, or the ZIP of an album (docs/streaming.md, "Downloads"). */
-function download(kind: 'track' | 'album', id: number): void {
-  const link = document.createElement('a');
-  link.href = `/api/${kind}s/${id}/download`;
-  link.download = '';
-  link.click();
 }
 
 const run: Run = {

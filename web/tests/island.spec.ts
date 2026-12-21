@@ -35,11 +35,45 @@ test('the island hides with an empty queue; compact, it plays and pauses', async
   await expect(top.getByRole('button', { name: 'Pausa', exact: true })).toBeVisible();
   await expect(record).toHaveCSS('animation-play-state', 'running');
   await checkA11y(page);
+  const width = () => top.locator('.fill span').evaluate((el) => el.getBoundingClientRect().width);
+  const first = await width();
+  await expect.poll(width).toBeGreaterThan(first);
+  await expect(panel(page)).toHaveCount(0);
   // "Riduci movimento": the record stands still.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(record).toHaveCSS('animation-name', 'none');
   await top.getByRole('button', { name: 'Pausa', exact: true }).click();
   await expect(top.getByRole('button', { name: 'Riproduci', exact: true })).toBeVisible();
+  const paused = await width();
+  await checkA11y(page);
+  expect(await width()).toBe(paused);
+});
+
+test('the panel uses the album color only with ambient backgrounds enabled', async ({
+  page,
+  browserName
+}) => {
+  await saveQueue(page, await listener(page, `ambient-${browserName}`, browserName));
+  await page.route(/\/api\/albums\/\d+$/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), ambient_color: '#635a43' }
+    });
+  });
+  let ambient = true;
+  await page.route('**/api/me/prefs', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), ambient } });
+  });
+  await page.goto('/albums');
+  await opener(page).click();
+  await expect(panel(page)).toHaveCSS('background-image', /linear-gradient/);
+  ambient = false;
+  await page.reload();
+  await opener(page).click();
+  await expect(panel(page)).toHaveCSS('background-image', 'none');
+  await expect(panel(page)).toHaveCSS('background-color', 'rgb(21, 21, 27)');
 });
 
 for (const width of [1440, 390]) {
@@ -114,7 +148,7 @@ test('the top bar and the album title stay reachable while scrolling the tracks'
 for (const [path, title] of [
   ['/tracks', 'Brani'],
   ['/settings', 'Impostazioni'],
-  ['/folders', 'Cartelle']
+  ['/settings/library/music', 'Impostazioni']
 ]) {
   for (const width of [1440, 390]) {
     test(`the player and compact heading stay on screen on ${path} at ${width} px`, async ({

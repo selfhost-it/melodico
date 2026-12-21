@@ -2,14 +2,16 @@
   import { untrack } from 'svelte';
   import { live } from '../api';
   import Button from '../components/Button.svelte';
-  import TextField from '../components/TextField.svelte';
   import { formatDayTime } from '../i18n/format';
   import { m } from '../paraglide/messages';
   import Section from '../profile/Section.svelte';
+  import RestoreSection from './RestoreSection.svelte';
+  import ScheduleField from './ScheduleField.svelte';
   import {
     fromSeconds,
     saveSettings,
     startJob,
+    validSchedule,
     type ServerAdminInfo,
     type Settings
   } from './settings';
@@ -18,7 +20,11 @@
    * "Backup": the time of the nightly snapshot and the copies kept, the last backup, a backup now and
    * the export of the data, which downloads once it has ended.
    */
-  let { settings, server }: { settings: Settings['backup']; server: ServerAdminInfo } = $props();
+  let {
+    settings,
+    server,
+    onrestored
+  }: { settings: Settings['backup']; server: ServerAdminInfo; onrestored: () => void } = $props();
 
   let time = $state(untrack(() => settings.time));
   let keep = $state(untrack(() => String(settings.keep)));
@@ -26,18 +32,23 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
+    if (busy || !validSchedule(event)) return;
     busy = true;
-    await saveSettings({ backup: { time, keep: Number(keep) } });
+    const saved = await saveSettings({ backup: { time, keep: Number(keep) } });
+    if (!saved) {
+      time = settings.time;
+      keep = String(settings.keep);
+    }
     busy = false;
   }
 </script>
 
 <Section title={m.settings_backup()}>
-  <p>
+  <div role="status" aria-label={m.settings_backup_status()}>
     {server.last_backup
       ? m.settings_last_backup({ when: formatDayTime(fromSeconds(server.last_backup)) })
       : m.settings_no_backup()}
-  </p>
+  </div>
   <div class="actions">
     <Button
       disabled={!!live.jobs.backup}
@@ -58,24 +69,27 @@
       </a>
     {/if}
   </div>
-  <form onsubmit={save}>
-    <TextField type="time" label={m.settings_backup_time()} bind:value={time} required />
-    <TextField
+  <form novalidate onsubmit={save}>
+    <ScheduleField type="time" label={m.settings_backup_time()} bind:value={time} />
+    <ScheduleField
       type="number"
       label={m.settings_backup_keep()}
       bind:value={keep}
       min={1}
       max={365}
-      step={1}
-      required
     />
-    <div><Button type="submit" variant="primary" disabled={busy}>{m.save()}</Button></div>
+    <div><Button type="submit" variant="primary" disabled={busy}>{m.settings_save()}</Button></div>
   </form>
+  <div class="divider"></div>
+  <RestoreSection {server} {onrestored} />
 </Section>
 
 <style>
-  p {
-    margin: 0;
+  .divider {
+    border-top: 1px solid var(--white-07);
+  }
+
+  [role='status'] {
     color: var(--text-muted);
   }
 
@@ -87,6 +101,7 @@
   }
 
   a {
+    flex-basis: 100%;
     color: var(--accent);
     font-weight: 600;
   }

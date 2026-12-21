@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { search } from '../audiobooks/listen.svelte';
   import { appBook } from '../audiobooks/player.svelte';
@@ -15,11 +17,16 @@
    */
   let { ondrawer, height = $bindable(0) }: { ondrawer: () => void; height?: number } = $props();
 
-  const books = $derived(page.route.id === '/(app)/audiobooks');
+  const authors = $derived(page.route.id === '/(app)/authors');
+  const detail = $derived(
+    page.route.id === '/(app)/authors/[id]' || page.route.id === '/(app)/audiobooks/[id]'
+  );
+  const books = $derived(detail || authors || page.route.id === '/(app)/audiobooks');
+  const bookSearch = $derived(authors ? m.authors_search() : m.book_search());
   let palette = $state(false);
   const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
-  // ⌘K / Ctrl+K opens the search palette from anywhere.
+  // ⌘K / Ctrl+K focuses the local search field or opens the search palette.
   function shortcut(event: KeyboardEvent) {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
@@ -66,8 +73,15 @@
       <SearchField
         id="book-search"
         bind:value={search.value}
-        label={m.book_search()}
-        placeholder={m.book_search()}
+        shortcut={detail ? (mac ? m.search_shortcut_mac() : m.search_shortcut()) : undefined}
+        oninput={() => {
+          if (detail)
+            void goto(resolve('/(app)/audiobooks')).then(() =>
+              document.getElementById('book-search')?.focus()
+            );
+        }}
+        label={bookSearch}
+        placeholder={bookSearch}
       />
     </div>
   {:else}
@@ -116,6 +130,10 @@
     min-width: 0;
     max-width: 520px;
   }
+  .book-search :global(input:placeholder-shown) {
+    text-overflow: ellipsis;
+  }
+
   .search {
     display: flex;
     flex: 1 1 280px;
@@ -172,7 +190,8 @@
 
   /* The shortcut takes the room of the search on a narrow screen, and a touch screen has no keys. */
   @media (max-width: 800px), (pointer: coarse) {
-    kbd {
+    kbd,
+    .book-search :global(kbd) {
       display: none;
     }
   }

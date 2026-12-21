@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { newUser } from './accounts';
 import { checkA11y, expect, test } from './fixtures';
+import { tracksWithoutCovers } from './library';
 
 // The page of a manual playlist: its owner, and a user who sees it shared. In Italian.
 test.use({ locale: 'it-IT' });
@@ -193,7 +194,7 @@ test.describe('a deleted playlist', () => {
 
   test('the owner shares, renames and deletes the playlist', async ({ page }) => {
     await newUser(page, 'pl-edit');
-    const id = await create(page, 'Prima', await someTracks(page, 1));
+    const id = await create(page, 'Prima', await tracksWithoutCovers(page, 1));
     await page.goto(`/playlists/${id}`);
     const share = page.getByRole('button', { name: 'Condividi' });
     await expect(share).toHaveAttribute('aria-pressed', 'false');
@@ -229,7 +230,7 @@ test('another user sees the shared playlist read-only and saves a copy', async (
   browser
 }) => {
   await newUser(page, 'pl-sharer');
-  const tracks = await someTracks(page, 2);
+  const tracks = await tracksWithoutCovers(page, 2);
   const name = `Da condividere ${Date.now()}`;
   const id = await create(page, name, tracks);
   const shared = await page.request.patch(`/api/playlists/${id}`, {

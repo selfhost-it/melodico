@@ -101,5 +101,21 @@ pub async fn record(db: &Db, play: &Play<'_>, now: i64) -> Result<bool, Error> {
     Ok(false)
 }
 
+/// Clear the totals first so `plays_uncount` has no last play to recompute per deletion.
+pub async fn clear(db: &Db, user: i64) -> Result<(), Error> {
+    let mut tx = db.begin_write().await?;
+    sqlx::query!("DELETE FROM play_stats WHERE user_id = ?", user)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query!("DELETE FROM plays WHERE user_id = ?", user)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query!("DELETE FROM playlist_plays WHERE user_id = ?", user)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests;

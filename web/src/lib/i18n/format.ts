@@ -75,7 +75,7 @@ export function formatDate(date: Date, locale: Locale = getLocale()): string {
 const DAY = 86_400_000;
 
 /** Whole calendar days from `now` to `date`, in local time: -1 is yesterday. */
-function calendarDays(date: Date, now: Date): number {
+export function calendarDays(date: Date, now: Date): number {
   const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   // Rounded: a day with a daylight saving change is 23 or 25 hours long.
   return Math.round((midnight(date) - midnight(now)) / DAY);

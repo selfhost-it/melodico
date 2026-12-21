@@ -7,7 +7,6 @@
   import Popover from '../../../lib/components/Popover.svelte';
   import { toast } from '../../../lib/components/toast.svelte';
   import Tooltip from '../../../lib/components/Tooltip.svelte';
-  import CoverMenu from '../../../lib/playlists/CoverMenu.svelte';
 
   const items: MenuItem[] = [
     { label: 'Play next', icon: 'next', onSelect: () => toast('Playing next: Undertow') },
@@ -22,7 +21,6 @@
   <h2 id="overlays">Menus and overlays</h2>
   <div class="row">
     <DropdownMenu label="Track actions" {items} />
-    <CoverMenu id={1} kind="upload" />
     <ContextMenu {items}>
       <div class="context-row">
         <button type="button" class="btn btn-ghost">Undertow</button>

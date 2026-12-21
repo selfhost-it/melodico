@@ -138,9 +138,16 @@ fn a_file_that_is_not_an_image_is_refused() {
 }
 
 #[test]
+fn the_minimum_side_applies_only_to_uploads() {
+    let source = image(800, 599, RED, BLUE, ImageFormat::Png);
+    assert!(matches!(upload(&source), Err(Error::Invalid(_))));
+    assert!(generated(&source).is_ok());
+}
+
+#[test]
 fn an_upload_is_cut_square_and_saved_without_its_metadata() {
     for format in [ImageFormat::Png, ImageFormat::WebP, ImageFormat::Jpeg] {
-        let source = image(400, 200, RED, BLUE, format);
+        let source = image(900, 600, RED, BLUE, format);
         let cover = upload(&source).unwrap();
         // The central square: the left half red, the right half blue.
         assert_color(&cover, 200, 512, RED);
@@ -150,7 +157,7 @@ fn an_upload_is_cut_square_and_saved_without_its_metadata() {
 
 #[test]
 fn an_upload_with_exif_and_gps_comes_out_turned_and_without_them() {
-    let jpeg = image(200, 100, RED, BLUE, ImageFormat::Jpeg);
+    let jpeg = image(900, 600, RED, BLUE, ImageFormat::Jpeg);
     // 6: turn 90° clockwise, so the left half goes on top.
     let source = with_exif(&jpeg, 6);
     assert!(source.windows(6).any(|w| w == b"Exif\0\0"));

@@ -88,6 +88,11 @@ An artist with no present track or album is `404 not_found`.
 
 ## Tracks and genres
 
+Every `Track` includes a `replay_gain` object from the [original file tags](scan.md#tags), even
+for playback through a transcode. Its `track_gain` and `album_gain` are in dB relative to −18 LUFS.
+Its `track_peak` and `album_peak` are linear peak sample amplitudes (1 is full scale). Each missing
+or invalid value is `null`.
+
 `GET /api/tracks`: the tracks; each item is a track as in the album page, with its `album_id`,
 `album`, `cover_hash` (that of the album, null without a cover), `year` and `added_at`. One sort per column of the Tracks page:
 
@@ -108,7 +113,7 @@ An artist with no present track or album is `404 not_found`.
 Filters: `genre` (a genre of the track), `year_from`, `year_to`, `min_rating` (1 to 5; 1 for every
 rated track), `favorites=true`, `unplayed=true` (never played by the user), `disabled=true`
 (disabled by the user), `quality` (`hires`, `lossless` or `lossy`), `folder` (the tracks below this
-folder of the music folder, as `path` of `GET /api/folders`: "Riproduci" of the Folders page).
+folder of the music folder, as `path` of `GET /api/folders`: "Riproduci" of the Folders card).
 
 `GET /api/tracks/{id}/stream`: the original file of the track, with ranges for seeking
 ([streaming.md](streaming.md)).
@@ -123,7 +128,7 @@ or a ZIP of an album, to save; they need the permission `download_originals`
 ## Folders
 
 `GET /api/folders?path=`: a folder of the music folder (`music_dir`) as the disk has it, for the
-Folders page. `path` is relative to the music folder, with `/` between names; empty or absent for
+Folders card. `path` is relative to the music folder, with `/` between names; empty or absent for
 the music folder itself. The answer is `{ path, album, entries }`: `album` (`{ id, title }`) when
 the folder is an album, and the subfolders then the files, by name, hidden names left out. Each entry
 has `name`, `kind` (`folder`, `audio` for an extension the scan reads, `other`), `size` (bytes:
@@ -193,6 +198,11 @@ every user with the music library, a listen-only user too. It answers `204`.
 - The play goes to `plays`; the triggers keep `play_stats` in the same transaction
   ([database.md](database.md#per-user-data)), which gives `plays` and `last_played_at` of the lists.
 
+`DELETE /api/me/plays` clears the signed-in user's music plays (including Subsonic plays),
+per-track totals and last play times for playlists in one transaction and returns `204`.
+Radio history, audiobook progress, playlists, ratings and favorites stay intact. The user can
+do this even without music access.
+
 ## Now playing
 
 `PUT /api/me/now-playing` with `{"track_id", "state", "position_ms"}` tells the server what the web
@@ -209,9 +219,9 @@ player of this session plays. It answers `204`; the same users as for plays may 
   ends; an app entry lasts as long as its song, at least 90 seconds, since the apps tell the song
   once, when it starts. A sweep every 5 seconds removes the entries that ended.
 - When an entry starts or ends, or its track or state changes, the admins receive
-  `nowplaying.changed` with every entry ([architecture.md](architecture.md#events)): the Users page
-  shows who is connected and playing. An update of the position alone sends nothing. Other users
-  never receive it.
+  `nowplaying.changed` with every entry ([architecture.md](architecture.md#events)).
+  Settings › Users refreshes the online indicators and count. An update of the position alone
+  sends nothing. Other users never receive the event.
 
 ## Home
 
@@ -221,39 +231,53 @@ from `melodico_core::home`. Days, weeks and months are those of `tz`, such as
 `422 invalid_request`. The server uses the system time zone database and, where the system has none
 (a container image), the one built into the binary.
 
-- `rhythm`: the plays of the last 8 weeks by local weekday (`heatmap[0]` is Monday) and hour, 7 × 24
-  counts, and `peak`, the 3 hours in a row (across midnight too) with the most plays:
+When `listening_stats` is off, the week and rhythm use `listening_stats_off_at` as their clock.
+Both exclude plays starting at or after that instant. Turning updates back on includes plays
+from the intervening time. Monthly statistics and other sections always use current data.
+
+- `rhythm`: minutes listened over the last 8 weeks by local weekday (`heatmap[0]` is Monday) and hour, 7 × 24
+  cells rounded after summing milliseconds. `peak` gives the 3 consecutive hours with the most
+  listening time before rounding, including windows across midnight. Its fields are
   `start_hour`, `end_hour` (exclusive) and `period` (`morning` 5–11, `afternoon` 12–17,
   `evening` 18–22, `night`, from the middle hour), or null without plays. The earliest window wins
   a tie.
 - `week`: the milliseconds listened since Monday 00:00, `days_ms` for each day from Monday, and
   `previous_ms`, those of the week before up to the same point of the week. `change_percent`
-  compares the two, rounded; null when the week before has nothing.
+  compares the two, rounded; null when the week before has nothing. `day_index` is the local
+  weekday of the statistics clock (Monday 0 through Sunday 6). The chart and its accessible list
+  end on that day, even when updates have been off for several weeks.
 - `artist_of_month` and `album_of_month`: the most played since the first of the month, with
   `plays`, counting only tracks in the library; the artists are the primary artists of the tracks,
   as on the Artists page. A tie goes to the one played last. Null without plays.
-- `resume`: the album of the current track of the user's saved queue (`GET /api/me/queue`), with
-  that track (`track_id`, `track_number` in the order of the album page) and `percent`, the time
-  of the album listened up to the position in that track. Null without a queue, when the
-  queue does not hold every present track of the album in album order around that track (a
-  track played alone, or the album shuffled, is no album to resume), and when the last track of
-  the album played to within 5 s of its end.
+- `genres_of_month` counts plays of present tracks with a primary genre this calendar month.
+  `plays` includes all those plays. `genres` lists the top five by plays, breaking ties by name,
+  each with `id`, `name` and `plays`.
+- `library` gives `albums` with present tracks, present `tracks`, their total `duration_ms` and
+  `lossless_percent`, the percentage of present tracks that are lossless, rounded half up
+  (zero for an empty library).
 - `last_radio`: the last station listened, as in `GET /api/radio/history`.
-- `recently_added`: the 5 albums with tracks added last; `playlists`: the 4 playlists of the user
-  changed last, as in `GET /api/playlists`.
+- `recently_added` lists up to five albums added in the last 30 days, newest first. Each has
+  at least one present track. These albums and `album_of_month` include the primary `genre` name, `year` and `format`
+  (such as `FLAC 24/96` or `mixed`), each null when unknown. They also carry the cover's
+  `dominant_color` and the darker `ambient_color` for text backgrounds, as on Albums.
+- `playlists` lists the 4 playlists of the user changed last, as in `GET /api/playlists`.
 - `welcome.new_albums`: the albums added since the start of the last scan that ended well.
 
 Every user signed in may ask. Without the music library every part but `last_radio` is empty;
 without the radio library `last_radio` is null ([permissions.md](permissions.md)).
 
-For accounts with Audiobooks, Home also reads
-`GET /api/audiobooks?status=in_progress&sort=recent&limit=1`. Its total counts unfinished books
-the user has started. The first result supplies the latest book, authors, optional narrators,
-chapter number (saved index plus one), percentage and remaining content time (duration minus
-absolute position). During playback these values follow the player's clock. The web app refreshes
-the query after saving progress. The album and book can both be resumed. Book progress is a
-position that can move backwards or skip ahead, so it contributes no plays to the music heat map
-or minutes to the weekly music total.
+For accounts with Audiobooks, Home sends three requests in parallel.
+
+- `GET /api/audiobooks?status=in_progress&sort=recent&limit=7`
+- `GET /api/audiobooks?status=not_started&sort=added&limit=7`
+- `GET /api/audiobooks?status=finished&sort=recent&limit=7`
+
+Home takes the first seven distinct books in that order. The resume row shows the book playing
+or the most recent book in progress. It gives the chapter number (saved index plus one),
+percentage and remaining time at the chosen speed. During playback these values follow the
+player's clock. The web app refreshes the list after saving progress. Book progress can move
+backwards or skip ahead, so it contributes no minutes to the music heat map or weekly music
+total. The music player reads its saved queue separately from `GET /api/me/queue`.
 
 ## Mixes
 
@@ -280,9 +304,10 @@ away or changed today leaves it at once. Disabled and missing tracks are never i
 track today takes only that track out of the radio.
 
 Each mix gives `kind`, `artist` (the seed of the radio, else null), `track_count` and `covers`, the
-albums of its first tracks (`album_id`, `cover_hash`), up to 4, each once. The list leaves out a
-mix without tracks; its first mix is the featured one, which rotates every day. A `seed` for
-another mix than `artist_radio` is `422 invalid_request`, an unknown artist `404`.
+albums of its first tracks, up to 4, each once. Each cover gives `album_id`, `cover_hash`,
+`dominant_color` and `ambient_color`. Both colors are `#rrggbb` or null, as on Albums.
+The list leaves out mixes without tracks. Its first mix is the featured one, which rotates every day.
+A `seed` for another mix than `artist_radio` is `422 invalid_request`, an unknown artist `404`.
 
 ## Audiobooks
 
@@ -293,12 +318,31 @@ can play and resume books. Missing books return 404. The music queue stays indep
   finished), `q` (title, authors, narrators, series or genre) and `narrator` (exact name).
   Sort by `title` (default), `author`, `added`, `duration` or `recent` (last progress update first).
   Use `offset` and `limit` (1 to 200, default 50). To resume, ask for
-  `?status=in_progress&sort=recent&limit=1`.
+  `?status=in_progress&sort=recent&limit=1`. Each card includes `author_ids`, the stable IDs in
+  the same order as the names in `authors`. Both arrays are empty for an uncredited book.
 - `GET /api/audiobooks/{id}` returns the same card as `book`, its ordered `files` and `chapters`,
   and `folder`, the directory of the first file relative to the audiobook root (empty at the root).
+  The optional `import` gives provider, work_id, work_title, edition_id, mode, use_cover, imported_at
+  and fetched_at. The ids are provider ids and both times are Unix seconds. The `use_cover` flag
+  records the saved choice, retained when no cover is offered. The `cover_imported` flag reports
+  whether the current cover came from Open Library, including a cover kept from an earlier import.
   File names are basenames. File order and chapter index start at zero. At a chapter boundary,
   take the new chapter. Seek in its `file_id` at `position_ms - start_ms + file_offset_ms`.
+- Both list and detail include the current user's `favorite` flag and `rating` (1 to 5 stars or null).
+  PUT or DELETE `/api/audiobooks/{id}/favorite` sets or clears the flag (204, idempotent).
+  `PUT /api/audiobooks/{id}/rating` sets or changes the rating with `{"rating":4}` and clears it
+  with `{"rating":null}` (204). A missing field or a value other than null or an integer from 1 to 5
+  returns 422 `invalid_request`. For both actions, listen-only accounts get 403 `listener_readonly`
+  and accounts without Audiobooks get 403 `forbidden_library`. Only this user's sessions receive
+  `userdata.changed` with `kind` = `audiobook`, `id` and the new `favorite` or `rating` value.
+- `GET /api/audiobooks/{id}/download` requires `download_originals` (403 `forbidden_permission`).
+  It sends the original file or a streaming [ZIP in playback order](streaming.md#downloads).
+  Without a configured audiobook folder it returns 404.
 - `GET /api/audiobooks/{id}/cover?size=256` serves WebP at the usual [image sizes](images.md).
+  An imported cover takes precedence over the file cover, including in Subsonic. The card reports its hash.
+  List and detail cards include the cover's `dominant_color` and its `ambient_color` variant,
+  darkened as needed for light text. Both follow the active cover, including after an import.
+  They are `#rrggbb` strings or null if the active cover has no stored color.
 - `GET /api/audiobooks/{id}/files/{file_id}/stream` uses the music [quality and seek
   parameters](streaming.md). Ask with HEAD for the stream profile. Originals support byte ranges.
   The server checks `unplayable` against each file's scanned codec, using the extension only
@@ -307,8 +351,12 @@ can play and resume books. Missing books return 404. The music queue stays indep
   Both readers use a file opened beneath the audiobook root without following symlinks.
   Transcoding uses ffmpeg's seekable `fd:` input.
 - `PUT /api/audiobooks/{id}/progress` accepts `{"position_ms":5500}` from the start of the book.
-  With no saved position a book is unstarted. Zero starts or restarts it. Its duration marks
-  it finished. Other valid positions are in progress. The server derives the chapter index
+  With no saved position a book is unstarted. Saving the end always marks the book finished.
+  Zero starts or restarts the book. With `book_auto_finish` enabled (the default), books longer
+  than 120,000 ms also finish when a positive position leaves less than 120,000 ms to play.
+  Shorter books and books of exactly two minutes stay in progress until the end so listeners
+  can resume them. The same rules apply to Subsonic bookmarks. The server preserves the
+  actual position, derives the chapter index
   and records start and update times in Unix seconds. The last write wins, including a rewind.
   Clients can include `"order":{"client_id":42,"sequence":1}`. Pick a random integer for each
   page and increment the sequence for every save. For the eight most recently active pages
@@ -317,6 +365,38 @@ can play and resume books. Missing books return 404. The music queue stays indep
   request from undoing a later pause sent while the page closes.
   Send every 15 seconds of playback and on pause. On pagehide use a same-origin PUT with
   `fetch` and `keepalive` for unsaved playback only. Opening a page never writes a position.
+- `DELETE /api/audiobooks/{id}/progress` clears only this listener's position (204), including
+  for listen-only accounts. The book returns to `not_started` with null progress. Bookmarks and
+  save sequence numbers remain. A repeat or older save returns 404 while the position is absent.
+  A higher sequence starts a new listen.
+
+### Audiobook authors
+
+`GET /api/audiobooks/authors` returns `items` in ID order, one entry per author credited on at
+least one present book. Each has an integer `id`, a display `name`, the original `tag_name`,
+an optional `sort_name` and an `image` (the portrait's SHA-256 or null). ASCII case variants
+share an ID. All author routes require a session (401 `unauthorized`) and access to Audiobooks
+(403 `forbidden_library`).
+An unknown author or one without a present book returns 404 `not_found`.
+
+- `GET /api/audiobooks/authors/{id}` adds the local plain-text biography `bio` (null if unavailable)
+  and `linked`, which indicates whether the library has a catalog record for this author.
+- `GET /api/audiobooks/authors/{id}/metadata` reads that saved record without contacting
+  [Open Library](openlibrary.md#authors). It returns 404 if the author has no link.
+- `PATCH /api/audiobooks/authors/{id}` requires `edit_metadata` (403 `forbidden_permission`).
+  Send `name`, `sort_name` or both. An omitted or null field stays unchanged. After trimming,
+  an empty string restores the tag name or automatic sorting by surname. Unknown fields and
+  names longer than 200 characters return 422 `invalid_request`. Success returns the updated
+  detail (200) and emits `library.changed`. The book credits and their IDs stay unchanged.
+- `GET /api/audiobooks/authors/{id}/image?size=256&v=<image>` returns a WebP portrait.
+  The [image sizes and caching rules](images.md#endpoint) apply. A missing photo returns
+  404 `not_found` and an invalid size returns 400 `bad_request`.
+- `PUT /api/audiobooks/authors/{id}/image` accepts a raw JPEG, PNG or WebP up to 10 MiB.
+  Larger bodies return 413 `payload_too_large` and unsupported or invalid images return
+  422 `invalid_image`.
+- `DELETE /api/audiobooks/authors/{id}/image` clears the portrait even if already absent.
+  Both writes require `edit_metadata` (403 `forbidden_permission`), respond with 204 and
+  emit `library.changed`.
 
 ### Audiobook bookmarks
 
@@ -336,22 +416,80 @@ A bookmark belongs to one user and book. It leaves the resume position unchanged
 ## Audiobook library
 
 The web app shows Audiobooks for accounts with that library enabled, independently of Music.
-The library searches titles, authors, narrators and series, and filters books by listening status
-or series. It reads the catalogue in pages of 200 for totals and ordering. The featured book is
-the current player selection, otherwise the most recently played unfinished book. With no such
-progress the page offers a new book. The bookmarks tab shows positions in the featured book.
-Recent bookmarks across the library open their respective books at the saved position.
+The page reads the catalogue in groups of 200. Its summary counts all books, chapters, hours
+and distinct authors. As you scroll, the heading keeps those totals and the active filter in view.
+Search titles, authors, narrators and series, or filter by listening status or series. Filter counts
+always cover the full library. Series groups volumes by series and number.
+
+Recently played puts the current book first, then books in progress, then other books in order of
+last listen or addition. Other orders are recently added, title, first author and duration.
+The A–Z index switches to title order and jumps to a book. Both title order and the index ignore
+the initial Italian articles Il, Lo, La, Le, Gli, I and L’. The address keeps the sort, filter and
+view. Small, medium and large portrait covers share the size preference with Albums.
+List view shows title, author, narrator, chapter count, duration and listening progress beside
+a play button. The account remembers the view between visits.
+Open a title or cover for details, or press play to listen without leaving the list.
+Follow an author credit on a card, in a row or on the book page to browse that author's
+books. The book menu offers the same navigation, with a choice for each coauthor.
+The heart toggles a personal favorite. More actions on a cover or the context menu of a row
+lets you mark a book finished, reset it to not started or download it with permission.
+
+### Browsing authors
+
+The Authors page matches the IDs from `GET /api/audiobooks/authors` to the same paged catalogue.
+It orders names by surname, listening time or last addition. A finished book contributes its full
+duration, an unfinished one its saved position. Each coauthor receives credit, while the library
+totals count every book once.
+
+On Authors, Ctrl+K (⌘K on Mac) focuses the search field. It matches the display name, the original
+tag name or any book title, ignoring case and accents. The genre filter and search narrow the
+results together. Summary counts always cover the library. Leaving the page clears the search.
 
 ### Book details and folders
 
-Open a book for its chapters, notes, files and related titles. The bookmark dialog captures the
-position when it opens so playback can continue while you write. A saved bookmark starts the book
-at that position. The menu can mark a book finished. Playing it again starts at zero.
+Open a book to see its cover, authors, narrators, format, series and listening progress. The
+background follows the cover color when the ambient preference is on. The plot comes from the
+book description. Choose **Read more** to expand a long plot. Below it you can rate the book.
+Choose the same star again to clear your rating. Listen-only accounts see neither ratings nor
+the favorite button.
 
-Folders has separate roots for Music and Audiobooks. When both are available, the root links
-switch libraries. Signed-in clients check `features.audiobooks` in the server info for a configured
-root in addition to the user’s permission. The book's folder link selects Audiobooks directly, including for a book stored
-at the root. `GET /api/folders/audiobooks?path=` requires the Audiobooks library and accepts a
-path relative to `audiobooks_dir`. The response contains immediate subfolder names in `folders`
-and indexed, present files in `files`, each with `name`, `book_id`, `title` and `duration_ms`.
-Hidden entries and links outside that root are excluded. The music endpoint retains its own grant.
+The progress bar marks chapter boundaries. The time left reflects your playback speed. Start
+or resume playback, pause, or choose **From the beginning** to restart a book in progress.
+The menu lets you mark a book as finished, reset progress or mark a finished book as not
+started. Playing a finished book again starts at zero. Admins can choose **Open folder**
+in the menu to browse the book's files.
+
+The chapter list shows up to 12 chapters. For a book in progress it starts two chapters
+before the current one. Either **Show** button reveals the entire list. Numbered placeholders
+like “Track 09” use the localized chapter number. A single part appears as **Whole book**.
+Select the current chapter to resume or pause. **Restart** plays it from its beginning.
+Selecting another chapter starts it at the beginning. If you already had a saved or live
+position, **Go back** restores it after a jump.
+
+On the **Bookmarks** tab, **New bookmark** saves your place immediately. It uses the live
+position when the player has this book open and the saved position otherwise. Bookmarks
+appear in listening order with the time within the chapter. Select a row to listen from
+that point. Use **Edit note** to add or change a note, or **Delete bookmark** to remove it.
+
+Details lists the available format, total length, chapter count, narrators, year, genre and
+series. Follow the series link to see volumes in order, with unnumbered titles last. The
+current volume is highlighted. Below the series you can find other books by the first
+author, including collaborations. A book outside a series can also show other titles by
+the same author.
+
+For admins, the book's folder link opens its directory under **Library management** in Settings,
+including for a book stored at the root. Both folder APIs still require the corresponding library
+grant, independently of the web app's admin controls.
+
+`GET /api/folders/audiobooks?path=` accepts a path relative to `audiobooks_dir`. Omit the path or
+leave it empty to list the root. The response has one array, `entries`, with immediate subfolders
+first, then files, each group sorted by name. Hidden entries and links outside the root are excluded.
+
+- `name` is the file or directory name. `kind` is `folder`, `audio` or `other` (for example, cover art).
+- `size` is the file size in bytes, zero for directories. `modified` is the last modification time
+  in Unix seconds or null when unavailable.
+- For a file in a scanned book, `book_id` and `title` identify the book and `duration_ms` is the
+  file's duration. Other entries have null book fields and zero duration. Directories have no totals.
+
+A missing directory or unconfigured root returns `404 not_found`. An invalid path, including one
+that escapes the root, returns `400 invalid_path`.

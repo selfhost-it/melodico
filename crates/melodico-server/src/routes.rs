@@ -14,7 +14,7 @@ mod library;
 mod playlists;
 
 use crate::auth::{Requirement, contribute_in, guard, require, require_library};
-use crate::library::scan;
+use crate::library::{plays, scan};
 use crate::{
     AppState, account, admin, ai, app_keys, connections, devices, events, home, images, info,
     login, oidc, openapi, password_resets, prefs, radio, search, settings, setup, users,
@@ -107,6 +107,7 @@ pub fn table() -> Vec<Route> {
         route(M::POST, "/library/scan", scans, scan::scan),
         route(M::DELETE, "/library/scan", scans, scan::stop),
         route(M::GET, "/me/home", SignedIn, home::show),
+        route(M::DELETE, "/me/plays", SignedIn, plays::clear),
         route(M::GET, "/me/prefs", SignedIn, prefs::get),
         route(M::PUT, "/me/prefs", SignedIn, prefs::put),
         route(M::PUT, "/me/profile", SignedIn, account::set_profile),
@@ -153,6 +154,12 @@ fn admin_routes() -> Vec<Route> {
         route(M::POST, "/admin/users", Admin, users::create::create),
         route(M::PATCH, "/admin/users/{id}", Admin, users::update),
         route(M::PUT, "/admin/users/{id}/email", Admin, users::email::set),
+        route(
+            M::DELETE,
+            "/admin/users/{id}/oidc",
+            Admin,
+            users::oidc::unlink,
+        ),
         route(M::DELETE, "/admin/users/{id}", Admin, users::delete),
         route(M::POST, "/admin/users/{id}/disable", Admin, users::disable),
         route(M::POST, "/admin/users/{id}/enable", Admin, users::enable),
@@ -209,6 +216,7 @@ fn admin_routes() -> Vec<Route> {
             ai::admin::clear,
         ),
         route(M::POST, "/admin/backup", Admin, admin::backup),
+        route(M::POST, "/admin/restore", Admin, crate::restore::start),
         route(M::POST, "/admin/export", Admin, admin::export),
         // The download of an export can take longer than the API timeout.
         route(M::GET, "/admin/export", Admin, admin::download).stream(),

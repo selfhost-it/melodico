@@ -62,6 +62,7 @@ mod playlists;
 mod prefs;
 mod queue;
 mod radio;
+pub mod restore;
 pub mod routes;
 mod search;
 mod security;
@@ -102,7 +103,9 @@ pub struct AppState {
     pub jobs: Jobs,
     /// The data folder: backups, exports.
     pub data_dir: PathBuf,
-    /// The music folder, if configured: the Folders page shows it.
+    /// Snapshot applied when this process started.
+    pub restored_from: Option<String>,
+    /// The music folder shown in Library management, if configured.
     pub music_dir: Option<PathBuf>,
     /// The audiobooks folder, if configured: the settings show it.
     pub audiobooks_dir: Option<PathBuf>,
@@ -142,6 +145,7 @@ pub struct AppState {
     pub now_playing: NowPlaying,
     /// The Deezer client and its archive in `data_dir/deezer`.
     pub deezer: Archive,
+    pub openlibrary: melodico_providers::openlibrary::Archive,
     /// The AI providers the environment configures.
     pub ai: ai::Ai,
 }
@@ -154,8 +158,17 @@ pub fn job_kinds(
     data_dir: &Path,
     music_dir: Option<&Path>,
     radio_browser: Option<Vec<url::Url>>,
+    restart: restore::Restart,
 ) -> Vec<(&'static str, JobFn)> {
-    job_kinds_with_audiobooks(db, events, data_dir, music_dir, None, radio_browser)
+    job_kinds_with_audiobooks(
+        db,
+        events,
+        data_dir,
+        music_dir,
+        None,
+        radio_browser,
+        restart,
+    )
 }
 
 /// Registers the full scan with the optional audiobook root and its configured metadata probe.
@@ -166,6 +179,7 @@ pub fn job_kinds_with_audiobooks(
     music_dir: Option<&Path>,
     books: Option<(PathBuf, PathBuf)>,
     radio_browser: Option<Vec<url::Url>>,
+    restart: restore::Restart,
 ) -> Vec<(&'static str, JobFn)> {
     let music_dir = music_dir.map(Path::to_path_buf);
     vec![
@@ -173,6 +187,7 @@ pub fn job_kinds_with_audiobooks(
             melodico_scanner::KIND,
             melodico_scanner::job::with_audiobooks(db.clone(), events.clone(), music_dir, books),
         ),
+        ("restore", restart.job(db.clone(), data_dir)),
         ("backup", backup::job(db.clone(), data_dir)),
         ("export", export::job(db.clone(), data_dir)),
         (

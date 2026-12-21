@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT json_object(\n              'user_id', user_id, 'playlist_id', playlist_id, 'played_at', played_at\n           ) AS \"row!: String\"\n           FROM playlist_plays ORDER BY user_id, playlist_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "row!: String",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "452d48626f44ea4d3afbeca2c0b5c00d558d646d76df85291c3e2ac3051f1b77"
+}

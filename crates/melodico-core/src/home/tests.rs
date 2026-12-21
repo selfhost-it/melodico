@@ -8,17 +8,41 @@ fn ts(text: &str) -> i64 {
 }
 
 #[tokio::test]
+async fn the_week_keeps_the_local_weekday_when_listening_stats_stop() {
+    let (_dir, db) = temp_db().await;
+    // Friday in UTC, already Saturday in Rome. Open Home the following Tuesday.
+    let prefs = serde_json::json!({
+        "listening_stats": false,
+        "listening_stats_off_at": ts("2026-12-11T23:30:00Z"),
+    });
+    sqlx::query(
+        "INSERT INTO users (id, username, display_name, prefs) VALUES (1, 'anna', 'Anna', ?)",
+    )
+    .bind(prefs.to_string())
+    .execute(db.write())
+    .await
+    .unwrap();
+    let sections = Sections {
+        music: true,
+        radio: false,
+    };
+    for (zone, day) in [("UTC", 4), ("Europe/Rome", 5)] {
+        let clock = Clock::new(zone, ts("2026-12-15T12:00:00Z")).unwrap();
+        let data = home(&db, 1, &clock, sections).await.unwrap();
+        assert_eq!(data.week.day_index, day, "{zone}");
+    }
+}
+
+#[tokio::test]
 async fn the_home_gathers_every_part_for_the_user() {
     let (_dir, db) = temp_db().await;
     sqlx::raw_sql(LIBRARY).execute(db.write()).await.unwrap();
     sqlx::raw_sql(
         "INSERT INTO users (id, username, display_name) VALUES (1, 'anna', 'Anna'), (2, 'bruno', 'Bruno');
-         UPDATE albums SET track_count = 2;
+         UPDATE albums SET track_count = 2, added_at = unixepoch('2026-12-01');
          INSERT INTO playlists (id, owner_id, name, updated_at) VALUES
              (1, 1, 'Domenica lenta', 10), (2, 2, 'Di Bruno', 20), (3, 1, 'In macchina', 30);
-         UPDATE playlists SET shared = 1 WHERE id = 2;
-         INSERT INTO play_queue (user_id, track_ids, current_index, position_ms, updated_at, changed_by)
-             VALUES (1, '[1,2]', 0, 0, 0, 'Melodico web');",
+         UPDATE playlists SET shared = 1 WHERE id = 2;",
     )
     .execute(db.write())
     .await
@@ -36,16 +60,13 @@ async fn the_home_gathers_every_part_for_the_user() {
     };
     let home = home(&db, 1, &clock, all).await.unwrap();
     assert_eq!(home.rhythm.heatmap[1][21], 1);
+    assert_eq!(home.genres_of_month.plays, 1);
+    assert_eq!(home.library.tracks, 2);
     assert_eq!(home.week.listened_ms, 60_000);
     assert_eq!(home.artist_of_month.map(|a| a.id), Some(1));
     assert_eq!(
         home.album_of_month.map(|a| (a.album.id, a.plays)),
         Some((1, 1))
-    );
-    let resume = home.resume.unwrap();
-    assert_eq!(
-        (resume.album.title.as_str(), resume.track_number),
-        ("Album", 1)
     );
     assert_eq!(home.last_radio, None);
     assert_eq!(

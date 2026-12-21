@@ -3,29 +3,10 @@ import { toast } from '../components/toast.svelte';
 import { m } from '../paraglide/messages';
 import { streamQuery, support } from '../player/stream';
 import { moveTo } from '../player/slot';
-import { getBook, saveProgress } from './api';
+import { getBook, markProgress, refreshBooks, saveProgress } from './api';
+import { BookPreferences } from './book-prefs';
 import type { Audiobook, AudiobookDetail } from './types';
-
-export function chapterAt(detail: AudiobookDetail, position: number) {
-  return detail.chapters.findLast((c) => c.start_ms <= position) ?? detail.chapters[0];
-}
-
-export const speeds = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5];
-export type BookMove = 'back' | 'forward' | 'previous' | 'next';
-
-export function destination(detail: AudiobookDetail, position: number, move: BookMove) {
-  const chapter = chapterAt(detail, position);
-  switch (move) {
-    case 'back':
-      return Math.max(0, position - 15000);
-    case 'forward':
-      return Math.min(detail.book.duration_ms, position + 30000);
-    case 'previous':
-      return detail.chapters[chapter.idx - 1]?.start_ms ?? 0;
-    case 'next':
-      return detail.chapters[chapter.idx + 1]?.start_ms;
-  }
-}
+import { chapterAt, destination, type BookMove } from './navigation';
 
 /** Book time in ms. Native playback time is local to the file, or to the transcoded excerpt. */
 export class BookPlayer {
@@ -37,7 +18,8 @@ export class BookPlayer {
     return this.detail ? chapterAt(this.detail, this.position) : undefined;
   }
   #session = new AbortController();
-  speed = $state(1);
+  preferences = $state.raw(new BookPreferences());
+  speed = $derived(this.detail ? this.preferences.speedFor(this.detail.book) : 1);
   onemptied?: () => void;
 
   setAllowed(allowed: boolean) {
@@ -51,20 +33,25 @@ export class BookPlayer {
       this.#dirty = false;
       this.#read = undefined;
       void this.stop();
-      this.speed = 1;
+      this.preferences = new BookPreferences();
     }
   }
 
   move(move: BookMove) {
     if (!this.detail) return;
-    const at = destination(this.detail, this.position, move);
+    const at = destination(this.detail, this.position, move, this.preferences.skips);
     if (at !== undefined && at !== this.position) this.seek(at);
   }
 
-  setSpeed(rate: number) {
-    if (!speeds.includes(rate)) return;
-    this.speed = rate;
+  setSpeed(rate: number, book = this.detail?.book) {
+    if (!book) return;
+    this.preferences.remember(book.id, rate);
+    if (this.detail?.book.id === book.id) this.#applySpeed();
+  }
+
+  #applySpeed() {
     if (this.audio) {
+      const rate = this.speed;
       // Changing src resets playbackRate to defaultPlaybackRate, including between files.
       this.audio.preservesPitch = true;
       this.audio.defaultPlaybackRate = rate;
@@ -134,18 +121,21 @@ export class BookPlayer {
   play(detail: AudiobookDetail, position?: number) {
     if (this.#session.signal.aborted) return;
     this.#cancelLoad();
-    if (this.detail?.book.id !== detail.book.id) void this.stop();
+    const sameBook = this.detail?.book.id === detail.book.id;
+    if (!sameBook) void this.stop();
     this.detail = detail;
     this.onstart?.();
-    // A replay starts at zero. An explicit bookmark or skip to the end stays there.
+    // An explicit bookmark or skip to the end stays there.
     if (position !== undefined && position >= detail.book.duration_ms) return this.seek(position);
-    const saved = detail.book.progress?.position_ms ?? 0;
-    this.position = Math.max(
-      0,
-      Math.round(position ?? (saved >= detail.book.duration_ms ? 0 : saved))
-    );
+    const { progress, duration_ms } = detail.book;
+    // Automatic completion can mark a paused book finished before playback reaches the end.
+    let saved = progress?.position_ms ?? 0;
+    if (progress?.finished) saved = sameBook ? this.position : 0;
+    if (saved >= duration_ms) saved = 0;
+    this.position = Math.max(0, Math.round(position ?? saved));
     this.playing = true;
-    this.#open();
+    // Save an explicit chapter selection once the audio has actually started.
+    this.#open(sameBook && position !== undefined && this.chapter?.start_ms === position);
   }
 
   toggle() {
@@ -197,11 +187,26 @@ export class BookPlayer {
     return this.#saving;
   }
 
-  finish(id: number, duration: number) {
+  mark(id: number, at: number | null) {
     if (this.#session.signal.aborted) return;
     if (this.#pending?.id === id) this.#cancelLoad();
     if (this.detail?.book.id === id) this.#close();
-    this.#queue(id, duration);
+    // A flush on pagehide can bypass the queue. Drop pending positions and serialize
+    // this explicit change after every save already dispatched, including keepalives.
+    this.#queued.delete(id);
+    const { signal } = this.#session;
+    const saved = this.#saving.then(async () => {
+      if (signal.aborted) return;
+      try {
+        await markProgress(id, at, signal);
+        return true;
+      } catch {
+        if (!signal.aborted) toast(m.book_save_failed());
+      }
+    });
+    // Only the menu waits for the new order. Playback and later saves need just the write.
+    this.#saving = saved.then(() => {});
+    return saved.then((ok) => (ok && !signal.aborted ? refreshBooks() : undefined));
   }
 
   #queue(id: number, position: number) {
@@ -255,7 +260,7 @@ export class BookPlayer {
     }
   }
 
-  #open() {
+  #open(saveChapter = false) {
     const chapter = this.chapter;
     const detail = this.detail;
     if (!chapter || !detail) {
@@ -276,7 +281,8 @@ export class BookPlayer {
     const fileEnd =
       detail.chapters.find((c) => c.idx > chapter.idx && c.file_id !== chapter.file_id)?.start_ms ??
       detail.book.duration_ms;
-    const seconds = Math.max(0, this.position - fileStart) / 1000;
+    const startPosition = this.position;
+    const seconds = Math.max(0, startPosition - fileStart) / 1000;
     const base = `/api/audiobooks/${detail.book.id}/files/${chapter.file_id}/stream?`;
     const formats = support(audio);
     const fail = () => {
@@ -288,7 +294,7 @@ export class BookPlayer {
       if (signal.aborted) return;
       const offset = transcoded ? seconds : 0;
       audio.src = base + streamQuery(formats, offset);
-      this.setSpeed(this.speed);
+      this.#applySpeed();
       if (seconds > offset) moveTo(audio, seconds);
       const read = () => {
         if (!this.playing || signal.aborted || audio.seeking) return;
@@ -304,6 +310,11 @@ export class BookPlayer {
       audio.addEventListener(
         'playing',
         () => {
+          this.preferences.remember(detail.book.id, this.speed);
+          if (saveChapter) {
+            saveChapter = false;
+            this.#queue(detail.book.id, startPosition);
+          }
           this.#read = read;
           this.#dirty = true;
           this.#timer ??= setInterval(() => this.flush(), 15000);

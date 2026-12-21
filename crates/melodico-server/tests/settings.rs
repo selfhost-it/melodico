@@ -34,6 +34,7 @@ fn defaults() -> Value {
         "library": { "scan_time": "04:00", "watch": true, "missing_days": 30 },
         "backup": { "time": "03:30", "keep": 7 },
         "deezer": { "enabled": true },
+        "openlibrary":{"enabled":true},
         "radio": { "weekday": "sunday", "time": "05:00" },
         "ai": { "user_text": 50, "user_images": 10, "server_text": 500, "server_images": 100 },
     })
@@ -75,12 +76,14 @@ async fn a_change_is_saved_where_the_jobs_read_it_and_announced() {
     let change = json!({
         "library": { "scan_time": "02:15", "watch": false, "missing_days": 0 },
         "deezer": { "enabled": false },
+        "openlibrary":{"enabled":false},
     });
     let response = put(&app, &admin, &change).await;
     assert_eq!(response.status(), 200);
     let mut expected = defaults();
     expected["library"] = change["library"].clone();
     expected["deezer"] = change["deezer"].clone();
+    expected["openlibrary"] = change["openlibrary"].clone();
     assert_eq!(response.json::<Value>().await.unwrap(), expected);
     assert_eq!(get(&app, &admin).await, expected);
 
@@ -89,7 +92,10 @@ async fn a_change_is_saved_where_the_jobs_read_it_and_announced() {
         .unwrap()
         .unwrap();
     assert_eq!(event.name, "settings.changed");
-    assert_eq!(&*event.data, r#"{"sections":["library","deezer"]}"#);
+    assert_eq!(
+        &*event.data,
+        r#"{"sections":["library","deezer","openlibrary"]}"#
+    );
 
     // The readers of the scheduler, the scan, the watcher and Deezer see the change.
     assert_eq!(
@@ -115,6 +121,7 @@ async fn a_change_is_saved_where_the_jobs_read_it_and_announced() {
         .await
         .unwrap();
     assert_eq!(info["features"]["deezer"], false);
+    assert_eq!(info["features"]["openlibrary"], false);
 
     let radio = json!({ "radio": { "weekday": "friday", "time": "23:45" } });
     assert_eq!(put(&app, &admin, &radio).await.status(), 200);

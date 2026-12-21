@@ -89,6 +89,12 @@ data_dir = "/var/lib/melodico"
 # [deezer]
 # api_url = "https://api.deezer.com/"
 
+# Optional contact is sent with every request. See docs/openlibrary.md.
+# [openlibrary]
+# api_url = "https://openlibrary.org/"
+# covers_url = "https://covers.openlibrary.org/"
+# contact = "https://example.org/contact"
+
 # Whether the scan, the backup and the radio catalog start at the times of their schedules.
 # [jobs]
 # scheduled = true

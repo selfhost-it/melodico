@@ -53,12 +53,16 @@ pub const SECTIONS: &[Section] = &[
     user_data::PLAY_STATS,
     user_data::QUEUE,
     playlists::PLAYLISTS,
+    user_data::PLAYLIST_PLAYS,
     deezer::DEEZER_IMPORTS,
     radio::RADIO_STATIONS,
     radio::RADIO_FAVORITES,
     radio::RADIO_HISTORY,
     audiobooks::PROGRESS,
     audiobooks::BOOKMARKS,
+    audiobooks::IMPORTS,
+    audiobooks::FAVORITES,
+    audiobooks::RATINGS,
 ];
 
 /// The users, without their password hashes.
@@ -69,7 +73,8 @@ fn users(conn: &mut SqliteConnection) -> Rows<'_> {
                'role', role, 'perm_overrides', json(perm_overrides), 'lib_music', lib_music,
                'lib_audiobooks', lib_audiobooks, 'lib_radio', lib_radio,
                'max_quality', max_quality, 'oidc_issuer', oidc_issuer,
-               'oidc_subject', oidc_subject, 'prefs', json(prefs), 'disabled', disabled,
+               'oidc_subject', oidc_subject, 'oidc_linked_at', oidc_linked_at,
+               'prefs', json(prefs), 'disabled', disabled,
                'created_at', created_at, 'last_login_at', last_login_at,
                'last_seen_at', last_seen_at
            ) AS "row!: String"

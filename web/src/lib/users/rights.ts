@@ -59,19 +59,6 @@ export function rightsOf(source: {
   };
 }
 
-/** The rights of a new user: role user, every library, the original quality. */
-export function newRights(role: Role = 'user'): Rights {
-  return withRole(
-    {
-      role,
-      permissions: [],
-      libraries: { music: true, audiobooks: true, radio: true },
-      max_quality: 'original'
-    },
-    role
-  );
-}
-
 /** The overrides that `rights` need: the permissions that differ from those of the role. */
 export function overridesOf(rights: Rights): Overrides {
   if (rights.role === 'admin') return {};
@@ -81,11 +68,6 @@ export function overridesOf(rights: Rights): Overrides {
       .filter((p) => base.includes(p) !== rights.permissions.includes(p))
       .map((p) => [p, rights.permissions.includes(p)])
   );
-}
-
-/** Whether the permissions differ from those of the role ("Personalizzati rispetto al ruolo"). */
-export function customized(rights: Rights): boolean {
-  return Object.keys(overridesOf(rights)).length > 0;
 }
 
 /** Another role, with the permissions it gives. */

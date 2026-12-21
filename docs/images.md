@@ -34,10 +34,29 @@ of the Deezer archive, downloaded once and then read from the disk, always immut
 that no search read (the route never asks Deezer for an album) or that has no cover.
 `GET /api/deezer/artists/{id}/picture?size=<size>` does the same for the picture of an artist that a
 Deezer search found ("Cerca artista", [deezer.md](deezer.md#artist-pictures)): `artists/<id>.jpg`.
+`GET /api/openlibrary/covers/{id}?size=<size>` retrieves an [Open Library](openlibrary.md) result cover
+for users with Audiobooks and `edit_metadata`. It serves immutable WebP from the local archive,
+downloading the original once. Missing covers return 404.
 
 The same service serves JPEG images to the apps: the covers and the pictures of the artists of
 `getCoverArt` ([subsonic.md](subsonic.md#covers)). The covers of playlists are served the same way by `GET /api/images/playlist/{id}?size=<size>&v=<hash>`
-for a user who sees the playlist ([playlists.md](playlists.md#covers)).
+for a user who sees the playlist ([playlists.md](playlists.md#covers)). The owner and admins of
+shared playlists can also request saved images under `/api/images/playlist/{id}/covers/{image}`.
+Thumbnails use the same resizing and hash cache with `size=256`.
+
+### Audiobook author portraits
+
+`GET /api/audiobooks/authors/{id}/image?size=<size>&v=<image>` uses the sizes, WebP output
+and ETags above. It requires the Audiobooks library. The current `image` hash makes the
+response immutable. Without a portrait the server returns 404 and the app shows initials.
+
+An [upload](library-api.md#audiobook-authors) becomes a centered 1024 × 1024 JPEG without
+metadata in `audiobooks/authors/<sha256>.jpg` under the data directory. Identical images
+share a file. Replacing or removing an upload deletes the old file after its last use.
+
+The same route serves archived portraits from `openlibrary/photos/` by numeric ID or author
+ID. The server verifies the file hash before resizing. Reading a portrait never contacts
+Open Library, and removing one leaves the archive intact.
 
 ## Resizing
 

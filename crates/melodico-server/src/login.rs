@@ -172,6 +172,8 @@ pub(crate) async fn me(
 /// The signed-in user, as the app shows it.
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct Me {
+    /// When the account was created, in seconds since 1970.
+    created_at: i64,
     id: i64,
     username: String,
     display_name: String,
@@ -198,6 +200,7 @@ pub(crate) async fn profile(state: &AppState, id: i64) -> Result<Me, ApiError> {
         .map_err(ApiError::internal)?
         .ok_or_else(unauthorized)?;
     Ok(Me {
+        created_at: account.created_at,
         id: user.id,
         username: user.username,
         display_name: user.display_name,

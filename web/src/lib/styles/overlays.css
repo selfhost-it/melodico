@@ -49,6 +49,12 @@
   color: var(--text);
 }
 
+.menu-item[aria-current='page'] {
+  background: var(--white-08);
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
 .menu-item[data-disabled] {
   opacity: 0.45;
   cursor: not-allowed;
@@ -56,6 +62,10 @@
 
 .menu-item[data-selected] {
   color: var(--text-strong);
+}
+
+.menu-item > svg {
+  flex: none;
 }
 
 .menu-item > svg:last-child:not(:first-child) {
@@ -206,6 +216,63 @@
   border-top: 1px solid var(--white-08);
 }
 
+.dialog-xl {
+  width: min(1040px, calc(100% - 48px));
+  top: 40px;
+  max-height: calc(100% - 80px);
+  padding: 0;
+  gap: 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.dialog-xl .dialog-head {
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--white-08);
+}
+.dialog-heading {
+  min-width: 0;
+}
+.dialog-xl .dialog-title {
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+.dialog-xl .btn-icon {
+  min-height: 40px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+}
+.dialog-xl .btn-icon:hover {
+  background: var(--white-12);
+}
+.dialog-xl .dialog-body {
+  gap: 0;
+  margin: 0;
+  padding: 0;
+}
+.dialog-xl .dialog-foot .btn {
+  font-size: 14px;
+}
+.dialog-xl .dialog-foot {
+  padding: 16px 24px;
+  gap: 10px;
+}
+@media (max-width: 540px) {
+  .dialog-xl {
+    width: calc(100% - 24px);
+    top: 12px;
+    max-height: calc(100% - 24px);
+  }
+  .dialog-xl .dialog-head,
+  .dialog-xl .dialog-foot {
+    padding: 14px 16px;
+  }
+  .dialog-xl .dialog-foot .btn {
+    padding-inline: 12px;
+    white-space: normal;
+  }
+}
 .dialog-description {
   margin: 0;
   color: var(--text-muted);

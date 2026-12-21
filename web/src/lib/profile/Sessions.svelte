@@ -2,12 +2,11 @@
   import { createQuery } from '@tanstack/svelte-query';
   import { api, ApiError, keys, queryClient } from '../api';
   import Button from '../components/Button.svelte';
-  import Icon from '../components/Icon.svelte';
   import { toast } from '../components/toast.svelte';
   import { formatRelative } from '../i18n/format';
   import { m } from '../paraglide/messages';
   import PageState from '../shell/PageState.svelte';
-  import { signOut } from '../shell/session';
+  import Device from './Device.svelte';
   import Section from './Section.svelte';
 
   /**
@@ -56,20 +55,13 @@
     <ul>
       {#each sessions as session (session.id)}
         {@const device = session.device ?? m.session_unknown()}
-        <li>
-          <span class="icon"><Icon name={session.mobile ? 'phone' : 'desktop'} size={18} /></span>
-          <span class="text">
-            <span class="name">{device}</span>
-            <span class="meta">{meta(session)}</span>
-          </span>
+        <Device icon={session.mobile ? 'phone' : 'desktop'} name={device} meta={meta(session)}>
           <span class="when" class:now={session.current}>
             {session.current
               ? m.session_now()
               : formatRelative(new Date(session.last_seen_at * 1000))}
           </span>
-          {#if session.current}
-            <Button onclick={signOut}>{m.session_sign_out()}</Button>
-          {:else}
+          {#if !session.current}
             <Button
               label={m.session_revoke_named({ device })}
               onclick={() => end(session.id, device)}
@@ -77,7 +69,7 @@
               {m.session_revoke()}
             </Button>
           {/if}
-        </li>
+        </Device>
       {/each}
     </ul>
   </PageState>
@@ -85,47 +77,10 @@
 
 <style>
   ul {
-    display: flex;
-    flex-direction: column;
     margin: 0;
     padding: 0;
     list-style: none;
   }
-
-  li {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 14px;
-    min-height: 60px;
-    padding: var(--space-2) 0;
-    border-top: 1px solid var(--white-06);
-  }
-
-  .icon {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 40px;
-    height: 40px;
-    border-radius: var(--radius-xl);
-    background: var(--white-06);
-    color: var(--text-3);
-  }
-
-  .text {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 10rem;
-  }
-
-  .name {
-    font-weight: 600;
-  }
-
-  .meta,
   .when {
     color: var(--text-subtle);
     font-size: var(--font-size-sm);
@@ -133,6 +88,8 @@
 
   .when {
     white-space: nowrap;
+    color: var(--text-subtle);
+    font-size: var(--font-size-sm);
   }
 
   .when.now {

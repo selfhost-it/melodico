@@ -2,7 +2,7 @@
   import { createQuery } from '@tanstack/svelte-query';
   import { api, ApiError, keys, queryClient } from '../api';
   import type { components } from '../api/schema';
-  import Badge from '../components/Badge.svelte';
+  import Device from './Device.svelte';
   import Button from '../components/Button.svelte';
   import TextField from '../components/TextField.svelte';
   import { toast } from '../components/toast.svelte';
@@ -69,6 +69,31 @@
 
 <Section title={m.keys_title()}>
   <p class="intro">{m.keys_intro()}</p>
+  <PageState loading={list.isPending} error={list.isError} onretry={() => list.refetch()}>
+    {#if list.data?.length}
+      <ul>
+        {#each list.data as key (key.id)}
+          <Device
+            icon="key"
+            name={key.name}
+            badge={key.reenter ? m.key_reenter() : undefined}
+            meta={[key.hint ? `••••${key.hint}` : '', key.client, lastUse(key.last_used_at)]
+              .filter(Boolean)
+              .join(' · ')}
+          >
+            <Button
+              label={m.key_revoke_named({ name: key.name })}
+              onclick={() => revoke(key.id, key.name)}
+            >
+              {m.key_revoke()}
+            </Button>
+          </Device>
+        {/each}
+      </ul>
+    {:else}
+      <p class="intro">{m.keys_empty()}</p>
+    {/if}
+  </PageState>
   <form class="create" onsubmit={create}>
     <TextField
       label={m.key_name()}
@@ -81,40 +106,7 @@
     />
     <Button type="submit" variant="primary" icon="plus" disabled={busy}>{m.key_create()}</Button>
   </form>
-  <PageState
-    loading={list.isPending}
-    error={list.isError}
-    onretry={() => list.refetch()}
-    empty={list.data?.length === 0}
-    emptyIcon="phone"
-    emptyTitle={m.keys_empty()}
-  >
-    <ul>
-      {#each list.data ?? [] as key (key.id)}
-        <li>
-          <span class="text">
-            <span class="name">
-              {key.name}
-              {#if key.reenter}<Badge>{m.key_reenter()}</Badge>{/if}
-            </span>
-            <span class="meta">
-              {[key.hint ? `••••${key.hint}` : '', key.client ?? '', lastUse(key.last_used_at)]
-                .filter(Boolean)
-                .join(' · ')}
-            </span>
-            {#if key.reenter}<span class="meta">{m.key_reenter_hint()}</span>{/if}
-          </span>
-          <Button
-            label={m.key_revoke_named({ name: key.name })}
-            onclick={() => revoke(key.id, key.name)}
-          >
-            {m.key_revoke()}
-          </Button>
-        </li>
-      {/each}
-    </ul>
-  </PageState>
-  <Connect {address} {username} />
+  {#if list.data?.length === 0}<Connect {address} {username} />{/if}
 </Section>
 {#if created}
   <NewKeyDialog
@@ -130,6 +122,7 @@
   .intro {
     margin: 0;
     color: var(--text-muted);
+    font-size: var(--font-size-md);
   }
 
   .create {
@@ -140,48 +133,26 @@
   }
 
   .create > :global(.field) {
-    flex: 1;
-    min-width: 16rem;
-  }
-
-  .create > :global(.btn) {
-    margin-top: 1.75rem;
-  }
-
-  ul {
-    display: flex;
-    flex-direction: column;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  li {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    min-height: 60px;
-    padding: var(--space-2) 0;
-    border-top: 1px solid var(--white-06);
-  }
-
-  .text {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 2px;
+    flex: 1 1 180px;
     min-width: 0;
   }
 
-  .name {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    font-weight: 600;
+  .create > :global(.btn) {
+    min-height: 48px;
+    margin-top: 1.75rem;
   }
 
-  .meta {
-    color: var(--text-subtle);
-    font-size: var(--font-size-sm);
+  @media (max-width: 540px) {
+    .create > :global(.btn) {
+      margin-top: 0;
+    }
+    .create > :global(.field) {
+      flex-basis: 100%;
+    }
+  }
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
   }
 </style>

@@ -48,6 +48,44 @@ it.each(['card', 'island'])(
   }
 );
 
+it('keeps the paused position and the next save after automatic completion', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('Audio', FakeAudio);
+  const detail = fakeBook();
+  detail.book.duration_ms = 600_000;
+  detail.chapters[1].end_ms = detail.book.duration_ms;
+  const saves: number[] = [];
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    if (init.method === 'HEAD')
+      return new Response(null, { headers: { 'X-Melodico-Stream': 'original' } });
+    if (init.method === 'GET') return Response.json(detail);
+    const { position_ms } = JSON.parse(String(init.body));
+    saves.push(position_ms);
+    const finished = detail.book.duration_ms - position_ms < 120_000;
+    detail.book.progress = { ...detail.book.progress!, position_ms, finished };
+    detail.book.status = finished ? 'finished' : 'in_progress';
+    return Response.json(detail.book.progress);
+  });
+  const player = appBook();
+  player.play(detail, 0);
+  const media = player.audio as unknown as FakeAudio;
+  media.emit('playing');
+  media.at(510);
+  player.pause();
+  await player.settled();
+  expect(detail.book.progress).toMatchObject({ position_ms: 510_000, finished: true });
+
+  await player.resume();
+  expect(player.position).toBe(510_000);
+  const resumed = player.audio as unknown as FakeAudio;
+  expect(resumed.currentTime).toBe(510);
+  resumed.emit('playing');
+  resumed.at(resumed.currentTime + 15);
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(saves).toEqual([510_000, 525_000]);
+  expect(detail.book.progress?.finished).toBe(true);
+});
+
 it('isolates a timed-out PUT and the queued pause from the next login', async () => {
   vi.useFakeTimers();
   const detail = fakeBook();
@@ -108,6 +146,30 @@ it.each(['music', 'radio'])('ignores a late Home resume after selecting %s', asy
   }
 });
 
+it('settles the progress write while the menu still waits for the catalogue', async () => {
+  const refresh = Promise.withResolvers<void>();
+  const invalidate = vi
+    .spyOn(queryClient, 'invalidateQueries')
+    .mockReturnValueOnce(refresh.promise);
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
+  const player = appBook();
+  const restored = vi.fn();
+  const settled = vi.fn();
+  try {
+    const action = player.mark(3, null)?.then(restored);
+    void player.settled().then(settled);
+    await vi.waitFor(() => expect(settled).toHaveBeenCalledOnce());
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: booksKey });
+    expect(restored).not.toHaveBeenCalled();
+    refresh.resolve();
+    await action;
+    expect(restored).toHaveBeenCalledOnce();
+  } finally {
+    refresh.resolve();
+    invalidate.mockRestore();
+  }
+});
+
 it('queues marking the book finished after its previous save', async () => {
   vi.stubGlobal('Audio', FakeAudio);
   const slow = Promise.withResolvers<Response>();
@@ -124,7 +186,7 @@ it('queues marking the book finished after its previous save', async () => {
   player.flush();
   await Promise.resolve();
   media.at(2);
-  player.finish(3, 20000);
+  player.mark(3, 20000);
   expect(player.detail).toBeNull();
   expect(fetch).toHaveBeenCalledOnce();
   slow.resolve(Response.json({ position_ms: 1000 }));
@@ -155,7 +217,7 @@ it.each([3, 4])('finishing book %i cancels only a pending resume of the same boo
   const loading = listen(3);
   await Promise.resolve();
   expect(fetch.mock.calls[0][0]).toBe('/api/audiobooks/3');
-  player.finish(id, 20000);
+  player.mark(id, 20000);
   await player.settled();
   expect(fetch.mock.calls[0][1].signal.aborted).toBe(id === 3);
   late.resolve(Response.json(fakeBook()));

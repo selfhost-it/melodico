@@ -26,6 +26,14 @@ impl Clock {
         Ok(Clock { tz, now })
     }
 
+    /// The same time zone at a different instant.
+    pub(super) fn at(&self, second: i64) -> Result<Self, Error> {
+        Ok(Self {
+            tz: self.tz.clone(),
+            now: Timestamp::from_second(second).map_err(|e| internal(&e))?,
+        })
+    }
+
     /// Now, in Unix seconds.
     pub fn now(&self) -> i64 {
         self.now.as_second()

@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT file AS reference,hash FROM playlist_covers WHERE playlist_id=? AND id=?",
+  "describe": {
+    "columns": [
+      {
+        "name": "reference",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "playlist_covers",
+            "name": "file"
+          }
+        }
+      },
+      {
+        "name": "hash",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "playlist_covers",
+            "name": "hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "2f47d9956350113d32b1f8aba50d3efce80615d8109e759bb3c874d5c4f7fa84"
+}

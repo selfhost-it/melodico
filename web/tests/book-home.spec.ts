@@ -1,5 +1,5 @@
 import type { APIRequestContext, Page } from '@playwright/test';
-import type { Audiobook } from '../src/lib/audiobooks/types';
+import { progress } from './home-books';
 import { mute, newUser, saveQueue } from './accounts';
 import { checkA11y, expect, signIn, test } from './fixtures';
 import { albumId } from './library';
@@ -9,19 +9,6 @@ test.use({ locale: 'it-IT' });
 const headers = { 'sec-fetch-site': 'same-origin' };
 const resume = (page: Page) =>
   page.getByRole('region', { name: 'Riprendi audiolibro', exact: true });
-
-async function progress(page: Page, title: string, position: number | 'end') {
-  const { items } = (await (await page.request.get('/api/audiobooks')).json()) as {
-    items: Audiobook[];
-  };
-  const book = items.find((b) => b.title === title)!;
-  const response = await page.request.put('/api/audiobooks/' + book.id + '/progress', {
-    headers,
-    data: { position_ms: position === 'end' ? book.duration_ms : position }
-  });
-  expect(response.ok()).toBe(true);
-  return book;
-}
 
 async function libraries(page: Page, request: APIRequestContext, books: boolean) {
   const username = await newUser(page, 'home-libraries');
@@ -37,7 +24,7 @@ async function libraries(page: Page, request: APIRequestContext, books: boolean)
   await request.post('/api/auth/logout', { headers });
 }
 
-test('Home keeps album resume and shows chapter statistics until the book ends', async ({
+test('Home hides album resume and shows chapter statistics until the book ends', async ({
   page,
   browserName
 }) => {
@@ -53,7 +40,7 @@ test('Home keeps album resume and shows chapter statistics until the book ends',
   );
   await page.goto('/');
   const music = page.getByRole('region', { name: 'Riprendi', exact: true });
-  await expect(music.getByRole('link', { name: 'Ospiti' })).toBeVisible();
+  await expect(music).toHaveCount(0);
   await expect(resume(page)).toHaveCount(0);
   await checkA11y(page);
 
@@ -65,10 +52,10 @@ test('Home keeps album resume and shows chapter statistics until the book ends',
     'href',
     '/audiobooks/' + book.id
   );
-  await expect(tile).toContainText('letto da Mia Vale');
+  await expect(tile).toHaveCSS('background-image', /linear-gradient/);
   await expect(tile).toContainText('Capitolo 7 di 24 · mancano');
   await expect(tile).toContainText('25%');
-  await expect(music.getByRole('link', { name: 'Ospiti' })).toBeVisible();
+  await expect(music).toHaveCount(0);
   await checkA11y(page);
   await tile.getByRole('button', { name: 'Riprendi The Lighthouse' }).click();
   await expect(tile).not.toContainText('Capitolo 7 di 24');
@@ -79,7 +66,8 @@ test('Home keeps album resume and shows chapter statistics until the book ends',
   expect((await (await saved).json()).position_ms).toBeGreaterThan(6000);
   await progress(page, book.title, 'end');
   await page.reload();
-  await expect(music).toBeVisible();
+  await expect(page.getByRole('region', { name: 'La tua settimana' })).toBeVisible();
+  await expect(music).toHaveCount(0);
   await expect(tile).toHaveCount(0);
   await expect(page.getByText(/un audiolibro a metà\./)).toHaveCount(0);
 });
@@ -96,21 +84,28 @@ test('Audiobooks alone has no music requests or missing narrator label', async (
     if (/\/api\/me\/(queue|mixes)/.test(req.url())) unexpected.push(req.url());
   });
   await page.goto('/');
-  await expect(page.getByRole('link', { name: 'Esplora gli audiolibri' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Audiolibri', exact: true })).toBeVisible();
   await expect(resume(page)).toHaveCount(0);
   await checkA11y(page);
   await progress(page, 'The Open Road', 500);
   await page.reload();
   const tile = resume(page);
-  await expect(tile).toContainText('Ada North');
+  await expect(tile).toContainText('The Open Road');
   await expect(tile).not.toContainText('letto da');
   await expect(page.getByText('Hai un audiolibro a metà.')).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await checkA11y(page);
   await tile.getByRole('button', { name: 'Riprendi The Open Road' }).click();
-  await expect(
-    page.getByRole('banner').getByRole('button', { name: /Apri il player: Cap\./ })
-  ).toBeVisible();
+  const opener = page
+    .getByRole('banner')
+    .getByRole('button', { name: /Apri il player: .+, The Open Road/ });
+  await opener.click();
+  const panel = page.getByRole('region', { name: 'Player', exact: true });
+  await expect(panel).toBeInViewport({ ratio: 1 });
+  await checkA11y(page);
+  await panel.getByRole('button', { name: 'Chiudi audiolibro' }).click();
+  await expect(page.locator('header .pill')).toHaveCount(0);
+  await expect(page.locator('#main')).toBeFocused();
   expect(unexpected).toEqual([]);
 });
 
@@ -121,8 +116,9 @@ test('Home never queries a disabled audiobook library', async ({ page, request }
     if (req.url().includes('/api/audiobooks')) books.push(req.url());
   });
   await page.goto('/');
-  await expect(page.getByRole('region', { name: 'Riprendi', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'La tua settimana' })).toBeVisible();
   await expect(resume(page)).toHaveCount(0);
   await checkA11y(page);
+  await expect(page.getByRole('region', { name: 'Audiolibri', exact: true })).toHaveCount(0);
   expect(books).toEqual([]);
 });

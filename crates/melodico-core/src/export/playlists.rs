@@ -7,7 +7,7 @@ use super::{Rows, Section};
 
 pub const PLAYLISTS: Section = Section {
     name: "playlists",
-    tables: &["playlists", "playlist_tracks"],
+    tables: &["playlists", "playlist_tracks", "playlist_covers"],
     rows: playlists,
 };
 
@@ -20,7 +20,14 @@ fn playlists(conn: &mut SqliteConnection) -> Rows<'_> {
               'kind', p.kind, 'shared', p.shared, 'cover_kind', p.cover_kind,
               'cover_ref', p.cover_ref, 'cover_hash', p.cover_hash, 'rules', json(p.rules),
               'sort', p.sort, 'limit_n', p.limit_n, 'created_at', p.created_at,
-              'updated_at', p.updated_at,
+              'updated_at', p.updated_at, 'cover_id', p.cover_id,
+              'covers', json((SELECT json_group_array(json_object(
+                   'id', c.id, 'playlist_id', c.playlist_id, 'user_id', c.user_id,
+                   'source', c.source, 'file', c.file, 'hash', c.hash,
+                   'description', c.description, 'prompt', c.prompt, 'provider', c.provider,
+                   'model', c.model, 'original_name', c.original_name, 'created_at', c.created_at))
+                   FROM (SELECT * FROM playlist_covers WHERE playlist_id=p.id
+                         ORDER BY created_at, id) AS c)),
               'tracks', json((SELECT json_group_array(json_object(
                              'track_id', e.track_id, 'path', e.path, 'added_at', e.added_at))
                          FROM (SELECT pt.track_id, t.path, pt.added_at FROM playlist_tracks AS pt

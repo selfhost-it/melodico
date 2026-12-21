@@ -2,19 +2,9 @@ import type { Page } from '@playwright/test';
 import { listener, saveQueue } from './accounts';
 import { checkA11y, expect, test } from './fixtures';
 
-// The frame of the player island, against the test server (tests/server.sh): the compact island is as
-// wide as the full player and framed in the accent, so the full player grows downwards only.
 test.use({ locale: 'it-IT' });
 
-const lime = 'rgb(198, 244, 50)';
-/** The other accents of Profilo and their color. */
-const accents = {
-  orange: 'rgb(255, 106, 61)',
-  periwinkle: 'rgb(140, 155, 255)',
-  teal: 'rgb(47, 211, 198)'
-};
-
-const island = (page: Page) => page.getByRole('banner').locator('.wrap > .island');
+const island = (page: Page) => page.getByRole('banner').locator('.wrap > .pill');
 const panel = (page: Page) => page.locator('#player-panel');
 
 /** The width without transforms (the hover zoom of the island) and the edges on screen. */
@@ -25,7 +15,10 @@ function frame(page: Page, selector: string) {
       width: (el as HTMLElement).offsetWidth,
       left: box.left,
       right: box.right,
-      color: getComputedStyle(el).borderTopColor,
+      height: box.height,
+      top: box.top,
+      bottom: box.bottom,
+      color: getComputedStyle(el).backgroundColor,
       border: getComputedStyle(el).borderTopWidth
     };
   });
@@ -46,36 +39,37 @@ async function openPanel(page: Page) {
 }
 
 for (const width of [1440, 1280]) {
-  test(`at ${width} px the island is as wide as the full player, both in the accent`, async ({
-    page,
-    browserName
-  }) => {
+  test(`at ${width} px the player opens just below the pill`, async ({ page, browserName }) => {
     await page.setViewportSize({ width, height: 900 });
     await saveQueue(page, await listener(page, `isola-${width}-${browserName}`, browserName));
     await page.goto('/albums');
     await expect(island(page)).toBeVisible();
-    const compact = await frame(page, 'header .wrap > .island');
+    const compact = await frame(page, 'header .wrap > .pill');
     expect(compact.width).toBe(440);
-    expect(compact.color).toBe(lime);
+    expect(compact.height).toBe(44);
+    expect(compact.border).toBe('0px');
+    expect(compact.color).toBe('rgb(21, 21, 27)');
     // A short title stays on the left, the equalizer goes to the right, next to Play.
-    const open = await frame(page, 'header .wrap > .island > .open');
-    const eq = await frame(page, 'header .wrap > .island .eq');
+    const open = await frame(page, 'header .wrap > .pill > .open');
+    const eq = await frame(page, 'header .wrap > .pill .eq');
     expect(open.right - eq.right).toBeLessThanOrEqual(10);
 
     await openPanel(page);
     const full = await frame(page, '#player-panel');
     expect(full.width).toBe(440);
     expect(Math.abs(full.right - compact.right)).toBeLessThanOrEqual(1);
-    expect(full.color).toBe(lime);
+    expect(Math.abs(full.top - compact.bottom - 8)).toBeLessThanOrEqual(1);
+    await expect(island(page).locator('.open')).toHaveAttribute('aria-expanded', 'true');
+    await expect(island(page)).toHaveCSS('background-color', 'rgb(28, 28, 36)');
     expect(full.border).toBe(compact.border);
     await checkA11y(page);
 
-    // Another accent, chosen in Profilo: the frame follows it.
-    for (const [accent, color] of Object.entries(accents)) {
-      await page.evaluate((accent) => (document.documentElement.dataset.accent = accent), accent);
-      await expect(panel(page)).toHaveCSS('border-top-color', color);
-      await expect(island(page)).toHaveCSS('border-top-color', color);
-    }
+    const fill = island(page).locator('.fill span');
+    const gradient = () => fill.evaluate((el) => getComputedStyle(el).backgroundImage);
+    const before = await gradient();
+    expect(before).toContain('linear-gradient');
+    await page.evaluate(() => (document.documentElement.dataset.accent = 'orange'));
+    await expect.poll(gradient).not.toBe(before);
   });
 }
 
@@ -91,7 +85,7 @@ for (const width of [801, 1024]) {
     await expect(island(page)).toBeVisible();
     await expect(page.locator('nav.sidebar')).toBeVisible();
     const search = await frame(page, 'header .search');
-    const compact = await frame(page, 'header .wrap > .island');
+    const compact = await frame(page, 'header .wrap > .pill');
     expect(search.width).toBeGreaterThanOrEqual(180);
     expect(search.right).toBeLessThanOrEqual(compact.left);
     // The island keeps its title and Play inside its frame.
@@ -190,44 +184,55 @@ test('on a phone the long title takes two lines and the player fits', async ({
   ).toBeLessThanOrEqual(0);
 });
 
-/** Presses "Riduci il player" or Escape and reports, a frame later, the panel still on screen and how it moves. */
-function closeAndWatch(page: Page, how: 'button' | 'escape') {
-  return page.evaluate(async (how) => {
-    const panel = document.getElementById('player-panel')!;
-    if (how === 'button') panel.querySelector<HTMLButtonElement>('.reduce')!.click();
-    else panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    await new Promise((done) => requestAnimationFrame(done));
+/** Advance the close timer by just one frame even on a busy machine. */
+async function closeAndWatch(page: Page) {
+  const now = Date.now();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(now + 1000);
+  await panel(page)
+    .locator('.reduce')
+    .evaluate((el) => (el as HTMLButtonElement).click());
+  await page.clock.runFor(16);
+  const frame = await panel(page).evaluate((panel) => {
     const moves = panel
       .getAnimations()
-      .filter((a) => a.playState === 'running')
-      .flatMap((a) => (a.effect as KeyframeEffect).getKeyframes())
-      .flatMap((frame) => Object.keys(frame));
+      .filter((a) => a.effect?.getTiming().duration === 160)
+      .flatMap((a) => (a.effect as KeyframeEffect).getKeyframes());
     return {
       shown: panel.isConnected,
-      transform: moves.includes('transform'),
-      fade: moves.includes('opacity')
+      transform:
+        moves.some((f) => 'transform' in f) &&
+        moves.every((f) => !String(f.transform).includes('scaleY')),
+      fade: moves.some((f) => 'opacity' in f)
     };
-  }, how);
+  });
+  await page.clock.runFor(144);
+  await page.clock.resume();
+  return frame;
 }
 
-test('the full player shrinks back into the island as it closes', async ({ page, browserName }) => {
+test('the full player moves and fades out', async ({ page, browserName }) => {
   await saveQueue(page, await listener(page, `chiusura-${browserName}`, browserName));
   await page.goto('/albums');
   await openPanel(page);
-  expect(await closeAndWatch(page, 'button')).toEqual({ shown: true, transform: true, fade: true });
+  expect(await closeAndWatch(page)).toEqual({ shown: true, transform: true, fade: true });
   await expect(panel(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Apri il player/ })).toBeFocused();
+});
 
-  // With reduced motion: a short fade, nothing moves.
+test('with reduced motion the full player closes immediately', async ({ page, browserName }) => {
+  // Set the preference before the app creates its media query. WebKit can deliver
+  // a change to an existing query later than the first frame after emulation.
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  // WebKit tells a media query made earlier, as the one of the app, of the change in its next frame.
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(done)));
-  await page.keyboard.press('Enter');
-  await expect(panel(page)).toBeVisible();
-  expect(await closeAndWatch(page, 'escape')).toEqual({
-    shown: true,
-    transform: false,
-    fade: true
+  await saveQueue(page, await listener(page, `ridotto-${browserName}`, browserName));
+  await page.goto('/albums');
+  await openPanel(page);
+  await expect(panel(page)).toHaveCSS('animation-name', 'none');
+  const shown = await panel(page).evaluate(async (el) => {
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await new Promise((done) => requestAnimationFrame(done));
+    return el.isConnected;
   });
-  await expect(panel(page)).toHaveCount(0);
+  expect(shown).toBe(false);
+  await expect(page.getByRole('button', { name: /^Apri il player/ })).toBeFocused();
 });

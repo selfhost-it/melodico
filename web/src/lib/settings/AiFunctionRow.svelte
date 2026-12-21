@@ -20,7 +20,11 @@
    */
   let { fn, providers }: { fn: AiFunction; providers: AiProvider[] } = $props();
 
-  let provider = $state<AiProviderName | ''>(untrack(() => fn.provider ?? ''));
+  let choice = $state<AiProviderName | ''>(untrack(() => fn.provider ?? ''));
+  // Turning a provider off keeps the server assignment but removes it from both menus.
+  const provider = $derived(
+    providers.some((p) => p.name === choice && (!fn.image || p.images)) ? choice : ''
+  );
   const models = modelsQuery(
     () => provider || null,
     () => fn.image
@@ -40,8 +44,8 @@
   );
 
   function pickProvider(value: string) {
-    provider = value as AiProviderName | '';
-    if (!provider && fn.provider) void clearFunction(fn.name);
+    choice = value as AiProviderName | '';
+    if (!choice && fn.provider) void clearFunction(fn.name);
   }
 
   function pickModel(value: string) {
@@ -50,7 +54,10 @@
 </script>
 
 <div class="row" role="group" aria-label={functionNames[fn.name]()}>
-  <span class="name">{functionNames[fn.name]()}</span>
+  <div>
+    <span class="name">{functionNames[fn.name]()}</span>
+    <p>{fn.image ? m.ai_image_hint() : m.ai_prompt_hint()}</p>
+  </div>
   <div class="choices">
     <Select
       label={m.settings_ai_provider()}
@@ -87,6 +94,17 @@
     font-weight: 600;
   }
 
+  p {
+    margin: 2px 0 0;
+    color: var(--text-subtle);
+    font-size: var(--font-size-sm);
+  }
+  .choices,
+  .choices :global(.select) {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .choices {
     display: flex;
     flex-wrap: wrap;

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE playlists SET cover_kind='collage', cover_ref=NULL,\n                          cover_hash=NULL, cover_id=NULL WHERE id=?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "611271326d41281dfe321a639c079cff355f1fe8a95a4060cfab70c33a10310e"
+}

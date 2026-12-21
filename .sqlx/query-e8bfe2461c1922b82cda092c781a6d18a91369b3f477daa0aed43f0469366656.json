@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET oidc_issuer = ?1, oidc_subject = ?2, oidc_linked_at = unixepoch()\n         WHERE oidc_subject IS NULL AND disabled = 0 AND email = ?3 COLLATE NOCASE\n           AND (SELECT count(*) FROM users\n                WHERE oidc_subject IS NULL AND email = ?3 COLLATE NOCASE) = 1\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e8bfe2461c1922b82cda092c781a6d18a91369b3f477daa0aed43f0469366656"
+}

@@ -33,7 +33,7 @@ const SEEK_OFFSET = 10;
  * Connects `player` to the Media Session of the browser: the current track, the state and
  * the position go to the system, its media keys and controls come back. While `radio` shows a
  * station (`Radio.live`), they are the station's: no position, previous and next go round the
- * favorites. Returns the stop.
+ * starting list. Returns the stop.
  */
 export function connectMediaSession(
   player: Player,
@@ -132,7 +132,8 @@ export function connectMediaSession(
   // WebKit sets the state to "playing" by itself once it admits the play of an element, a task or
   // more after play(): a station stopped before that stays "playing". The stop empties the element,
   // and `emptied` comes after that admission: the state is written again then.
-  book.onemptied = radio.onemptied = () => (session.playbackState = state());
+  // Emptying the old stream after handover can likewise mark decoded music as paused.
+  engine.onemptied = book.onemptied = radio.onemptied = () => (session.playbackState = state());
   const stop = $effect.root(() => {
     const chapter = $derived(book.chapter);
     $effect(() => {
@@ -180,7 +181,7 @@ export function connectMediaSession(
   });
   return () => {
     stop();
-    book.onemptied = radio.onemptied = undefined;
+    engine.onemptied = book.onemptied = radio.onemptied = undefined;
     handle(() => null);
     session.metadata = null;
     session.playbackState = 'none';

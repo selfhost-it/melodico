@@ -1,4 +1,5 @@
 import { createQuery } from '@tanstack/svelte-query';
+import { tick } from 'svelte';
 import { api, ApiError, keys, queryClient } from '../api';
 import type { components } from '../api/schema';
 import { toast } from '../components/toast.svelte';
@@ -52,15 +53,25 @@ export const dataUsedQuery = (admin: () => boolean) =>
  * The state of each connection, checked by the server at each request: when the section opens and
  * with "Verifica di nuovo", never at intervals or on focus, and never kept for the next opening.
  */
-export const connectionsQuery = () =>
+export const connectionsQuery = (admin: () => boolean) =>
   createQuery(() => ({
     queryKey: ['connections'],
     queryFn: async () => body(await api.GET('/api/admin/connections')),
+    enabled: admin(),
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false
   }));
+
+/** Render the field descriptions before moving focus to the first invalid input. */
+export function validSchedule(event: SubmitEvent): boolean {
+  const form = event.currentTarget as HTMLFormElement;
+  if (form.checkValidity()) return true;
+  toast(m.settings_invalid());
+  void tick().then(() => form.querySelector<HTMLInputElement>('input:invalid')?.focus());
+  return false;
+}
 
 /** Saves the sections of `change`; true when the server took them. A refused value gets a toast. */
 export async function saveSettings(change: SettingsChange): Promise<boolean> {

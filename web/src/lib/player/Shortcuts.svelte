@@ -21,7 +21,10 @@
 
   const rows = $derived([
     [m.shortcuts_key_space(), m.shortcuts_toggle()],
-    [m.shortcuts_key_seek(), appBook().detail ? m.book_player_seek_keys() : m.shortcuts_seek()],
+    [
+      m.shortcuts_key_seek(),
+      appBook().detail ? m.book_player_seek_keys(appBook().preferences.skips) : m.shortcuts_seek()
+    ],
     [
       m.shortcuts_key_track(),
       appBook().detail ? m.book_player_chapter_keys() : m.shortcuts_track()

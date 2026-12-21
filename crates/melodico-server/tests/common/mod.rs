@@ -85,6 +85,15 @@ impl TestApp {
         .await
     }
 
+    pub async fn start_openlibrary(openlibrary: url::Url) -> TestApp {
+        TestApp::launch(Launch {
+            openlibrary,
+            audiobooks: true,
+            ..Launch::default()
+        })
+        .await
+    }
+
     /// Starts the app with the Deezer API at `base`: a fake server.
     pub async fn start_deezer(deezer: url::Url) -> TestApp {
         TestApp::launch(Launch {
@@ -167,22 +176,14 @@ impl TestApp {
         let db = Db::open(data_dir.path()).await.unwrap();
         let events = Events::default();
         let music_dir = data_dir.path().join("music");
-        let mut kinds =
-            melodico_server::job_kinds(&db, &events, data_dir.path(), Some(&music_dir), None);
-        // No test calls radio-browser: the radio catalog job of the app does nothing.
-        for (kind, work) in &mut kinds {
-            if *kind == "radio_catalog" {
-                *work = Arc::new(|_| Box::pin(async { Ok(()) }));
-            }
-        }
-        let jobs = Jobs::new(db.clone(), events.clone(), kinds).await.unwrap();
-        let stopping = CancellationToken::new();
+        let (jobs, stopping) = launch::jobs(&db, &events, data_dir.path(), &music_dir).await;
         let limits = Limits::default();
         let links = Limits::default();
         std::fs::create_dir(data_dir.path().join("secrets")).unwrap();
         std::fs::create_dir(data_dir.path().join("music")).unwrap();
         let master_key = MasterKey::load(None, data_dir.path()).unwrap();
         let state = AppState {
+            restored_from: None,
             db: db.clone(),
             signouts: Signouts::new(stopping.clone()),
             limits: limits.clone(),
@@ -220,6 +221,7 @@ impl TestApp {
             },
             watcher: melodico_scanner::watch::Status::default(),
             now_playing: NowPlaying::start(events.clone(), stopping.clone()),
+            openlibrary: launch::books(db.clone(), launch.openlibrary, data_dir.path()),
             deezer: Archive::new(
                 Deezer::new(db.clone(), launch.deezer).unwrap(),
                 data_dir.path().join("deezer"),

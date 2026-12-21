@@ -146,7 +146,7 @@ async fn late_mp3_chapter_markers_leave_the_intro_seekable_in_each_file() {
     let _jobs = scan(&db, root.path()).await;
     let detail = audiobooks::detail(&db, 1, 1).await.unwrap();
     let second_start = detail.files[0].duration_ms;
-    let progress = audiobooks::save(&db, 1, 1, 0, None).await.unwrap();
+    let progress = audiobooks::save(&db, 1, 1, 0, true, None).await.unwrap();
     assert_eq!(progress.chapter_idx, 0);
     let note = bookmarks::create(&db, 1, 1, 1000, None).await.unwrap();
     assert_eq!(note.chapter_idx, 0);

@@ -13,22 +13,29 @@
   let {
     label,
     icon = 'more',
+    size = 'md',
     items,
     header,
     menuLabel,
+    width,
     tabindex
   }: {
     label: string;
     icon?: IconName;
+    size?: 'md' | 'lg';
     items: MenuItem[];
     header?: MenuHeader;
     menuLabel?: string;
+    width?: number;
     /** The tab stop of the button, for a row of a virtual list (roving tabindex). */
     tabindex?: number;
   } = $props();
 
   // A plain button until the first click, and the menu mounts only open: a long list of rows, each
   // with its menu, stays light.
+  const triggerClass = $derived(
+    size === 'lg' ? 'btn btn-icon btn-lg btn-secondary' : 'btn btn-icon'
+  );
   let used = $state(false);
   let open = $state(false);
 </script>
@@ -36,7 +43,7 @@
 {#if !used}
   <button
     type="button"
-    class="btn btn-icon"
+    class={triggerClass}
     aria-label={label}
     aria-haspopup="menu"
     aria-expanded="false"
@@ -47,12 +54,18 @@
   </button>
 {:else}
   <DropdownMenu.Root bind:open>
-    <DropdownMenu.Trigger class="btn btn-icon" aria-label={label} {tabindex}>
+    <DropdownMenu.Trigger class={triggerClass} aria-label={label} {tabindex}>
       <Icon name={icon} />
     </DropdownMenu.Trigger>
     {#if open}
       <DropdownMenu.Portal>
-        <DropdownMenu.Content class="menu" sideOffset={8} align="end" aria-label={menuLabel}>
+        <DropdownMenu.Content
+          class="menu"
+          style={width ? `width:min(${width}px, 100vw - 16px)` : undefined}
+          sideOffset={8}
+          align={size === 'lg' ? 'start' : 'end'}
+          aria-label={menuLabel}
+        >
           {#if header}
             <MenuHead {header} />
             <DropdownMenu.Separator class="menu-separator" />

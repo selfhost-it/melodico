@@ -12,9 +12,24 @@
 
   // After each navigation the focus goes to the heading of the page (lib/shell/Page.svelte), so a
   // screen reader starts there. The first load leaves it at the top, where the skip link is.
-  afterNavigate(({ type }) => {
+  afterNavigate(({ type, from, to }) => {
     if (type === 'enter') return;
-    void tick().then(() => document.querySelector<HTMLElement>('h1.page-title')?.focus());
+    // Switching settings tabs keeps the keyboard on the tab.
+    if (from?.route.id === to?.route.id && document.activeElement?.matches('[role="tab"]')) return;
+    const inFolders =
+      from?.params?.section?.startsWith('library') && to?.params?.section?.startsWith('library');
+    void tick().then(() => {
+      const folder = inFolders && document.getElementById('folder-title');
+      if (folder) {
+        folder.focus({ preventScroll: true });
+        const { top, bottom } = folder.getBoundingClientRect();
+        if (top < parseFloat(getComputedStyle(folder).scrollMarginTop) || bottom > innerHeight) {
+          // The title moves within its header when the folder totals arrive.
+          const header = folder.closest('header') ?? folder;
+          header.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+      } else document.querySelector<HTMLElement>('h1.page-title')?.focus();
+    });
   });
 </script>
 

@@ -1,8 +1,8 @@
-//! The folders of the music folder: the Folders page lists a folder as the disk has it,
-//! with what the library knows of each entry. A request never leaves the music folder: a path with
-//! `..` or absolute is refused, so is a folder whose real path, links resolved, is outside, and an
-//! entry that is a link to outside is not listed.
+//! The Folders card in Library management combines on-disk entries with music and audiobook
+//! metadata. Paths must stay inside the corresponding library root. Absolute paths, `..` and
+//! links to outside directories are rejected. The listing omits links outside the root.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -164,7 +164,7 @@ pub(crate) fn read(dir: &Path, root: &Path) -> std::io::Result<Vec<Listed>> {
     Ok(entries)
 }
 
-/// `GET /api/folders?path=`: a folder of the music folder, for the Folders page.
+/// Lists a music directory for the Folders card in Library management.
 #[utoipa::path(
     get,
     path = "/api/folders",
@@ -241,8 +241,21 @@ mod tests;
 /// Direct children of a directory inside the audiobook library.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub(crate) struct AudiobookFolder {
-    folders: Vec<String>,
-    files: Vec<folders::FolderBookFile>,
+    entries: Vec<AudiobookEntry>,
+}
+
+/// On-disk information plus the book owning an indexed audio file.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct AudiobookEntry {
+    name: String,
+    kind: Kind,
+    /// File size in bytes, zero for directories.
+    size: i64,
+    /// Unix seconds, when available.
+    modified: Option<i64>,
+    duration_ms: i64,
+    book_id: Option<i64>,
+    title: Option<String>,
 }
 
 /// Lists the audiobook root or a folder relative to it, independently of Music.
@@ -252,7 +265,11 @@ pub(crate) struct AudiobookFolder {
     operation_id = "folders_audiobooks",
     tag = "library",
     params(FolderQuery),
-    responses((status = 200, description = "OK", body = AudiobookFolder))
+    responses(
+        (status = 200, description = "OK", body = AudiobookFolder),
+        (status = 400, description = "Invalid path"),
+        (status = 404, description = "Folder not found")
+    )
 )]
 pub(crate) async fn audiobooks(
     State(state): State<AppState>,
@@ -265,17 +282,45 @@ pub(crate) async fn audiobooks(
         .await
         .map_err(ApiError::internal)?
         .map_err(ApiError::internal)?;
-    let mut folders = Vec::new();
-    let mut paths = Vec::new();
-    for (name, kind, _, _) in entries {
-        if kind == Kind::Folder {
-            folders.push(name);
-        } else if path.is_empty() {
-            paths.push(name);
-        } else {
-            paths.push(format!("{path}/{name}"));
-        }
-    }
-    let files = folders::book_files(&state.db, &paths).await?;
-    Ok(Json(AudiobookFolder { folders, files }))
+    let paths: Vec<_> = entries
+        .iter()
+        .filter(|entry| entry.1 != Kind::Folder)
+        .map(|entry| {
+            if path.is_empty() {
+                entry.0.clone()
+            } else {
+                format!("{path}/{}", entry.0)
+            }
+        })
+        .collect();
+    let mut files: HashMap<_, _> = folders::book_files(&state.db, &paths)
+        .await?
+        .into_iter()
+        .map(|file| (file.name.clone(), file))
+        .collect();
+    let entries = entries
+        .into_iter()
+        .map(|(name, kind, size, modified)| {
+            let file = if kind == Kind::Folder {
+                None
+            } else {
+                files.remove(&name)
+            };
+            let kind = if kind == Kind::Other && melodico_scanner::walk::is_audiobook_audio(&name) {
+                Kind::Audio
+            } else {
+                kind
+            };
+            AudiobookEntry {
+                name,
+                kind,
+                size,
+                modified,
+                duration_ms: file.as_ref().map_or(0, |f| f.duration_ms),
+                book_id: file.as_ref().map(|f| f.book_id),
+                title: file.map(|f| f.title),
+            }
+        })
+        .collect();
+    Ok(Json(AudiobookFolder { entries }))
 }

@@ -41,7 +41,7 @@
         {#each found.data.stations as station (station.id)}
           <li>
             <StationRow {station}>
-              {#snippet actions()}<StationActions {station} />{/snippet}
+              {#snippet actions()}<StationActions {station} list={found.data?.stations} />{/snippet}
             </StationRow>
           </li>
         {/each}

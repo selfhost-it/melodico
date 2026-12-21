@@ -1,3 +1,5 @@
+mod covers;
+
 use std::borrow::Cow;
 use std::path::Path;
 
@@ -334,4 +336,35 @@ async fn the_users_keep_their_data_and_a_deleted_id_is_never_given_again() {
     );
     assert_eq!(create("elena").await.unwrap(), 4);
     db.close().await;
+}
+
+#[tokio::test]
+async fn existing_audiobooks_keep_file_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    let before = MIGRATOR
+        .iter()
+        .filter(|m| m.version < 30)
+        .cloned()
+        .collect();
+    let db = Db::open_with(dir.path(), &Migrator::with_migrations(before))
+        .await
+        .unwrap();
+    sqlx::query(
+        r#"INSERT INTO audiobooks(folder_path,title,kind,duration_ms,authors,year,description)
+         VALUES('Book','Book','files',10,'["Ada"]',1980,'Story')"#,
+    )
+    .execute(db.write())
+    .await
+    .unwrap();
+    MIGRATOR.run(db.write()).await.unwrap();
+    let (file, overrides): (String, String) =
+        sqlx::query_as("SELECT file_values,override_values FROM audiobooks")
+            .fetch_one(db.read())
+            .await
+            .unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&file).unwrap(),
+        serde_json::json!({"authors":["Ada"],"year":1980,"description":"Story"})
+    );
+    assert_eq!(overrides, "{}");
 }

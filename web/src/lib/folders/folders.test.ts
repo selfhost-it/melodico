@@ -3,7 +3,7 @@ import {
   crumbsOf,
   hasAudio,
   namesOf,
-  routePath,
+  folderHref,
   tagFields,
   totals,
   typeOf,
@@ -39,7 +39,11 @@ describe('the Folders page', () => {
   it('splits a path and encodes each name for the address', () => {
     expect(namesOf('')).toEqual([]);
     expect(namesOf('Pittori/2020 – Blu')).toEqual(['Pittori', '2020 – Blu']);
-    expect(routePath(['Rock & Roll', '50% #1?'])).toBe('Rock%20%26%20Roll/50%25%20%231%3F');
+    expect(folderHref('music', ['Rock & Roll', '50% #1?'])).toBe(
+      '/settings/library/music/Rock%20%26%20Roll/50%25%20%231%3F'
+    );
+    expect(folderHref('audiobooks')).toBe('/settings/library/audiobooks');
+    expect(folderHref(null)).toBe('/settings/library');
   });
 
   it('sums the tracks of the library below a folder, not the other files', () => {
@@ -53,11 +57,11 @@ describe('the Folders page', () => {
     expect(totals(entries)).toEqual({ folders: 2, tracks: 4, size: 1050, seconds: 601 });
   });
 
-  it('starts the breadcrumb at the server', () => {
-    expect(crumbsOf(['a', 'b'])).toEqual([
-      { name: 'Server', names: [] },
-      { name: 'a', names: ['a'] },
-      { name: 'b', names: ['a', 'b'] }
+  it('starts the breadcrumb above both roots', () => {
+    expect(crumbsOf({ id: 'music', name: 'songs', path: '/srv/songs' }, ['a'])).toEqual([
+      { name: 'Cartelle', href: '/settings/library' },
+      { name: 'songs', href: '/settings/library/music' },
+      { name: 'a', href: '/settings/library/music/a' }
     ]);
   });
 

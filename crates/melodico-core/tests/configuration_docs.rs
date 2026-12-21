@@ -102,6 +102,11 @@ fn schema_keys() -> BTreeSet<String> {
         radio_browser: RadioBrowser {
             servers: Some(vec![]),
         },
+        openlibrary: melodico_core::config::OpenLibrary {
+            api_url: Some(parse("https://openlibrary.org/")),
+            covers_url: Some(parse("https://covers.openlibrary.org/")),
+            contact: Some("https://example.org".into()),
+        },
         deezer: Deezer {
             api_url: Some(parse("https://api.deezer.com/")),
         },

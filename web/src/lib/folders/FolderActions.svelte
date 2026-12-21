@@ -106,6 +106,13 @@
     gap: var(--space-2);
   }
 
+  .actions :global(.btn) {
+    padding-inline: 16px;
+    min-height: 40px;
+    font-size: var(--font-size-md);
+    white-space: normal;
+  }
+
   a {
     text-decoration: none;
   }

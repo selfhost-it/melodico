@@ -8,7 +8,7 @@
   import { toast } from '../components/toast.svelte';
   import { move } from '../deezer/deezer';
   import { failed as refused } from '../deezer/importing';
-  import Offline from '../deezer/Offline.svelte';
+  import ServiceOffline from '../components/ServiceOffline.svelte';
   import { m } from '../paraglide/messages';
 
   type Found = components['schemas']['DeezerArtist'];
@@ -126,7 +126,11 @@
     {#if busy}
       <p class="muted">{m.deezer_searching()}</p>
     {:else if failed}
-      <Offline onretry={() => void search(query)} />
+      <ServiceOffline
+        title={m.deezer_offline()}
+        hint={m.deezer_offline_hint()}
+        onretry={() => void search(query)}
+      />
     {:else if results?.length === 0}
       <p class="muted">{m.artist_picture_empty()}</p>
     {/if}

@@ -81,6 +81,21 @@ async fn without_a_text_model_the_prompt_is_the_draft_of_the_playlist() {
     assert!(prompt.contains("Per le sere d'inverno"), "{prompt}");
     assert_eq!(server.received_requests().await.unwrap().len(), 0);
 
+    let path = format!("/api/playlists/{id}/cover/prompt");
+    let (status, italian) = post(&app, &admin, &format!("{path}?lang=it"), json!({})).await;
+    assert_eq!(status, 200);
+    assert!(
+        italian["prompt"]
+            .as_str()
+            .unwrap()
+            .starts_with("Copertina per")
+    );
+    assert_eq!(
+        post(&app, &admin, &format!("{path}?lang=fr"), json!({}))
+            .await
+            .0,
+        422
+    );
     // A user without the permission "use the AI" gets no prompt, even for a playlist of their own;
     // another's playlist is not found.
     let (_, bruno) = app.user("bruno", "user").await;
@@ -118,7 +133,7 @@ async fn the_text_model_of_cover_prompt_writes_the_prompt_again() {
     let (status, answer) = post(
         &app,
         &admin,
-        &format!("/api/playlists/{id}/cover/prompt"),
+        &format!("/api/playlists/{id}/cover/prompt?lang=it"),
         json!({}),
     )
     .await;
@@ -128,6 +143,12 @@ async fn the_text_model_of_cover_prompt_writes_the_prompt_again() {
     let sent = server.received_requests().await.unwrap();
     let body: Value = serde_json::from_slice(&sent[0].body).unwrap();
     assert!(body.to_string().contains("Per le sere d'inverno"), "{body}");
+    assert!(
+        body["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("in Italian")
+    );
     let used = usage::used(&app.db, admin_id, Function::CoverPrompt, &usage::today()).await;
     assert_eq!(used.unwrap(), 1);
     app.stop().await;

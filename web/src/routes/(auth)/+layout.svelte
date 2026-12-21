@@ -3,47 +3,69 @@
   import Logo from '../../lib/shell/Logo.svelte';
   import type { LayoutProps } from './$types';
 
-  /**
-   * The pages without the shell: sign-in, first start, new password.
-   * The wall of covers on the left, the form on the right. Where the wall does not fit, the logo
-   * stays above the form, as in the header of the setup.
-   */
+  // Sign-in and password reset share a card over the cover wall.
   let { children }: LayoutProps = $props();
 </script>
 
 <div class="auth">
   <Wall />
   <main id="main">
-    <span class="logo"><Logo flush /></span>
+    <div class="logo" role="img" aria-label="melodico"><Logo flush /></div>
     {@render children()}
   </main>
 </div>
 
 <style>
   .auth {
-    display: flex;
-    min-height: 100vh;
+    position: relative;
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    min-height: 100dvh;
+    padding: clamp(16px, 4vw, 56px);
+    overflow: clip;
   }
 
   main {
+    position: relative;
     display: flex;
-    flex: 0 0 520px;
     box-sizing: border-box;
     flex-direction: column;
-    justify-content: center;
-    gap: 28px;
-    padding: 64px 64px 40px;
+    gap: 24px;
+    width: min(100%, clamp(400px, 26vw, 480px));
+    padding: 40px;
+    border-radius: var(--radius-island);
+    background: rgba(17, 17, 23, 0.86);
+    backdrop-filter: blur(18px);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.09),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.05),
+      0 30px 80px rgba(0, 0, 0, 0.6);
   }
 
-  /* The parts the pages share: the heading and the line below it, 8 px apart as in the design. */
+  .logo {
+    width: 168px;
+  }
+
+  .logo :global(svg) {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
   main :global(h1.page-title) {
     margin: 0;
+    font-size: 2.5rem;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    overflow-wrap: anywhere;
   }
 
   main :global(.auth-sub) {
-    margin: -20px 0 0;
+    margin: -16px 0 0;
     color: var(--text-muted);
     font-size: var(--font-size-lg);
+    overflow-wrap: anywhere;
   }
 
   main :global(.auth-form) {
@@ -56,7 +78,14 @@
     width: 100%;
   }
 
-  main :global(.auth-submit[aria-disabled='true']) {
+  main :global(.auth-submit.btn-primary) {
+    min-height: 56px;
+    gap: 10px;
+    font-size: 1rem;
+    font-weight: 700;
+  }
+
+  main :global(.auth-submit[aria-disabled='true']:not([aria-busy='true'])) {
     opacity: 0.45;
     cursor: not-allowed;
   }
@@ -67,18 +96,27 @@
     font-size: var(--font-size-md);
   }
 
-  .logo {
-    display: none;
-  }
-
-  @media (max-width: 900px) {
-    main {
-      flex: 1;
-      padding: 40px 24px;
+  @media (max-width: 600px) {
+    .auth {
+      display: flow-root;
+      padding: 0;
     }
 
-    .logo {
-      display: block;
+    main {
+      width: 100%;
+      min-height: calc(100dvh - 120px);
+      margin-top: 120px;
+      padding: 28px 28px 32px;
+      border-radius: var(--radius-island) var(--radius-island) 0 0;
+      background: #111117;
+      backdrop-filter: none;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.09),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+    }
+
+    main :global(h1.page-title) {
+      font-size: var(--font-size-stat);
     }
   }
 </style>

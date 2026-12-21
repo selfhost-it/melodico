@@ -12,7 +12,7 @@ The Cargo workspace has five crates; `melodico-server` builds the final binary.
 | `melodico-core` | Configuration, errors, database (SQLite, migrations), domain model, encryption of stored secrets, background jobs and events |
 | `melodico-scanner` | Scanning of the music and audiobook folders, tag reading (lofty, symphonia), file identity |
 | `melodico-media` | Streaming of original files, ffmpeg transcoding, image handling, radio stream proxy |
-| `melodico-providers` | Clients for external services: Deezer, radio-browser, AI providers |
+| `melodico-providers` | Clients for external services: Deezer, Open Library, radio-browser, AI providers |
 | `melodico-server` | The `melodico` binary: HTTP server (axum + tokio), REST API, Subsonic API, command line, embedded SPA |
 
 `web/` holds the web app: Svelte 5 with SvelteKit in static SPA mode, TypeScript. It is built with pnpm and
@@ -72,6 +72,7 @@ music_dir / audiobooks_dir          (read-only; never modified)
   melodico-scanner  --- tags, file fingerprint, folder rules --->  SQLite (melodico.db)
                                                                     |
    Deezer import (user action) ---- metadata, covers -------------->|
+   Open Library import (user action) ---- books, covers, photos ---->|
                                                                     v
                                                       melodico-server: /api  and  /rest
                                                          |                       |
@@ -158,14 +159,14 @@ server's `events` module):
 | --- | --- | --- |
 | `job.progress` | `id`, `kind`, `percent`, `message`, `counters`; at most 4 a second per job | Everyone |
 | `job.finished` | `id`, `kind`, `state`, `error` | Everyone |
-| `library.changed` | What changed | Everyone |
+| `library.changed` | What changed, including `{"audiobook_authors": [id]}` for author edits | Everyone |
 | `settings.changed` | `sections`: the sections of the settings saved ([settings.md](settings.md)) | Everyone |
 | `playlist.changed` | `id` of the playlist ([playlists.md](playlists.md)) | Its owner; everyone while it is shared |
 | `nowplaying.changed` | `entries`: who plays what now, each with `user_id`, `track_id`, `state` (`playing`, `paused`), `position_ms`, `client`, `updated_at` ([library-api.md](library-api.md#now-playing)) | Admins |
 | `library.unmounted` | A scan stopped: `reason` (`missing`, `empty`, `too_many_missing`), `missing`, `known` ([scan.md](scan.md)) | Admins |
 | `audiobooks.unmounted` | An audiobook scan stopped with the same reason and counts as the music guard ([scan.md](scan.md)) | Admins |
 | `radio.title` | The title on air | The listeners of that station |
-| `userdata.changed` | A rating, favorite or disabled track of the user: `kind`, `id` and `rating`, `favorite` or `disabled` ([library-api.md](library-api.md)) | That user |
+| `userdata.changed` | A change to the user's data carries `kind`, `id` and either `rating` or `favorite` (both include `kind` = `audiobook`), or `disabled` for tracks ([library-api.md](library-api.md)) | That user |
 | `rights.changed` | `{}`: an admin changed the role, permissions, libraries or maximum quality of the user; the SPA reloads all its data | That user, on each open stream |
 
 - the stream needs a signed-in user (401 `unauthorized` without one);
@@ -187,7 +188,7 @@ Three kinds of storage, each with one purpose.
 | `melodico.toml` | Startup settings: `listen`, `public_url`, directories, `trusted_proxies`, `home_networks`, `master_key_file`, ffmpeg paths, `oidc.*`, `initial_admin.*`, `metrics.*`, `log.*`. Never a secret | The operator only. melodico never rewrites it (NixOS mounts it read-only) |
 | `MELODICO_*` env vars | Override any key of the TOML (nesting with `__`), and give the secrets, usually from an environment file | The operator |
 | SQLite (`{data_dir}/melodico.db`) | Library, users, sessions, per-user data, playlists, jobs, and the settings editable from the UI (`settings` table, [settings.md](settings.md)) | melodico |
-| Files in `data_dir` | Deezer data, radio catalog, image cache ([images.md](images.md)), playlist covers, backups, exports, `secrets/` | melodico |
+| Files in `data_dir` | Deezer and Open Library data, radio catalog, image cache ([images.md](images.md)), playlist covers, author portraits, backups, exports, `secrets/` | melodico |
 | `music_dir`, `audiobooks_dir` | Your files | Nobody: read-only |
 
 Precedence of startup settings: defaults, then `melodico.toml`, then `MELODICO_*` (every key:
@@ -199,8 +200,8 @@ systemd with `EnvironmentFile=`, the NixOS module with `environmentFile`.
 Layout of `data_dir` (Docker: `/data`; `/music` and `/audiobooks` are mounted read-only):
 
 ```
-melodico.db   secrets/ (0700)   cache/images/   deezer/   radio/
-playlists/covers/   backups/   exports/
+melodico.db   secrets/ (0700)   cache/images/   deezer/   openlibrary/   radio/
+playlists/covers/   audiobooks/authors/   backups/   exports/
 ```
 
 SQLite is accessed through sqlx with WAL, `synchronous=NORMAL`, foreign keys on, one writer connection and a
@@ -279,14 +280,15 @@ melodico contacts external services only when a user asks for it. There is no te
 | Service | When | Notes |
 | --- | --- | --- |
 | Deezer (public API) | A user with the permission searches or imports metadata for an album | Rate limit respected; data and images stored locally; the UI states that melodico is not affiliated with Deezer ([deezer.md](deezer.md)) |
+| Open Library | A user with permission searches, views results, compares or imports book metadata | [Open Library](openlibrary.md) metadata and artwork are kept locally |
 | radio-browser | Weekly catalog update or the "Update" button | Catalog stored locally; never refreshed on page open ([radio.md](radio.md)) |
 | Radio streams | A user plays a station | All streams go through the server: stations do not see the listener's IP; ICY metadata gives "now on air"; no HLS in the MVP |
 | AI providers | A user with the AI permission uses an AI feature | Only if the admin configured a provider; only titles, artists, genres, durations and file names are sent; a generated playlist cover also sends the name and description of the playlist and its prompt |
 
 AI text providers: OpenAI-compatible (OpenAI, xAI Grok, Moonshot Kimi, Ollama, Google Gemini through its
 compatible endpoint) and native Anthropic. Image providers: OpenAI and Google only. Keys are server-level, in
-the server's environment, one per provider; the admin ticks "costs are charged to the key holder" once per
-provider. Settings → Connections checks each configured service when an admin opens it or presses "Check
+the server's environment, one per provider; the admin confirms the costs when turning on each
+provider. Settings checks each configured connection when an admin opens it or presses "Check
 again": the OIDC discovery document, the list of models of an AI provider (free, no data sent). Daily limits per user and per
 feature (defaults 50 for text, 10 for images) plus a server-wide daily cap; a reached limit blocks the call
 before the provider is contacted. The clients, their structured output and their errors:
@@ -294,7 +296,7 @@ before the provider is contacted. The clients, their structured output and their
 
 ## Tests
 
-- No test calls a real external service. Deezer, radio-browser and AI providers are tested against fake
+- No test calls a real external service. Deezer, Open Library, radio-browser and AI providers are tested against fake
   servers (for example wiremock) and recorded fixtures. A few public API responses (no key) were recorded
   once by hand and are stored under `tests/fixtures/`. OIDC is tested against a fake provider. No test
   calls a real AI provider.

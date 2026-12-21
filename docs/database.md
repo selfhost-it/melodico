@@ -106,6 +106,9 @@ Migration `0011_library_rules` adds what the library rules of the scan need
 ([scan.md](scan.md)): the spelling of each artist and genre link (`track_artists.name`, `track_genres.name`), and the
 counts of each artist (`artists.album_count`, `track_count`, `featured_count`).
 
+Migration `0049_replay_gain_rescan` resets `tracks.file_mtime` to zero so the scan reads the
+ReplayGain tags of existing files once. The values go in `tracks.file_tags` under `replay_gain`.
+
 - Values read from the files and values imported or edited stay apart, so "Undo Deezer import" always
   works. `albums.file_values` and `tracks.file_tags` hold what the files say, `override_values` what
   Deezer or an edit set. Columns such as `title`, `year` or `label` hold the effective value, the one
@@ -133,6 +136,11 @@ sent, `user_id`, `imported_at`), and `track_matches`, one per file that took a D
 genre ids, the main one first) and the cover columns; on a track `title`, `sort_title`, `disc_no`,
 `track_no` and `artists` (the names, the main artists first).
 
+For audiobooks, migration `0043_audiobook_colors` adds `audiobooks.dominant_color`. The scanner
+stores the file cover's color as `#rrggbb` or null. An imported cover stores its own `dominant_color`
+beside `cover_hash` in `override_values`. The API derives the darker background color from the
+active cover on read. Dropping the override restores the most recently scanned file color.
+
 ## Per-user data
 
 Migration `0004_user_data` holds what each user does with the library. Every row belongs to a user
@@ -143,10 +151,15 @@ moves and renames.
 | --- | --- |
 | `ratings` | 1 to 5 stars on a track, an album or an artist: `kind` and `ref_id`, `updated_at` |
 | `favorites` | Favorite tracks, albums and artists: `kind` and `ref_id`, `created_at` |
+| `audiobook_favorites` | Favorite audiobooks by user and book id, with creation time. Deleting either removes the favorite. |
+| `audiobook_ratings` | One rating (1 to 5 stars) per user and book, with the time of the last change. Deleting either removes the rating. |
 | `disabled_tracks` | Tracks the user turned off ("Disable" on the Tracks and Album pages): not played for them |
 | `plays` | One row per listen: `played_at`, `listened_ms`, `source` `web` or `subsonic`, `client` |
 | `play_stats` | Per user and track: `play_count` and `last_played_at` |
 
+- Migration `0041_home_indexes` extends `plays_by_user` with `track_id` and `listened_ms` so
+  the Home statistics can read the entire time range from the index. The partial index
+  `tracks_home_totals` covers duration and lossless status for present tracks only.
 - `play_stats` follows `plays` through triggers, in the transaction that inserts or deletes the play:
   write only to `plays`. A test checks that the two agree (`db/tests/user_data.rs`).
 - `ratings` and `favorites` point to a track, an album or an artist through `kind` and `ref_id`, so
@@ -166,9 +179,17 @@ start), whose rows it takes over.
 
 ## Playlists
 
+Migration `0039_playlist_covers` keeps uploaded and generated playlist covers in `playlist_covers`.
+The active image is referenced by `playlists.cover_id`.
+
 Migration `0014_playlists` holds the playlists of each user (`playlists`, `owner_id` with
 `ON DELETE CASCADE`) and their tracks by position (`playlist_tracks`). A track of a playlist has no
 foreign key, so a track that leaves the library stays as unavailable ([playlists.md](playlists.md)).
+
+Migration `0047_playlist_plays` stores the last web play in Unix seconds in `playlist_plays`.
+Its primary key is `(user_id, playlist_id)`. Deleting the user or playlist removes the row.
+Clear history removes all `playlist_plays` rows for the signed-in user in the same transaction
+as their music plays and per-track totals.
 
 ## Play queue
 
@@ -225,8 +246,9 @@ let secret = master_key.decrypt(&stored, &aad)?; // Zeroizing<Vec<u8>>, zeroed w
 - `users` (`melodico_core::users`): the username is unique whatever the case of its ASCII letters;
   `password_hash` is an Argon2id PHC string, or null for a user of OIDC only; `role` is `admin`,
   `user` or `listener`; `perm_overrides`, `lib_*` and `max_quality` are described in
-  [permissions.md](permissions.md); `oidc_issuer` and `oidc_subject` together name one user; `prefs` holds
-  the preferences of the interface ([auth.md](auth.md), "Profile and preferences"). `id` uses
+  [permissions.md](permissions.md); `oidc_issuer` and `oidc_subject` together name one user.
+  `oidc_linked_at` records the link time in Unix seconds, null for older links and unlinked accounts.
+  `prefs` holds the preferences of the interface ([auth.md](auth.md), "Profile and preferences"). `id` uses
   `AUTOINCREMENT`, so the id of a deleted user is never given to a new one. The guarantee covers users
   deleted after migration 21. An id deleted before the upgrade was never recorded and can be given once
   more. Migration `0021_users_autoincrement` rebuilds the table with foreign keys off, so its rows and
@@ -241,6 +263,26 @@ let secret = master_key.decrypt(&stored, &aad)?; // Zeroizing<Vec<u8>>, zeroed w
   ([auth.md](auth.md), "Keys for the apps"). `key_ciphertext` is the key encrypted for its row,
   `key_lookup` its lookup value; `last_used_at`, `last_ip` and `last_client` record the last use, and
   `revoked_at` the revocation, after which the key is refused. Deleting a user deletes its keys.
+
+## Audiobook authors
+
+Migration 0034 creates `audiobook_authors`. Each tag name gets a stable integer `id`.
+The unique `name` uses SQLite `NOCASE` (ASCII case folding) and keeps the first spelling seen.
+The migration reads existing credits in book ID and tag order. Triggers on insert and on updates
+of `audiobooks.authors` register new nonblank names, including on a scan that updates an existing book.
+
+A book keeps its original JSON array of names. Matching those names to `audiobook_authors.name`
+in array order gives the API's `author_ids`. An author row survives retagging and removal of the last
+book, so its ID and portrait are available again when a credit returns. The portrait file reference
+(`image_ref`) and its SHA-256 (`image_hash`) are either both present or both null.
+
+Migration 0044 adds three nullable text columns. `display_name` overrides the tag name on author
+pages, `sort_name` overrides the automatic surname key, and `bio` stores a plain-text biography.
+Scans still match credits by `name` and leave these values intact.
+
+Migration 0045 links the library author to the catalog through the nullable, indexed
+`book_author_id`. `linked_at` records the time of the link in Unix seconds. Catalog merges
+move these references to the canonical record. Removing that record clears the foreign key.
 
 ## Tests
 
@@ -257,3 +299,19 @@ The tests of `melodico-core` always have it. Other crates turn on the `test-util
 [dev-dependencies]
 melodico-core = { path = "../melodico-core", features = ["test-util"] }
 ```
+
+## Audiobook metadata (0030)
+
+`book_works`, `book_editions` and `book_authors` store the bibliographic catalog.
+`book_work_authors` orders the credits and `audiobook_imports` links each audiobook to one work
+and an optional edition. The migration copies existing authors, year and description into
+`audiobooks.file_values`. Each scan updates that JSON. The columns hold the effective values,
+with keys in `override_values` taking precedence. A chosen cover adds `cover_ref` (numeric id as
+text), `cover_hash` (SHA-256) and `dominant_color` to the overrides. An import without an available
+replacement preserves those values unless the user opts out. The file cover columns remain unchanged.
+
+Each catalog row is unique by `(provider, provider_id)`. Its `fetched_at` records when the provider
+data was retrieved. Import time and importing user belong to the audiobook link. A redirect renames
+an old row, or moves its imports, editions and work credits to an existing canonical row before
+removing the duplicate. Author rows preserve previous photos and the first bibliography page when a
+book import supplies neither. All these writes share a transaction with the audiobook update.

@@ -58,7 +58,7 @@ export function shortcutOf(event: Key): Shortcut | undefined {
 
 /**
  * Does `shortcut` on `player`, or on the station `radio` shows (no seek, previous and next
- * go round the favorites); `help` is the caller's. False when there is nothing to do.
+ * go round the starting list); `help` is the caller's. False when there is nothing to do.
  */
 export function run(
   shortcut: Shortcut,

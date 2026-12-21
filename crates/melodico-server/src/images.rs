@@ -31,7 +31,7 @@ const IMMUTABLE: &str = "private, max-age=31536000, immutable";
 pub(crate) struct Params {
     size: Option<String>,
     /// The hash of the cover the client knows: with the current one, the response is immutable.
-    v: Option<String>,
+    pub(crate) v: Option<String>,
 }
 
 /// `GET /api/images/album/{id}?size=…&v=…`: the cover of an album as a WebP whose longest side is
@@ -174,7 +174,7 @@ pub(crate) async fn artist_picture(
 
 /// [`covers::hash_file`] off the async threads. The image itself is read only in its turn, by the
 /// `load` of the image service.
-async fn hash_file(path: PathBuf) -> io::Result<String> {
+pub(crate) async fn hash_file(path: PathBuf) -> io::Result<String> {
     tokio::task::spawn_blocking(move || covers::hash_file(&path)).await?
 }
 

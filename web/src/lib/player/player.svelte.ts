@@ -30,11 +30,13 @@ export class Player {
 
   /**
    * "Riproduci": `tracks` replace the queue and play from `start`. Call it from a gesture of the user.
-   * Without a playable track there or after, the queue and the music stay as they are.
+   * Returns false if there is no playable track at or after the start, leaving the queue unchanged.
    */
-  play(tracks: QueueTrack[], start = 0): void {
+  play(tracks: QueueTrack[], start = 0): boolean {
     const track = this.queue.playNow(tracks, start);
-    if (track) this.#play(track);
+    if (!track) return false;
+    this.#play(track);
+    return true;
   }
 
   playNext(tracks: QueueTrack[], label?: string): void {

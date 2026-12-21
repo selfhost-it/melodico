@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.album_id AS \"id!: i64\", sum(p.n) AS \"plays!: i64\"\n           FROM (SELECT track_id, count(*) AS n, max(played_at) AS latest\n                 FROM plays INDEXED BY plays_by_user\n                 WHERE user_id = ? AND played_at >= ? GROUP BY track_id) AS p\n           CROSS JOIN tracks AS t INDEXED BY tracks_present_album ON t.id = p.track_id\n           WHERE t.missing_since IS NULL\n           GROUP BY t.album_id ORDER BY 2 DESC, max(p.latest) DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "album_id"
+          }
+        }
+      },
+      {
+        "name": "plays!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "62cfa23ca98cf31a2f68ca30b8467d92d040740970b7a3c348a214243dbc65b2"
+}

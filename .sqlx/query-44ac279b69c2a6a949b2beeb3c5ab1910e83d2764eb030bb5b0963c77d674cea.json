@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT json_object(\n               'id', id, 'username', username, 'display_name', display_name, 'email', email,\n               'role', role, 'perm_overrides', json(perm_overrides), 'lib_music', lib_music,\n               'lib_audiobooks', lib_audiobooks, 'lib_radio', lib_radio,\n               'max_quality', max_quality, 'oidc_issuer', oidc_issuer,\n               'oidc_subject', oidc_subject, 'oidc_linked_at', oidc_linked_at,\n               'prefs', json(prefs), 'disabled', disabled,\n               'created_at', created_at, 'last_login_at', last_login_at,\n               'last_seen_at', last_seen_at\n           ) AS \"row!: String\"\n           FROM users ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "name": "row!: String",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "44ac279b69c2a6a949b2beeb3c5ab1910e83d2764eb030bb5b0963c77d674cea"
+}

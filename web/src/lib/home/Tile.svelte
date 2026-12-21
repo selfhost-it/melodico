@@ -1,25 +1,18 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  /**
-   * A tile of the bento grid of the Home: its label as a small heading, `aside` at the right of
-   * it, then the content. `span` columns of 12 and `rows` rows; one column when the grid, the
-   * container `bento`, is under 900 px: its width, not the window's, so a tablet held either way gets
-   * one column. The tile is the container `tile` of its content. `glow`, a CSS image such as a gradient
-   * (a plain color would make the background invalid), lights the tile from behind, as the featured,
-   * radio and audiobook tiles of the design.
-   */
+  /** A labelled panel. A CSS image in glow lights the panel from behind. */
   let {
     label,
-    span,
-    rows = 1,
+    compact = false,
+    summary,
     glow,
     aside,
     children
   }: {
     label: string;
-    span: number;
-    rows?: number;
+    compact?: boolean;
+    summary?: Snippet;
     glow?: string;
     aside?: Snippet;
     children: Snippet;
@@ -30,13 +23,16 @@
 <section
   class="tile"
   aria-labelledby={id}
-  style:--span={span}
-  style:--rows={rows}
+  class:compact
+  class:summary
   style:--glow={glow}
   class:lit={glow}
 >
   <div class="head">
-    <h2 {id}>{label}</h2>
+    <div>
+      <h2 {id}>{label}</h2>
+      {@render summary?.()}
+    </div>
     {@render aside?.()}
   </div>
   {@render children()}
@@ -50,8 +46,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
-    grid-column: span var(--span);
-    grid-row: span var(--rows);
+
     box-sizing: border-box;
     min-width: 0;
     overflow: hidden;
@@ -62,6 +57,10 @@
     transition: border-color 0.2s ease;
   }
 
+  .compact {
+    padding: 22px 24px;
+    gap: 14px;
+  }
   .tile:hover {
     border-color: var(--white-14);
   }
@@ -81,6 +80,7 @@
   .head {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     justify-content: space-between;
     gap: var(--space-3);
   }
@@ -99,10 +99,14 @@
     color: var(--text-2);
   }
 
-  @container bento (max-width: 900px) {
-    .tile {
-      grid-column: 1 / -1;
-      grid-row: auto;
-    }
+  .summary {
+    justify-content: space-between;
+  }
+  .summary .head {
+    align-items: flex-end;
+  }
+  .summary h2,
+  .tile:not(.lit) h2 {
+    letter-spacing: 0.14em;
   }
 </style>

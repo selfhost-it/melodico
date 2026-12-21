@@ -50,7 +50,7 @@ passwords, tokens, keys or the query of a request, so you can share it when you 
 | Deezer is not offered | Deezer is off in **Settings → Deezer**, or the user lacks the permission to edit metadata |
 | The radio page says "No station in the catalog" (it: "Nessuna stazione nel catalogo") | A new server has no catalog until its first update: the weekly one (Sunday at 05:00 by default), or one an admin starts with **Update now** (it: "Aggiorna ora") on the Radio page. An update that fails leaves the catalog as it was: radio-browser is out of reach (the network, the DNS of `all.api.radio-browser.info`, missing CA certificates on the host) or sent too few stations; the log names the reason ([radio.md](radio.md#radio-page)) |
 | A station does not play | The station is down or sends a format melodico does not play (HLS); the log says why. A station of your own on the local network plays only when an admin created it |
-| AI functions are not offered | An AI provider needs its key in the environment, an admin who accepts its costs in **Settings → AI**, and a model for the function; the user needs the AI permission ([ai.md](ai.md)) |
+| AI functions are not offered | An AI provider needs its key in the environment, an admin who accepts its costs in **Settings → AI and services**, and a model for the function; the user needs the AI permission ([ai.md](ai.md)) |
 
 ## Report a problem
 

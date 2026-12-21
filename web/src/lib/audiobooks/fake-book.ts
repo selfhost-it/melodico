@@ -2,10 +2,12 @@ import type { AudiobookDetail } from './types';
 
 export function fakeBook(single = true): AudiobookDetail {
   return {
+    import: null,
     book: {
       id: 3,
       title: 'Book',
       authors: [],
+      author_ids: [],
       narrators: [],
       series: null,
       series_index: null,
@@ -13,6 +15,10 @@ export function fakeBook(single = true): AudiobookDetail {
       genre: null,
       description: null,
       cover_hash: null,
+      favorite: false,
+      rating: null,
+      dominant_color: null,
+      ambient_color: null,
       format_summary: null,
       kind: single ? 'm4b' : 'files',
       added_at: 1,

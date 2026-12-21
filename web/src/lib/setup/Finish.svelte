@@ -11,8 +11,7 @@
   type Folder = components['schemas']['ServerFolder'];
 
   /**
-   * Step 4 of the setup: what was set up, and the first scan of the library as the
-   * sidebar shows it, from the events and from `GET /api/library/scan`.
+   * Step 4 of the setup: what was set up, and the first scan of the library from the events and from `GET /api/library/scan`.
    */
   let {
     music,

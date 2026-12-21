@@ -43,6 +43,7 @@ fn each_section_writes_the_keys_its_readers_use() {
     );
     let change = Change {
         deezer: Some(Deezer { enabled: false }),
+        openlibrary: Some(super::OpenLibrary { enabled: false }),
         radio: Some(Radio {
             weekday: Day::Saturday,
             time: "00:00".to_owned(),
@@ -53,6 +54,7 @@ fn each_section_writes_the_keys_its_readers_use() {
         values(&change).unwrap(),
         [
             ("deezer.enabled", "false".to_owned()),
+            ("openlibrary.enabled", "false".to_owned()),
             (
                 "schedule.radio",
                 r#"{"time":"00:00","weekday":"saturday"}"#.to_owned()

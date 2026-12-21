@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { newUser } from './accounts';
 import { checkA11y, expect, test } from './fixtures';
+import { tracksWithoutCovers } from './library';
 
 // The page of a smart playlist: its owner, and a user who sees it
 // shared. In Italian.
@@ -9,14 +10,6 @@ test.use({ locale: 'it-IT' });
 const origin = { 'sec-fetch-site': 'same-origin' };
 
 type Found = { id: number; title: string };
-
-/** `n` tracks of the library with titles of their own. */
-async function someTracks(page: Page, n: number): Promise<Found[]> {
-  const found = await page.request.get('/api/search?q=a&types=track&limit=50');
-  const tracks = ((await found.json()) as { tracks: Found[] }).tracks;
-  const unique = tracks.filter((t, i) => tracks.findIndex((u) => u.title === t.title) === i);
-  return unique.slice(0, n);
-}
 
 /** Rates `track` for the signed-in user. */
 async function rate(page: Page, track: Found, rating: number) {
@@ -35,7 +28,7 @@ test('a shared smart playlist has the tracks of its owner, and a copy those of t
   page
 }) => {
   await newUser(page, 'smart-owner');
-  const [best, good, poor, theirs] = await someTracks(page, 4);
+  const [best, good, poor, theirs] = await tracksWithoutCovers(page, 4);
   await rate(page, best, 5);
   await rate(page, good, 4);
   await rate(page, poor, 2);

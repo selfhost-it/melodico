@@ -18,9 +18,13 @@ export function streamOf(id: string): string {
  */
 export class Radio {
   station = $state<Station | null>(null);
+  /** Order at the time playback started, independent of later searches and filters. */
+  list = $state.raw<Station[]>([]);
   state = $state<RadioState>('idle');
   /** When the station began to play, in ms; null while it does not. */
   since = $state<number | null>(null);
+  /** Listening time in ms at stop, also available when reopening the panel. */
+  stoppedDuration = $state<number | null>(null);
   /** The full player of the radio is open: its station stays there, also stopped (`live`). */
   expanded = $state(false);
   /** The stations that played since the app opened: a list loaded before still calls them never heard. */
@@ -41,6 +45,13 @@ export class Radio {
   /** A station is starting or playing. */
   get on(): boolean {
     return this.state === 'loading' || this.state === 'playing';
+  }
+
+  #lastTitle = $state<string | null>(null);
+
+  /** Keep the last song visible on the stopped station, without reporting it as on air. */
+  get displayTitle(): string | null {
+    return this.state === 'idle' ? this.#lastTitle : this.title;
   }
 
   /** The title on air, from the event `radio.title`; null until the station tells one, and once stopped. */
@@ -64,12 +75,15 @@ export class Radio {
     return this.on && this.station?.id === id;
   }
 
-  play(station: Station): void {
+  play(station: Station, list?: Station[]): void {
+    if (list) this.list = [...list];
+    else if (!this.list.some((s) => s.id === station.id)) this.list = [];
     this.onstart?.();
     const audio = (this.#audio ??= this.#listen(this.#make()));
     this.station = station;
     this.state = 'loading';
     this.since = null;
+    this.stoppedDuration = null;
     live.radio = null;
     audio.volume = this.#volume;
     audio.src = streamOf(station.id);
@@ -77,17 +91,14 @@ export class Radio {
     audio.play().catch(() => {});
   }
 
-  toggle(station: Station): void {
+  toggle(station: Station, list?: Station[]): void {
     if (this.playing(station.id)) this.stop();
-    else this.play(station);
+    else this.play(station, list);
   }
 
-  /**
-   * Plays the favorite before (-1) or after (1) the station on air, round; from a station that is no
-   * favorite, the first or the last one.
-   */
+  /** Cycle through the starting list. A standalone station falls back to the favorites. */
   async step(delta: 1 | -1): Promise<void> {
-    const list = await favorites().catch(() => []);
+    const list = this.list.length ? this.list : await favorites().catch(() => []);
     if (!list.length) return;
     const at = list.findIndex((s) => s.id === this.station?.id);
     const next = at < 0 ? (delta > 0 ? 0 : list.length - 1) : at + delta;
@@ -102,6 +113,8 @@ export class Radio {
   /** Stops the stream; the station stays shown. */
   stop(): void {
     if (this.state === 'idle') return;
+    this.#lastTitle = this.title;
+    this.stoppedDuration = this.since === null ? null : Date.now() - this.since;
     if (this.#audio) {
       this.#audio.pause();
       this.#audio.removeAttribute('src');

@@ -30,6 +30,12 @@ pub const PLAYS: Section = Section {
     rows: plays,
 };
 
+pub const PLAYLIST_PLAYS: Section = Section {
+    name: "playlist_plays",
+    tables: &["playlist_plays"],
+    rows: playlist_plays,
+};
+
 pub const QUEUE: Section = Section {
     name: "queue",
     tables: &["play_queue"],
@@ -92,6 +98,16 @@ fn plays(conn: &mut SqliteConnection) -> Rows<'_> {
               'client', p.client) AS "row!: String"
            FROM plays AS p JOIN tracks AS t ON t.id = p.track_id
            ORDER BY p.id"#
+    )
+    .fetch(conn)
+}
+
+fn playlist_plays(conn: &mut SqliteConnection) -> Rows<'_> {
+    sqlx::query_scalar!(
+        r#"SELECT json_object(
+              'user_id', user_id, 'playlist_id', playlist_id, 'played_at', played_at
+           ) AS "row!: String"
+           FROM playlist_plays ORDER BY user_id, playlist_id"#
     )
     .fetch(conn)
 }

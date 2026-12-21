@@ -18,6 +18,9 @@
     trigger,
     initialFocus,
     wide = false,
+    xl = false,
+    busy = false,
+    returnFocus,
     subhead,
     footer,
     children
@@ -29,6 +32,9 @@
     trigger?: Snippet<[Record<string, unknown>]>;
     initialFocus?: () => HTMLElement | undefined;
     wide?: boolean;
+    xl?: boolean;
+    busy?: boolean;
+    returnFocus?: () => HTMLElement | undefined;
     subhead?: Snippet;
     footer?: Snippet;
     children: Snippet;
@@ -47,7 +53,14 @@
     <Dialog.Overlay class="dialog-overlay" />
     <Dialog.Content
       bind:ref={content}
-      class={wide ? 'dialog dialog-wide' : 'dialog'}
+      class={xl ? 'dialog dialog-xl' : wide ? 'dialog dialog-wide' : 'dialog'}
+      onCloseAutoFocus={(event) => {
+        const target = returnFocus?.();
+        if (target) {
+          event.preventDefault();
+          target.focus();
+        }
+      }}
       onOpenAutoFocus={(event) => {
         const target =
           initialFocus?.() ??
@@ -60,12 +73,19 @@
       }}
     >
       <div class="dialog-head">
-        <Dialog.Title class="dialog-title">{title}</Dialog.Title>
-        <Dialog.Close class="btn btn-icon" aria-label={closeLabel}>
+        {#if xl}
+          <div class="dialog-heading">
+            <Dialog.Title class="dialog-title">{title}</Dialog.Title>
+            {@render subhead?.()}
+          </div>
+        {:else}
+          <Dialog.Title class="dialog-title">{title}</Dialog.Title>
+        {/if}
+        <Dialog.Close disabled={busy} class="btn btn-icon" aria-label={closeLabel}>
           <Icon name="close" size={18} />
         </Dialog.Close>
       </div>
-      {@render subhead?.()}
+      {#if !xl}{@render subhead?.()}{/if}
       <div class="dialog-body">
         {#if description}
           <Dialog.Description class="dialog-description">{description}</Dialog.Description>

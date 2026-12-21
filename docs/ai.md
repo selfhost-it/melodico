@@ -3,7 +3,7 @@
 `melodico_providers::ai` holds the clients of the AI providers. melodico calls them only when a
 user with the AI permission uses an AI feature, and only if the admin configured a provider.
 The keys are in the server's environment, one per provider, never in the database or in the UI;
-Settings → Connections checks a key by listing the
+Settings → AI and services → Monitoring checks a key by listing the
 models of the provider.
 
 ## Settings
@@ -23,9 +23,11 @@ The keys are in the server's environment, one per provider with a fixed name, or
 A provider is configured when its key is set (Ollama: its URL). `melodico_server::ai::Ai` holds the
 configured ones and builds their clients; the keys never leave it.
 
-Before a function uses a provider, an admin accepts that its costs are charged to the key holder, once per
-provider (`ai_cost_acks`: who and when). Then the admin picks the provider and model of each function
-(`ai_functions`). The API also keeps `track_match` and `smart_from_text`, but Settings > AI does not
+In **AI providers**, turn on the provider, confirm that the key holder pays for every call and
+choose **Turn on**. The server records the admin and time in `ai_cost_acks`. Switching the provider
+off revokes this consent immediately, preserving the model choices. Under **AI features**, an
+admin picks the provider and model of each function
+(`ai_functions`). The API also keeps `track_match` and `smart_from_text`, but Settings → AI and services does not
 show them and no feature calls them.
 
 | Function | What it asks | Model |
@@ -58,9 +60,10 @@ Every feature calls a provider through `melodico_server::ai::call::call`, which 
 3. The call fits in the daily limits and counts in `ai_usage` (`user_id`, `function`, `day`, `count`)
    before it starts: else 429 `ai_user_limit` ("you reached today's limit for this function") or
    `ai_server_limit` ("the server reached today's limit").
-4. The provider answers: else 502 `provider_error` with the reason; the call still counts.
+4. A provider failure returns 502 `provider_error` with its code in `error.details.reason`.
+   The server releases the reservation for that day from both limits, including for an unusable image.
 
-The limits are calls a day, in the server's local time, set in Settings → AI (`ai` of
+The limits are calls a day, in the server's local time, set in Settings → AI and services (`ai` of
 `/api/admin/settings`, key `ai.limits` in `settings`), each from 0 (off) to 100 000:
 
 | Limit | Default | Counts |
@@ -76,36 +79,44 @@ or the error code, such as `invalid_key`) and the time it took: never the prompt
 
 ## Generated playlist covers
 
-"Genera copertina", in the cover menu of a playlist beside "Collage" and "Carica", asks
-the image model of `cover_image` for a cover. Only the owner of the playlist, with `use_ai`, asks.
+The playlist owner or an admin on a shared playlist can request an AI image with `use_ai`.
 
-1. `POST /api/playlists/{id}/cover/prompt` gives the prompt for the owner to read and change:
+1. `POST /api/playlists/{id}/cover/prompt?lang=it` suggests a description in Italian. The default
+   language is English (`lang=en`). Other values receive 422. The response is
    `{"prompt", "refined"}`. melodico drafts it from the name, the description and the three most
    frequent main genres of the available tracks (of a smart playlist, its first 500 tracks now),
    and asks for the mood of that music: the library has no mood of its own. When `cover_prompt`
    has a text model, the model writes the draft again (`refined: true`), as one call of that
    function; without one, the draft comes as it is (`refined: false`). Other errors are those of
    every call.
-2. Whatever the owner leaves in the prompt (1 to 2000 characters), melodico adds the fixed rules
+2. Whatever the user leaves in the prompt (1 to 2000 characters), melodico adds the fixed rules
    at its end, `COVER_RULES` of `melodico_core::playlists::prompt`: a square image of
-   1024×1024, no text, letters, numbers, words or logos, no real people. The owner cannot take them
+   1024×1024, no text, letters, numbers, words or logos, no real people. The user cannot take them
    away; the web app shows them under the prompt.
-3. `POST /api/playlists/{id}/cover/ai` with `{"prompt"}` generates the cover, as one call of
-   `cover_image` (its daily limits: `user_images`, `server_images`). melodico checks the owner and
+3. `POST /api/playlists/{id}/covers/generate` with `{"description"}` generates the cover, as one call of
+   `cover_image` (its daily limits: `user_images`, `server_images`). melodico checks permissions and
    the prompt first (an empty prompt is 422 and no call), then the image: it must decode as a JPEG,
    PNG or WebP of at most 10 MiB with each side from 256 to 4096 pixels, else 502
    `provider_error` (log outcome `invalid_output`). It cuts the central square and saves a new
-   JPEG of 1024×1024 without metadata: the cover, `cover_kind` `ai`. The route runs without the
+   JPEG of 1024×1024 without metadata. The route runs without the
    API timeout of 30 s; the image model has 120 s.
-4. The cover it replaces stays as the previous one: "Copertina precedente" brings it back
+4. Success returns 201 with the new history entry. The server stores its description, full prompt,
+   provider and model. Only `PUT /api/playlists/{id}/cover` applies a saved image
    ([playlists.md](playlists.md#covers)).
 
-The web app shows "Genera copertina" in the cover menu only when `features.ai` and `features.ai_cover`
-are on and the user has `use_ai`, with "La chiave è tua, il conto è tuo." under it; the dialog shows the
-prompt, the rules, `AiCostNote` and the errors of the call (`aiErrorMessage`).
+In **Change cover**, choose **Generated with AI**. Without permission or a configured
+image provider this option explains what is missing. Existing images are still available.
+The cost notice explains who pays the provider and shows today's image usage and limit.
+**Suggest** fills in the description in the interface language. You can also write your own
+or reuse one from the history. **Generate** saves an image and updates the usage bar.
+It is disabled with an empty description, while waiting or at the daily limit.
+
+The web app distinguishes an invalid key, a refused description and a timeout by the
+provider's error reason. It also distinguishes a user limit from a server limit.
+A failed attempt leaves the description in place so you can edit it or retry.
 
 Privacy: besides the genres, the name and description of the playlist go to the `cover_prompt` text
-model, and the prompt the owner leaves goes to the image model; the note on privacy in Settings → AI
+model, and the description the user submits goes to the image model; the note on privacy in Settings → AI and services
 says so.
 
 ## Text models
@@ -143,6 +154,10 @@ a size (start, end and header of the file), else the call fails with `invalid_ou
 A prompt or an image stopped by the safety filters fails with `refused`.
 
 ## Errors
+
+A failed generation or suggestion reports the provider code below in `error.details.reason`
+and does not consume a daily allowance.
+
 
 Every failure is an `AiError`, with a stable `code()` for the web app and an English message:
 

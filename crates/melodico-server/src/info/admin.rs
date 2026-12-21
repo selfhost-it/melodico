@@ -3,13 +3,21 @@
 
 use std::io::ErrorKind;
 use std::path::Path;
+use std::sync::LazyLock;
 
-use melodico_core::jobs;
+use melodico_core::{backup, jobs};
 use melodico_scanner::watch;
 use serde::Serialize;
 
 use crate::AppState;
 use crate::error::ApiError;
+
+// Stable across requests and independent of the database, even after a restore.
+static BOOT_ID: LazyLock<String> = LazyLock::new(|| {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).expect("random numbers from the system");
+    u128::from_le_bytes(bytes).to_string()
+});
 
 /// The server as an admin sees it.
 #[derive(Serialize, utoipa::ToSchema)]
@@ -31,10 +39,32 @@ pub(crate) struct AdminInfo {
     encoders: Vec<&'static str>,
     /// `metrics.listen` when `metrics.enabled`; else null.
     metrics: Option<String>,
+    /// Public OIDC configuration, even before discovery.
+    oidc: Option<OidcInfo>,
+    backups: Backups,
+    /// Identifies this process across event stream reconnects.
+    boot_id: &'static str,
+    /// Backup applied at this start, or null on an ordinary start.
+    restored_from: Option<String>,
+    /// Only returned when the requested restore exists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    restore_job: Option<jobs::RestoreStatus>,
     /// When the last backup ended well, in seconds since 1970; null before the first.
     last_backup: Option<i64>,
     /// When the last export ended well, in seconds since 1970; null before the first.
     last_export: Option<i64>,
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
+struct OidcInfo {
+    issuer_url: String,
+    client_id: String,
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
+struct Backups {
+    latest: Option<backup::Snapshot>,
+    count: usize,
 }
 
 /// A folder of the configuration.
@@ -56,7 +86,14 @@ pub(crate) enum FolderState {
     Unreadable,
 }
 
-pub(super) async fn info(state: &AppState, data_used: bool) -> Result<AdminInfo, ApiError> {
+pub(super) async fn info(state: &AppState, query: super::InfoQuery) -> Result<AdminInfo, ApiError> {
+    let data_used = query.data_used;
+    let restore_job = match query.restore_job_id {
+        Some(id) => jobs::restore_status(&state.db, id)
+            .await
+            .map_err(ApiError::internal)?,
+        None => None,
+    };
     let last_backup = jobs::last_done(&state.db, "backup")
         .await
         .map_err(ApiError::internal)?;
@@ -69,17 +106,39 @@ pub(super) async fn info(state: &AppState, data_used: bool) -> Result<AdminInfo,
         state.data_dir.clone(),
     );
     // The walk of data_dir reads every file of the caches.
-    let (music_dir, audiobooks_dir, data_dir, data_used) = tokio::task::spawn_blocking(move || {
-        (
-            music.as_deref().map(folder),
-            audiobooks.as_deref().map(folder),
-            folder(&data),
-            data_used.then(|| used(&data)),
-        )
-    })
-    .await
-    .map_err(ApiError::internal)?;
+    let (music_dir, audiobooks_dir, data_dir, data_used, snapshots) =
+        tokio::task::spawn_blocking(move || {
+            (
+                music.as_deref().map(folder),
+                audiobooks.as_deref().map(folder),
+                folder(&data),
+                data_used.then(|| used(&data)),
+                backup::snapshots(&data.join("backups")),
+            )
+        })
+        .await
+        .map_err(ApiError::internal)?;
+    let mut snapshots = snapshots.unwrap_or_else(|error| {
+        // A broken backup directory must not prevent the app from opening.
+        tracing::warn!(%error, "cannot list backups");
+        Vec::new()
+    });
     Ok(AdminInfo {
+        boot_id: BOOT_ID.as_str(),
+        restored_from: state.restored_from.clone(),
+        restore_job,
+        backups: Backups {
+            count: snapshots.len(),
+            latest: snapshots.pop(),
+        },
+        oidc: state
+            .oidc
+            .issuer_url()
+            .zip(state.oidc.client_id())
+            .map(|(issuer_url, client_id)| OidcInfo {
+                issuer_url: issuer_url.to_owned(),
+                client_id: client_id.to_owned(),
+            }),
         music_dir,
         audiobooks_dir,
         data_dir,

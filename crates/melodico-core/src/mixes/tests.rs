@@ -90,7 +90,8 @@ async fn five_stars_is_stable_all_day_and_leaves_out_disabled_tracks() {
     let (_dir, db) = library().await;
     run(
         &db,
-        "INSERT INTO ratings (user_id, kind, ref_id, rating, updated_at)
+        "UPDATE albums SET dominant_color = printf('#%06d', id);
+         INSERT INTO ratings (user_id, kind, ref_id, rating, updated_at)
              SELECT 1, 'track', id, 5, 0 FROM tracks WHERE id <= 10;
          INSERT INTO ratings (user_id, kind, ref_id, rating, updated_at) VALUES (1, 'track', 11, 4, 0);
          INSERT INTO disabled_tracks (user_id, track_id) VALUES (1, 3);",
@@ -136,6 +137,13 @@ async fn five_stars_is_stable_all_day_and_leaves_out_disabled_tracks() {
         "another day, another order"
     );
     assert_eq!(morning.mix.covers.len(), 4);
+    for cover in &morning.mix.covers {
+        assert_eq!(cover.ambient_color, cover.dominant_color);
+        assert_eq!(
+            cover.dominant_color,
+            Some(format!("#{:06}", cover.album_id))
+        );
+    }
     assert_eq!(morning.mix.track_count, 9);
 }
 

@@ -7,7 +7,7 @@ use synthlib::format::{self, Tone};
 
 use crate::{
     common::{Launch, TestApp},
-    fixture::send,
+    fixture::{get, send},
 };
 
 fn encode(codec: &str, path: &Path) {
@@ -49,6 +49,31 @@ async fn scanned(build: impl FnOnce(&Path)) -> (TestApp, Router, String) {
     assert_eq!(run.state, "done", "{:?}", run.error);
     let router = melodico_server::app(app.state.clone());
     (app, router, cookie)
+}
+
+#[tokio::test]
+async fn cards_include_the_scanned_cover_color_and_its_ambient_variant() {
+    let (app, router, cookie) = scanned(|root| {
+        encode("flac-16-44", &root.join("chapter.flac"));
+        synthlib::image::write("#ffffff", &root.join("cover.jpg")).unwrap();
+        let other = root.join("Other");
+        fs::create_dir(&other).unwrap();
+        encode("flac-16-44", &other.join("other.flac"));
+    })
+    .await;
+    let detail = get(&router, &cookie, "/api/audiobooks/1").await;
+    let book = &detail["book"];
+    let color = book["dominant_color"].as_str().unwrap();
+    let ambient = melodico_core::color::ambient_hex(color).unwrap();
+    assert_ne!(ambient, color);
+    assert_eq!(book["ambient_color"], ambient);
+    let list = get(&router, &cookie, "/api/audiobooks").await;
+    assert!(list["items"].as_array().unwrap().contains(book));
+    let other = get(&router, &cookie, "/api/audiobooks/2").await;
+    for field in ["dominant_color", "ambient_color"] {
+        assert_eq!(other["book"].get(field), Some(&serde_json::Value::Null));
+    }
+    app.stop().await;
 }
 
 #[tokio::test]
@@ -127,6 +152,37 @@ async fn embedded_ape_and_wavpack_covers_use_the_open_file() {
         let file = fs::File::open(&path).unwrap();
         fs::remove_file(path).unwrap();
         assert_eq!(covers::hash(&covers::embedded_from(file).unwrap()), hash);
+    }
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn imported_cover_has_priority_and_requires_a_numeric_reference_and_matching_hash() {
+    let (app, router, cookie) = crate::fixture::start().await;
+    let dir = app.data_dir().join("openlibrary/covers");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("5.jpg");
+    synthlib::image::write("#1199cc", &file).unwrap();
+    let hash = covers::hash_file(&file).unwrap();
+    for (reference, expected, status) in [
+        ("../covers/5", &hash[..], 404),
+        ("5", "wrong", 404),
+        ("5", &hash[..], 200),
+    ] {
+        sqlx::query("UPDATE audiobooks SET override_values=json_object('cover_ref',?,'cover_hash',?) WHERE id=1").bind(reference).bind(expected).execute(app.db.write()).await.unwrap();
+        let card = melodico_core::audiobooks::detail(&app.db, 1, 1)
+            .await
+            .unwrap()
+            .book;
+        assert_eq!(card.cover_hash.as_deref(), Some(expected));
+        let req = Request::get("/api/audiobooks/1/cover?size=64")
+            .header("cookie", &cookie)
+            .body(Body::empty())
+            .unwrap();
+        let (headers, _) = send(&router, req, status).await;
+        if status == 200 {
+            assert_eq!(headers["content-type"], "image/webp");
+        }
     }
     app.stop().await;
 }

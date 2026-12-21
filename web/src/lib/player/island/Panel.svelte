@@ -13,14 +13,19 @@
   import Controls from './Controls.svelte';
   import PanelFrame from './PanelFrame.svelte';
   import UpNext from './UpNext.svelte';
+  import { panelTint } from './tint';
   import Vinyl from './Vinyl.svelte';
 
   /**
    * The full player of the island: the cover with its record, the track, the
    * progress, the controls, the volume and "Prossimi". There is no lyrics view: "Testo" stays hidden.
    */
-  let { player, track, onclose }: { player: Player; track: QueueTrack; onclose: () => void } =
-    $props();
+  let {
+    phase,
+    player,
+    track,
+    onclose
+  }: { phase: 'in' | 'out'; player: Player; track: QueueTrack; onclose: () => void } = $props();
 
   const engine = $derived(player.engine);
   const facts = $derived([formatQuality(track.quality), track.year].filter(Boolean).join(' · '));
@@ -41,7 +46,7 @@
       (await api.GET('/api/albums/{id}', { params: { path: { id: track.album_id! } } })).data,
     enabled: ambientOn && track.album_id !== undefined
   }));
-  const ambient = $derived(ambientOn ? album.data?.ambient_color : undefined);
+  const ambient = $derived(ambientOn ? panelTint(album.data?.ambient_color) : undefined);
 
   // While the progress is dragged it stays where the pointer is; letting go seeks there.
   let held: number | null = $state(null);
@@ -55,7 +60,7 @@
     m.player_position({ position: formatClock(seconds), duration: formatClock(engine.duration) });
 </script>
 
-<PanelFrame label={m.player_label()} title={track.title} {ambient} {onclose}>
+<PanelFrame {phase} label={m.player_label()} title={track.title} {ambient} {onclose}>
   {#snippet art()}
     <div class="art">
       <span class="record">
@@ -196,7 +201,7 @@
     flex: 1 1 0;
     min-width: 2px;
     border-radius: 1px;
-    background: var(--surface-track);
+    background: rgba(255, 255, 255, 0.22);
   }
 
   .bars .played {

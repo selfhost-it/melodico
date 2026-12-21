@@ -1,3 +1,7 @@
+import { calendarDays, formatDayTime } from '../i18n/format';
+import { getLocale, type Locale } from '../paraglide/runtime';
+import { m } from '../paraglide/messages';
+import type { components } from '../api/schema';
 import type { createApi } from '../api/client';
 
 type Api = ReturnType<typeof createApi>;
@@ -22,39 +26,72 @@ export function coverFileOk(file: Blob): boolean {
   return coverTypes.includes(file.type) && file.size <= coverUploadMax;
 }
 
-/** "Carica": the image `file` becomes the cover of the playlist `id`. */
-export async function uploadCover(api: Api, id: number, file: Blob): Promise<void> {
-  await api.PUT('/api/playlists/{id}/cover', {
-    params: { path: { id } },
+export type CoverImage = components['schemas']['PlaylistCoverImage'];
+export type Panel = components['schemas']['PlaylistCovers'];
+export type Choice = { mode: 'collage' } | { mode: 'image'; image_id: number };
+
+export async function coverPanel(api: Api, id: number): Promise<Panel> {
+  return (await api.GET('/api/playlists/{id}/covers', { params: { path: { id } } })).data!;
+}
+
+export async function uploadCover(api: Api, id: number, file: File): Promise<CoverImage> {
+  const answer = await api.POST('/api/playlists/{id}/covers/upload', {
+    params: { path: { id }, query: { name: file.name } },
     body: file as never,
     bodySerializer: (body: unknown) => body as Blob,
     headers: { 'Content-Type': file.type }
   });
+  return answer.data!;
 }
 
-/** "Collage": the playlist `id` goes back to the collage of its albums. */
-export async function restoreCollage(api: Api, id: number): Promise<void> {
-  await api.DELETE('/api/playlists/{id}/cover', { params: { path: { id } } });
+export async function chooseCover(api: Api, id: number, choice: Choice): Promise<void> {
+  await api.PUT('/api/playlists/{id}/cover', { params: { path: { id } }, body: choice });
+}
+
+export async function deleteCover(api: Api, id: number, image: number): Promise<void> {
+  await api.DELETE('/api/playlists/{id}/covers/{image}', { params: { path: { id, image } } });
 }
 
 /** The prompt of a generated cover of the playlist `id`, for the user to change (docs/ai.md). */
 export async function coverPrompt(
   api: Api,
-  id: number
+  id: number,
+  lang: 'it' | 'en'
 ): Promise<{ prompt: string; refined: boolean }> {
-  const answer = await api.POST('/api/playlists/{id}/cover/prompt', { params: { path: { id } } });
-  return answer.data!;
+  return (
+    await api.POST('/api/playlists/{id}/cover/prompt', {
+      params: { path: { id }, query: { lang } }
+    })
+  ).data!;
 }
 
-/** "Genera copertina": the image model makes the cover of the playlist `id` from `prompt`. */
-export async function generateCover(api: Api, id: number, prompt: string): Promise<void> {
-  await api.POST('/api/playlists/{id}/cover/ai', {
-    params: { path: { id } },
-    body: { prompt: prompt.trim() }
-  });
+/** Save a newly generated cover for later selection. */
+export async function generateCover(
+  api: Api,
+  id: number,
+  description: string
+): Promise<CoverImage> {
+  return (
+    await api.POST('/api/playlists/{id}/covers/generate', {
+      params: { path: { id } },
+      body: { description: description.trim() }
+    })
+  ).data!;
 }
 
-/** "Copertina precedente": the cover before the last change of the playlist `id` comes back. */
-export async function previousCover(api: Api, id: number): Promise<void> {
-  await api.POST('/api/playlists/{id}/cover/previous', { params: { path: { id } } });
+export function coverImageUrl(id: number, image: CoverImage, size: 256 | 512): string {
+  return `/api/images/playlist/${id}/covers/${image.id}?size=${size}&v=${image.hash}`;
+}
+
+export function coverWhen(date: Date, now = new Date(), locale: Locale = getLocale()): string {
+  if (now.getTime() - date.getTime() < 60000) return m.cover_when_now({}, { locale });
+  const days = calendarDays(date, now);
+  if (days === 0) return formatDayTime(date, now, locale);
+  if (days === -1)
+    return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(-1, 'day');
+  return new Intl.DateTimeFormat(locale, {
+    day: 'numeric',
+    month: 'short',
+    year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric'
+  }).format(date);
 }

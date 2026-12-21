@@ -2,8 +2,6 @@
 //! tracks) and artists, album covers and artist pictures. A saved item is read from its file and
 //! Deezer is not called again; a file that cannot be read is downloaded again. See docs/deezer.md.
 
-mod files;
-
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -13,7 +11,7 @@ use url::Url;
 
 use super::models::{Album, Artist, Page, Track};
 use super::{Deezer, Error, check_status, enabled};
-use files::{ends, is_jpeg, read_json, write_atomic};
+use crate::files::{ends, is_jpeg, read_json, write_atomic};
 
 /// The largest image melodico downloads from Deezer.
 const MAX_IMAGE: usize = 10 << 20;
@@ -53,7 +51,9 @@ impl Archive {
         );
         let raw = Value::Object(raw);
         let album = album_from(&raw).map_err(|e| Error::Invalid(e.to_string()))?;
-        write_atomic(&file, &raw.to_string().into_bytes()).await?;
+        write_atomic(&file, &raw.to_string().into_bytes())
+            .await
+            .map_err(Error::Storage)?;
         Ok(album)
     }
 
@@ -74,7 +74,9 @@ impl Archive {
         }
         let raw: Value = self.deezer.get(&format!("artist/{id}"), &[]).await?;
         let artist = Artist::deserialize(&raw).map_err(|e| Error::Invalid(e.to_string()))?;
-        write_atomic(&file, &raw.to_string().into_bytes()).await?;
+        write_atomic(&file, &raw.to_string().into_bytes())
+            .await
+            .map_err(Error::Storage)?;
         Ok(artist)
     }
 
@@ -92,7 +94,9 @@ impl Archive {
             let Ok(artist) = Artist::deserialize(&raw) else {
                 continue;
             };
-            write_atomic(&self.artist_file(artist.id), &raw.to_string().into_bytes()).await?;
+            write_atomic(&self.artist_file(artist.id), &raw.to_string().into_bytes())
+                .await
+                .map_err(Error::Storage)?;
             found.push(artist);
         }
         Ok(found)
@@ -128,7 +132,7 @@ impl Archive {
         if !is_jpeg(&bytes) {
             return Err(Error::Invalid("the image is not a JPEG".to_owned()));
         }
-        write_atomic(&file, &bytes).await?;
+        write_atomic(&file, &bytes).await.map_err(Error::Storage)?;
         Ok(Some(file))
     }
 }

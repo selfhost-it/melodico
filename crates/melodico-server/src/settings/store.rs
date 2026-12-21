@@ -8,11 +8,11 @@ use melodico_core::ai::usage::{self, LIMIT_MAX};
 use melodico_core::backup;
 use melodico_core::db::Db;
 use melodico_core::jobs::schedule::{self, Schedule};
-use melodico_providers::deezer;
+use melodico_providers::{deezer, openlibrary};
 use melodico_scanner::{cleanup, watch};
 use serde_json::json;
 
-use super::{Backup, Change, Day, Deezer, Library, Radio, Settings};
+use super::{Backup, Change, Day, Deezer, Library, OpenLibrary, Radio, Settings};
 
 const SCAN: &str = "schedule.scan";
 const BACKUP: &str = "schedule.backup";
@@ -47,6 +47,9 @@ pub(super) async fn load(db: &Db) -> Result<Settings, String> {
         },
         deezer: Deezer {
             enabled: deezer::enabled(db).await,
+        },
+        openlibrary: OpenLibrary {
+            enabled: openlibrary::enabled(db).await,
         },
         radio: Radio {
             weekday: day_of(radio_day),
@@ -102,6 +105,9 @@ pub(super) fn values(change: &Change) -> Result<Vec<(&'static str, String)>, Str
     }
     if let Some(deezer) = &change.deezer {
         values.push((deezer::ENABLED_KEY, deezer.enabled.to_string()));
+    }
+    if let Some(provider) = &change.openlibrary {
+        values.push((openlibrary::ENABLED_KEY, provider.enabled.to_string()));
     }
     if let Some(radio) = &change.radio {
         let time = valid_time(&radio.time, "radio.time")?;

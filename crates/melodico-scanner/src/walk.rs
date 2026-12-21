@@ -223,7 +223,8 @@ pub(crate) fn is_audio(name: &str) -> bool {
         .is_some_and(|e| EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
-pub(crate) fn is_audiobook_audio(name: &str) -> bool {
+/// Whether the scanner accepts this audio file in the audiobook library.
+pub fn is_audiobook_audio(name: &str) -> bool {
     is_audio(name)
         || Path::new(name)
             .extension()

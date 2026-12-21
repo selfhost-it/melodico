@@ -5,16 +5,15 @@
   import { folderQuery } from './query';
 
   /** The figures of the music folder under the title. */
-  const root = folderQuery(() => '');
-  const sums = $derived(root.data && totals(root.data.entries));
+  const root = folderQuery(
+    () => 'music',
+    () => ''
+  );
+  const sums = $derived(root.data?.music && totals(root.data.music.entries));
 </script>
 
 {#if sums}
   <dl>
-    <div>
-      <dt>{m.folders_stat_top()}</dt>
-      <dd>{formatNumber(sums.folders)}</dd>
-    </div>
     <div>
       <dt>{m.folders_stat_audio()}</dt>
       <dd>{formatNumber(sums.tracks)}</dd>
@@ -34,8 +33,8 @@
   dl {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px 40px;
-    margin: calc(-1 * var(--space-2)) 0 var(--space-6);
+    gap: 10px 32px;
+    margin: 0;
   }
 
   div {
@@ -52,7 +51,7 @@
   dd {
     margin: 0;
     font-family: var(--font-display);
-    font-size: var(--font-size-h3);
+    font-size: 22px;
     font-variant-numeric: tabular-nums;
     font-weight: 700;
     letter-spacing: -0.02em;

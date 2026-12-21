@@ -31,8 +31,8 @@ pub struct FolderStats {
     pub untagged: bool,
 }
 
-/// The tags the scan read from a file (`tracks.file_tags`), for the "Metadati" panel of the
-/// Folders page: a tag the file does not have is `null` or empty.
+/// The tags the scan read from a file (`tracks.file_tags`), for the "Metadata" panel of the
+/// Folders card. A tag the file does not have is `null` or empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize, utoipa::ToSchema)]
 #[serde(default)]
 pub struct FileTags {
@@ -164,7 +164,7 @@ pub async fn known(db: &Db, path: &str, files: &[String]) -> Result<Known, Error
 }
 
 /// Indexed audiobook files among the paths listed inside the audiobook root.
-#[derive(Debug, Serialize, utoipa::ToSchema, sqlx::FromRow)]
+#[derive(Debug, sqlx::FromRow)]
 pub struct FolderBookFile {
     pub name: String,
     pub book_id: i64,

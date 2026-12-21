@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { catalog } from './radio';
 import { userWith } from './accounts';
 import { checkA11y, expect, homeHeading, test } from './fixtures';
 
@@ -29,7 +30,20 @@ test('a user of the radio alone asks for no queue of music', async ({
   });
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: homeHeading })).toBeVisible();
-  await expect(page.getByText('Ultima radio')).toBeVisible();
+  const radio = page.getByRole('region', { name: 'Ultima radio' });
+  await expect(radio).toHaveCount(0);
+  await checkA11y(page);
+  await catalog(page);
+  const { stations } = await (await page.request.get('/api/radio/search?q=harbor')).json();
+  await page.route(/\/api\/me\/home\?/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), last_radio: { ...stations[0], started_at: 0 } }
+    });
+  });
+  await page.reload();
+  await expect(radio.getByRole('button', { name: 'Ascolta Harbor FM' })).toBeVisible();
   await checkA11y(page);
   expect(queue).toEqual([]);
   expect(forbidden).toEqual([]);

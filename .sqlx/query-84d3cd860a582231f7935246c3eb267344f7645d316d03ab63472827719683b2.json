@@ -1,0 +1,57 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT ar.id AS \"id!: i64\", ar.name AS \"name!: String\",\n                  ar.image_ref AS \"image?: String\", sum(p.n) AS \"plays!: i64\"\n           FROM (SELECT track_id, count(*) AS n, max(played_at) AS latest\n                 FROM plays INDEXED BY plays_by_user\n                 WHERE user_id = ? AND played_at >= ? GROUP BY track_id) AS p\n           CROSS JOIN track_artists AS ta ON ta.track_id = p.track_id AND ta.role = 'primary'\n           JOIN artists AS ar ON ar.id = ta.artist_id\n           WHERE p.track_id NOT IN (SELECT id FROM tracks WHERE missing_since IS NOT NULL)\n           GROUP BY ar.id ORDER BY 4 DESC, max(p.latest) DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "artists",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artists",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "image?: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artists",
+            "name": "image_ref"
+          }
+        }
+      },
+      {
+        "name": "plays!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "84d3cd860a582231f7935246c3eb267344f7645d316d03ab63472827719683b2"
+}

@@ -29,6 +29,23 @@ pub struct Quality {
     pub hires: bool,
 }
 
+/// `ReplayGain` tags of the original file. Each value is null if missing or invalid.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, FromRow, utoipa::ToSchema)]
+pub struct ReplayGain {
+    /// Track gain in dB relative to -18 LUFS.
+    #[schema(required = true)]
+    pub track_gain: Option<f64>,
+    /// Peak sample amplitude of the track, on a linear scale.
+    #[schema(required = true)]
+    pub track_peak: Option<f64>,
+    /// Album gain in dB relative to -18 LUFS.
+    #[schema(required = true)]
+    pub album_gain: Option<f64>,
+    /// Peak sample amplitude of the album, on a linear scale.
+    #[schema(required = true)]
+    pub album_peak: Option<f64>,
+}
+
 /// A track, as a user sees it.
 #[derive(Clone, Debug, PartialEq, Serialize, FromRow, utoipa::ToSchema)]
 pub struct Track {
@@ -59,6 +76,8 @@ pub struct Track {
     pub file_size: i64,
     #[sqlx(flatten)]
     pub quality: Quality,
+    #[sqlx(flatten)]
+    pub replay_gain: ReplayGain,
     /// The rating of the user, 1 to 5; null if not rated.
     pub rating: Option<i64>,
     pub favorite: bool,
@@ -74,6 +93,10 @@ const COLUMNS: &str = "SELECT t.id, coalesce(t.disc_no, 1) AS disc, t.track_no A
            t.album_id, al.title AS album, al.cover_hash, coalesce(t.year, al.year) AS year, t.added_at,
            t.duration_ms, t.file_size, t.codec, t.bitrate, t.sample_rate, t.bit_depth,
            t.is_lossless AS lossless, t.is_hires AS hires, r.rating,
+           json_extract(t.file_tags, '$.replay_gain.track_gain') AS track_gain,
+           json_extract(t.file_tags, '$.replay_gain.track_peak') AS track_peak,
+           json_extract(t.file_tags, '$.replay_gain.album_gain') AS album_gain,
+           json_extract(t.file_tags, '$.replay_gain.album_peak') AS album_peak,
            f.ref_id IS NOT NULL AS favorite, d.track_id IS NOT NULL AS disabled,
            coalesce(s.play_count, 0) AS plays, s.last_played_at, ";
 // The main artist and the genre of the album are for the sorts: SQLite leaves out a LEFT JOIN on a

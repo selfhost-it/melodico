@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { refused, scanView, setupScan } from './scan';
+import { formatDayTime } from '../i18n/format';
+import { refused, scanView, serverLine, setupScan } from './scan';
 
 const run = { id: 3, partial: false, state: 'running', percent: 10, counters: { albums_added: 1 } };
 
@@ -44,6 +45,29 @@ describe('scanView', () => {
       percent: 0,
       albumsAdded: 0
     });
+  });
+});
+
+describe('serverLine', () => {
+  it('gives connection loss priority over progress', () => {
+    const view = scanView({}, { id: 1, kind: 'scan', percent: 42 });
+    expect(serverLine(false, view)).toBe('Server non raggiungibile');
+    expect(serverLine(true, view)).toBe('Server online · scansione in corso, 42%');
+  });
+
+  it('distinguishes no scan, success, failure and a folder guard', () => {
+    const last = new Date(1_765_100_000_000);
+    const when = formatDayTime(last);
+    expect(serverLine(true, scanView({}))).toBe('Server online · nessuna scansione finora');
+    expect(serverLine(true, { running: false, last, ended: 'done' })).toBe(
+      'Server online · scansione ' + when
+    );
+    expect(serverLine(true, { running: false, last, ended: 'failed' })).toBe(
+      'Server online · scansione non riuscita ' + when
+    );
+    expect(serverLine(true, { running: false, last, ended: 'refused' })).toBe(
+      'Server online · scansione fermata: cartella vuota o non montata'
+    );
   });
 });
 

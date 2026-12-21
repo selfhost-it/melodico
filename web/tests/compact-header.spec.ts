@@ -75,6 +75,7 @@ for (const [width, height] of [
   [3840, 2160]
 ]) {
   test(`at ${width}x${height} the bar turns compact and back`, async ({ page, browserName }) => {
+    if (width === 3840 && height === 2160) test.slow();
     await page.setViewportSize({ width, height });
     await open(page, browserName);
     await expectCompact(page, false);

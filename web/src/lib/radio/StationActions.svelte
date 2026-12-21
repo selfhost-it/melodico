@@ -6,7 +6,7 @@
   import StationHeart from './StationHeart.svelte';
 
   /** The favorite heart and "Ascolta" / "Ferma" of a station. */
-  let { station }: { station: Station } = $props();
+  let { station, list }: { station: Station; list?: Station[] } = $props();
   const radio = appRadio();
   const on = $derived(radio.playing(station.id));
 </script>
@@ -16,5 +16,5 @@
   variant="icon"
   icon={on ? 'pause' : 'play'}
   label={on ? m.radio_stop({ name: station.name }) : m.radio_listen({ name: station.name })}
-  onclick={() => radio.toggle(station)}
+  onclick={() => radio.toggle(station, list)}
 />

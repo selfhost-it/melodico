@@ -66,8 +66,8 @@ pub struct TrackQuery {
     #[serde(default)]
     pub disabled: bool,
     pub quality: Option<QualityClass>,
-    /// Tracks below this folder of the music folder (relative, `/` between names), for "Riproduci"
-    /// on the Folders page; empty or absent for every track.
+    /// Tracks below this folder of the music folder (relative, `/` between names), for "Play"
+    /// in the Folders card; empty or absent for every track.
     #[serde(default)]
     pub folder: String,
     pub cursor: Option<String>,

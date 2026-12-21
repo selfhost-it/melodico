@@ -234,6 +234,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore a server backup at the next start, after backing up the current database. */
+        post: operations["admin_restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/settings": {
         parameters: {
             query?: never;
@@ -391,6 +408,23 @@ export interface paths {
         /** `POST /api/admin/users/{id}/logout-all`: ends every session of the user `id` at once. */
         post: operations["devices_logout_all"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/users/{id}/oidc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Unlink the account. A later sign-in with the same verified email can link it again. */
+        delete: operations["users_unlink_oidc"];
         options?: never;
         head?: never;
         patch?: never;
@@ -703,6 +737,105 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/audiobooks/authors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Authors of available audiobooks, in ID order. */
+        get: operations["audiobooks_authors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/audiobooks/authors/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A credited author's display and original names, portrait and biography. */
+        get: operations["audiobooks_author"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change the display or sort name without changing the credits on any book. */
+        patch: operations["audiobooks_author_edit"];
+        trace?: never;
+    };
+    "/api/audiobooks/authors/{id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["audiobooks_author_image"];
+        put: operations["audiobooks_author_upload"];
+        post?: never;
+        delete: operations["audiobooks_author_remove_image"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/audiobooks/authors/{id}/metadata": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["audiobooks_author_metadata"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/audiobooks/authors/{id}/openlibrary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["openlibrary_author_link"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/audiobooks/authors/{id}/openlibrary/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["openlibrary_author_search"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/audiobooks/bookmarks": {
         parameters: {
             query?: never;
@@ -790,6 +923,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/audiobooks/{id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download the original file or a ZIP in playback order. */
+        get: operations["audiobooks_download"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/audiobooks/{id}/favorite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["audiobooks_favorite_add"];
+        post?: never;
+        delete: operations["audiobooks_favorite_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/audiobooks/{id}/files/{file_id}/stream": {
         parameters: {
             query?: never;
@@ -807,6 +973,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/audiobooks/{id}/openlibrary/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply the selection, optionally downloading fresh metadata first. */
+        post: operations["openlibrary_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/audiobooks/{id}/openlibrary/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Compare a work and optional edition with the latest file metadata. */
+        post: operations["openlibrary_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/audiobooks/{id}/openlibrary/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Search by words, title and/or author, ISBN, work or edition. Empty input uses the book tags. */
+        post: operations["openlibrary_search"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/audiobooks/{id}/progress": {
         parameters: {
             query?: never;
@@ -817,6 +1034,23 @@ export interface paths {
         get?: never;
         /** Last write wins. Save only active playback, every 15 seconds, on pause and on leaving. */
         put: operations["audiobooks_progress"];
+        post?: never;
+        /** Clear the saved position without removing bookmarks. */
+        delete: operations["audiobooks_clear_progress"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/audiobooks/{id}/rating": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["audiobooks_rate"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1026,7 +1260,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** `GET /api/folders?path=`: a folder of the music folder, for the Folders page. */
+        /** Lists a music directory for the Folders card in Library management. */
         get: operations["folders_show"];
         put?: never;
         post?: never;
@@ -1123,6 +1357,23 @@ export interface paths {
          *     for an album. 404 while it has none; the web app shows a placeholder.
          */
         get: operations["images_playlist"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/images/playlist/{id}/covers/{image}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A saved cover at the requested size. Only users who can change the cover see its history. */
+        get: operations["images_playlist_cover"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1297,6 +1548,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/plays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Clears the signed-in user's music history, including plays from Subsonic apps. */
+        delete: operations["plays_clear"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/prefs": {
         parameters: {
             query?: never;
@@ -1446,6 +1714,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/openlibrary/covers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Large Open Library image scaled to the requested WebP size. */
+        get: operations["openlibrary_cover"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/password-reset/{token}": {
         parameters: {
             query?: never;
@@ -1544,60 +1829,9 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /**
-         * `PUT /api/playlists/{id}/cover`: the body, a JPEG, PNG or WebP of at most 10 MiB, becomes the
-         *     cover of the playlist, cut to its central square, 1024×1024, without its metadata.
-         */
-        put: operations["playlists_cover_upload"];
+        /** Apply an image from this playlist's history or go back to the automatic collage. */
+        put: operations["playlists_cover_choose"];
         post?: never;
-        /**
-         * `DELETE /api/playlists/{id}/cover`: "Collage", the cover goes back to the collage of the albums,
-         *     made again in the background.
-         */
-        delete: operations["playlists_cover_collage"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/playlists/{id}/cover/ai": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * `POST /api/playlists/{id}/cover/ai`: "Genera copertina". The image model of `cover_image`
-         *     generates a cover from `prompt` and the fixed rules; melodico checks the image (it decodes,
-         *     each side from 256 to 4096 pixels, at most 10 MiB), cuts its central square and saves it as a
-         *     JPEG of 1024×1024, the cover of the playlist (`cover_kind` `ai`). The cover before it stays:
-         *     "Copertina precedente" brings it back. An image melodico cannot use is 502 `provider_error`.
-         */
-        post: operations["playlists_cover_generate"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/playlists/{id}/cover/previous": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * `POST /api/playlists/{id}/cover/previous`: "Copertina precedente", the cover before the last
-         *     change of the owner comes back, and the one it replaces becomes the previous one. 422
-         *     `invalid_request` if the owner never changed the cover.
-         */
-        post: operations["playlists_cover_previous"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1625,6 +1859,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/playlists/{id}/covers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The current choice, the albums of the automatic cover, newest images first and today's usage. */
+        get: operations["playlists_covers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playlists/{id}/covers/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save a generated image in the playlist history without changing the active cover.
+         *     The image model receives the description followed by the fixed rules.
+         */
+        post: operations["playlists_cover_generate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playlists/{id}/covers/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save the central square as a 1024×1024 JPEG without metadata. Leave the active cover alone. */
+        post: operations["playlists_cover_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playlists/{id}/covers/{image}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Forget a saved image. The sweep removes its file once no playlist uses it. */
+        delete: operations["playlists_cover_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/playlists/{id}/move": {
         parameters: {
             query?: never;
@@ -1639,6 +1944,23 @@ export interface paths {
          *     su", "Sposta giù" or anywhere.
          */
         post: operations["playlists_move"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playlists/{id}/played": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a start of this playlist by the signed-in listener. */
+        post: operations["playlists_played"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2486,13 +2808,20 @@ export interface components {
         Audiobook: {
             /** Format: int64 */
             added_at: number;
+            /** @description The dominant color darkened as needed for light text. */
+            ambient_color?: string | null;
+            /** @description Author IDs in the same order as `authors`. */
+            author_ids: number[];
             authors: string[];
             /** Format: int64 */
             chapter_count: number;
             cover_hash?: string | null;
             description?: string | null;
+            /** @description The cover's dominant color as #rrggbb. */
+            dominant_color?: string | null;
             /** Format: int64 */
             duration_ms: number;
+            favorite: boolean;
             format_summary?: string | null;
             genre?: string | null;
             /** Format: int64 */
@@ -2500,6 +2829,8 @@ export interface components {
             kind: components["schemas"]["AudiobookKind"];
             narrators: string[];
             progress?: components["schemas"]["AudiobookProgress"] | null;
+            /** Format: int64 */
+            rating?: number | null;
             series?: string | null;
             /** Format: double */
             series_index?: number | null;
@@ -2507,6 +2838,34 @@ export interface components {
             title: string;
             /** Format: int64 */
             year?: number | null;
+        };
+        AudiobookAuthor: {
+            /** Format: int64 */
+            id: number;
+            /** @description SHA-256 of the portrait, null when the author has no photo. */
+            image?: string | null;
+            name: string;
+            sort_name?: string | null;
+            tag_name: string;
+        };
+        AudiobookAuthorDetail: {
+            bio?: string | null;
+            /** Format: int64 */
+            id: number;
+            image?: string | null;
+            linked: boolean;
+            name: string;
+            sort_name?: string | null;
+            tag_name: string;
+        };
+        AudiobookAuthorEdit: {
+            /** @description Omit to keep the current value or send an empty string to use the tag. */
+            name?: string | null;
+            /** @description An empty string restores automatic sorting. */
+            sort_name?: string | null;
+        };
+        AudiobookAuthors: {
+            items: components["schemas"]["AudiobookAuthor"][];
         };
         AudiobookBookmark: {
             /** Format: int64 */
@@ -2538,6 +2897,27 @@ export interface components {
             files: components["schemas"]["AudiobookFile"][];
             /** @description Relative to the audiobook root. Empty for the root itself. */
             folder: string;
+            import?: components["schemas"]["AudiobookImport"] | null;
+        };
+        /** @description On-disk information plus the book owning an indexed audio file. */
+        AudiobookEntry: {
+            /** Format: int64 */
+            book_id?: number | null;
+            /** Format: int64 */
+            duration_ms: number;
+            kind: components["schemas"]["EntryKind"];
+            /**
+             * Format: int64
+             * @description Unix seconds, when available.
+             */
+            modified?: number | null;
+            name: string;
+            /**
+             * Format: int64
+             * @description File size in bytes, zero for directories.
+             */
+            size: number;
+            title?: string | null;
         };
         AudiobookFile: {
             /** Format: int64 */
@@ -2550,8 +2930,21 @@ export interface components {
         };
         /** @description Direct children of a directory inside the audiobook library. */
         AudiobookFolder: {
-            files: components["schemas"]["FolderBookFile"][];
-            folders: string[];
+            entries: components["schemas"]["AudiobookEntry"][];
+        };
+        AudiobookImport: {
+            /** @description True when the current cover came from the import, even if a file cover also exists. */
+            cover_imported: boolean;
+            edition_id?: string | null;
+            /** Format: int64 */
+            fetched_at: number;
+            /** Format: int64 */
+            imported_at: number;
+            mode: string;
+            provider: string;
+            use_cover: boolean;
+            work_id: string;
+            work_title: string;
         };
         /** @enum {string} */
         AudiobookKind: "m4b" | "files";
@@ -2568,7 +2961,8 @@ export interface components {
             order?: components["schemas"]["PlaybackOrder"] | null;
             /**
              * Format: int64
-             * @description Absolute book position. Zero restarts, the duration marks the book finished.
+             * @description Absolute book position. The end always finishes the book. Automatic completion also applies
+             *     to positive positions with less than two minutes left in books longer than two minutes.
              */
             position_ms: number;
         };
@@ -2583,6 +2977,13 @@ export interface components {
             /** Format: int64 */
             updated_at: number;
         };
+        AudiobookRating: {
+            /**
+             * Format: int64
+             * @description One to five stars, or null to remove the rating.
+             */
+            rating: number | null;
+        };
         /** @enum {string} */
         AudiobookStatus: "not_started" | "in_progress" | "finished";
         /** @description The nightly snapshot of the database. */
@@ -2595,9 +2996,128 @@ export interface components {
             /** @description `HH:MM` in the server's local time. */
             time: string;
         };
+        Backups: {
+            count: number;
+            latest?: components["schemas"]["Snapshot"] | null;
+        };
+        BookAuthorMetadata: {
+            alternate_names: string[];
+            bio?: string | null;
+            birth_date?: string | null;
+            death_date?: string | null;
+            external_ids: {
+                [key: string]: string;
+            };
+            /** Format: int64 */
+            fetched_at: number;
+            links: components["schemas"]["BookLink"][];
+            name: string;
+            photo?: string | null;
+            provider: string;
+            provider_id: string;
+            works: components["schemas"]["BookWorkRef"][];
+            /** Format: int64 */
+            works_total?: number | null;
+        };
+        BookAuthorRef: {
+            id: string;
+            name: string;
+        };
+        BookAuthorSummary: {
+            alternate_names: string[];
+            birth_date?: string | null;
+            death_date?: string | null;
+            id: string;
+            name: string;
+            top_work?: string | null;
+            /** Format: int32 */
+            work_count?: number | null;
+        };
+        BookEdition: {
+            cover_ids: number[];
+            external_ids: {
+                [key: string]: string[];
+            };
+            /** Format: int64 */
+            fetched_at: number;
+            id: string;
+            isbn_10: string[];
+            isbn_13: string[];
+            languages: string[];
+            /** Format: int32 */
+            pages?: number | null;
+            physical_format?: string | null;
+            publish_date?: string | null;
+            publishers: string[];
+            subtitle?: string | null;
+            title: string;
+            work_id?: string | null;
+        };
+        /** @enum {string} */
+        BookField: "authors" | "year" | "description";
+        BookLink: {
+            title: string;
+            url: string;
+        };
+        /** @enum {string} */
+        BookMode: "replace" | "fill";
+        /** @enum {string} */
+        BookOutcome: "same" | "kept" | "replaced" | "added";
+        BookRating: {
+            /** Format: double */
+            average: number;
+            /** Format: int32 */
+            count: number;
+        };
+        BookRow: {
+            field: components["schemas"]["BookField"];
+            file?: string | null;
+            outcome: components["schemas"]["BookOutcome"];
+            provider?: string | null;
+            result?: string | null;
+        };
+        BookWork: {
+            author_ids: string[];
+            cover_ids: number[];
+            description?: string | null;
+            /** Format: int64 */
+            fetched_at: number;
+            /** Format: int32 */
+            first_publish_year?: number | null;
+            id: string;
+            links: components["schemas"]["BookLink"][];
+            subjects: string[];
+            subtitle?: string | null;
+            title: string;
+        };
+        BookWorkRef: {
+            /** Format: int64 */
+            cover_id?: number | null;
+            id: string;
+            title: string;
+        };
+        BookWorkSummary: {
+            authors: components["schemas"]["BookAuthorRef"][];
+            /** Format: int64 */
+            cover_id?: number | null;
+            /** Format: int32 */
+            edition_count?: number | null;
+            edition_id?: string | null;
+            /** Format: int32 */
+            first_publish_year?: number | null;
+            id: string;
+            languages: string[];
+            subtitle?: string | null;
+            title: string;
+        };
         /** @description The update of the radio catalog running now. */
         CatalogUpdate: {
             running?: components["schemas"]["RunningJob"] | null;
+        };
+        CollageAlbum: {
+            /** Format: int64 */
+            album_id: number;
+            hash: string;
         };
         /**
          * @description A column of the tracks table that the user can hide.
@@ -2629,8 +3149,10 @@ export interface components {
         /** @description The prompt of a generated cover, as the user left it. */
         CoverGenerate: {
             /** @description 1 to 2000 characters, without the fixed rules: the server adds them. */
-            prompt: string;
+            description: string;
         };
+        /** @enum {string} */
+        CoverMode: "collage" | "image";
         /** @description The prompt of a cover, for the user to change. */
         CoverPrompt: {
             /** @description Without the fixed rules, which the server adds to every prompt. */
@@ -2643,6 +3165,12 @@ export interface components {
         };
         /** @enum {string} */
         CoverSize: "small" | "medium" | "large";
+        CoverUsage: {
+            /** Format: int32 */
+            limit: number;
+            /** Format: int64 */
+            used: number;
+        };
         /** @description The id of the user created. */
         CreatedUser: {
             /** Format: int64 */
@@ -3001,12 +3529,14 @@ export interface components {
             audiobooks: boolean;
             /** @description Deezer is on (the setting `deezer.enabled`). */
             deezer: boolean;
+            /** @description Open Library is on (the setting `openlibrary.enabled`). */
+            openlibrary: boolean;
             /** @description The radio catalog has stations. */
             radio: boolean;
         };
         /**
-         * @description The tags the scan read from a file (`tracks.file_tags`), for the "Metadati" panel of the
-         *     Folders page: a tag the file does not have is `null` or empty.
+         * @description The tags the scan read from a file (`tracks.file_tags`), for the "Metadata" panel of the
+         *     Folders card. A tag the file does not have is `null` or empty.
          */
         FileTags: {
             /** @default null */
@@ -3062,15 +3592,6 @@ export interface components {
             entries: components["schemas"]["FolderEntry"][];
             /** @description Relative to the music folder; empty for the music folder. */
             path: string;
-        };
-        /** @description Indexed audiobook files among the paths listed inside the audiobook root. */
-        FolderBookFile: {
-            /** Format: int64 */
-            book_id: number;
-            /** Format: int64 */
-            duration_ms: number;
-            name: string;
-            title: string;
         };
         /** @description An entry of a folder. */
         FolderEntry: {
@@ -3140,16 +3661,24 @@ export interface components {
              */
             track_count: number;
         };
+        GenrePlays: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** Format: int64 */
+            plays: number;
+        };
         /** @description The data of the Home page. */
         Home: {
             album_of_month?: components["schemas"]["MonthAlbum"] | null;
             artist_of_month?: components["schemas"]["MonthArtist"] | null;
+            genres_of_month: components["schemas"]["MonthGenres"];
             last_radio?: components["schemas"]["RadioListen"] | null;
+            library: components["schemas"]["LibraryTotals"];
             /** @description "Le tue playlist": the user's own, the last changed first. */
             playlists: components["schemas"]["PlaylistSummary"][];
-            /** @description "Aggiunti di recente": the latest first. */
+            /** @description "Aggiunti di recente": up to five albums from the last 30 days, latest first. */
             recently_added: components["schemas"]["HomeAlbum"][];
-            resume?: components["schemas"]["Resume"] | null;
             rhythm: components["schemas"]["Rhythm"];
             week: components["schemas"]["Week"];
             welcome: components["schemas"]["Welcome"];
@@ -3161,6 +3690,8 @@ export interface components {
              * @description When the scan found it, in Unix seconds: "aggiunto 2 giorni fa".
              */
             added_at: number;
+            /** @description Cover color darkened for backgrounds behind light text. */
+            ambient_color?: string | null;
             artist?: string | null;
             /**
              * Format: int64
@@ -3171,11 +3702,15 @@ export interface components {
             cover_hash?: string | null;
             /** @description `#rrggbb`. */
             dominant_color?: string | null;
+            format?: string | null;
+            genre?: string | null;
             /** Format: int64 */
             id: number;
             title: string;
             /** Format: int64 */
             track_count: number;
+            /** Format: int64 */
+            year?: number | null;
         };
         /**
          * @description What a rating or a favorite is about.
@@ -3238,6 +3773,17 @@ export interface components {
             /** Format: int64 */
             tracks: number;
         };
+        /** @description Albums with tracks and totals over present tracks in the music library. */
+        LibraryTotals: {
+            /** Format: int64 */
+            albums: number;
+            /** Format: int64 */
+            duration_ms: number;
+            /** Format: int64 */
+            lossless_percent: number;
+            /** Format: int64 */
+            tracks: number;
+        };
         /** @description The body of a sign-in. */
         Login: {
             password: string;
@@ -3252,6 +3798,11 @@ export interface components {
         MaxQuality: "original" | "320" | "128";
         /** @description The signed-in user, as the app shows it. */
         Me: {
+            /**
+             * Format: int64
+             * @description When the account was created, in seconds since 1970.
+             */
+            created_at: number;
             display_name: string;
             email?: string | null;
             /** Format: int64 */
@@ -3279,8 +3830,12 @@ export interface components {
         MixCover: {
             /** Format: int64 */
             album_id: number;
+            /** @description Cover color darkened for backgrounds behind light text. */
+            ambient_color?: string | null;
             /** @description The hash of the cover, for `v` in its URL; null without a cover. */
             cover_hash?: string | null;
+            /** @description Album cover color in `#rrggbb`, when available. */
+            dominant_color?: string | null;
         };
         /**
          * @description A mix.
@@ -3309,6 +3864,15 @@ export interface components {
             /**
              * Format: int64
              * @description The plays of the user this month.
+             */
+            plays: number;
+        };
+        /** @description Plays of present tracks with a primary genre this calendar month. */
+        MonthGenres: {
+            genres: components["schemas"]["GenrePlays"][];
+            /**
+             * Format: int64
+             * @description Includes genres outside the top five.
              */
             plays: number;
         };
@@ -3431,8 +3995,91 @@ export interface components {
              */
             track_id?: number | null;
         };
+        OidcInfo: {
+            client_id: string;
+            issuer_url: string;
+        };
         OidcProvider: {
             display_name: string;
+        };
+        OpenLibraryAuthorLink: {
+            author_id: string;
+            refresh?: boolean;
+        };
+        OpenLibraryAuthorLinked: components["schemas"]["BookAuthorMetadata"] & {
+            /** @description The metadata was saved but the photo could not be downloaded or decoded. */
+            photo_failed: boolean;
+        };
+        OpenLibraryAuthorSearch: {
+            /** Format: int32 */
+            page: number;
+            query: string;
+            results: components["schemas"]["BookAuthorSummary"][];
+            /** Format: int64 */
+            total: number;
+        };
+        OpenLibraryAuthorSearchRequest: {
+            /** Format: int32 */
+            page?: number | null;
+            q?: string | null;
+        };
+        OpenLibraryEditions: {
+            items: components["schemas"]["BookEdition"][];
+            /** Format: int32 */
+            offset: number;
+            /** Format: int64 */
+            total: number;
+        };
+        OpenLibraryImport: {
+            authors: string[];
+            cover: boolean;
+            /** @description True only when a requested cover was offered but could not be downloaded or decoded. */
+            cover_failed: boolean;
+            linked: number;
+            title: string;
+            work_id: string;
+        };
+        OpenLibraryImportRequest: {
+            edition_id?: string | null;
+            mode?: components["schemas"]["BookMode"];
+            refresh?: boolean;
+            use_cover: boolean;
+            work_id: string;
+        };
+        OpenLibraryPreview: {
+            /** Format: int64 */
+            cover_id?: number | null;
+            editions: components["schemas"]["OpenLibraryEditions"];
+            fields: components["schemas"]["BookRow"][];
+            mode: components["schemas"]["BookMode"];
+            rating?: components["schemas"]["BookRating"] | null;
+            work: components["schemas"]["BookWork"];
+        };
+        OpenLibraryPreviewRequest: {
+            edition_id?: string | null;
+            /** Format: int32 */
+            editions_offset?: number;
+            mode?: components["schemas"]["BookMode"];
+            work_id: string;
+        };
+        OpenLibrarySearch: {
+            /** Format: int32 */
+            page: number;
+            query: string;
+            results: components["schemas"]["BookWorkSummary"][];
+            /** Format: int64 */
+            total: number;
+        };
+        OpenLibrarySearchRequest: {
+            author?: string | null;
+            /** Format: int32 */
+            page?: number | null;
+            q?: string | null;
+            title?: string | null;
+        };
+        /** @description When Open Library is off, melodico makes no requests for book metadata or images from Open Library. */
+        OpenLibrarySettings: {
+            enabled: boolean;
         };
         /** @description A page of a list. */
         Page_AlbumCard: {
@@ -3582,6 +4229,7 @@ export interface components {
                  * @description The rating of the user, 1 to 5; null if not rated.
                  */
                 rating?: number | null;
+                replay_gain: components["schemas"]["ReplayGain"];
                 title: string;
                 /**
                  * Format: int64
@@ -3675,6 +4323,30 @@ export interface components {
             position?: number | null;
             tracks: number[];
         };
+        PlaylistCoverChoice: {
+            /** Format: int64 */
+            image_id?: number | null;
+            mode: components["schemas"]["CoverMode"];
+        };
+        PlaylistCoverImage: {
+            /** Format: int64 */
+            created_at: number;
+            description?: string | null;
+            hash: string;
+            /** Format: int64 */
+            id: number;
+            name?: string | null;
+            /** @description `upload` or `ai`. */
+            source: string;
+        };
+        PlaylistCovers: {
+            collage: components["schemas"]["CollageAlbum"][];
+            /** Format: int64 */
+            cover_id?: number | null;
+            cover_kind: string;
+            images: components["schemas"]["PlaylistCoverImage"][];
+            usage: components["schemas"]["CoverUsage"];
+        };
         /** @description What a change of a playlist sets; what is `None` stays. */
         PlaylistEdit: {
             description?: string | null;
@@ -3722,8 +4394,6 @@ export interface components {
              * @description The length of the available tracks.
              */
             duration_ms: number;
-            /** @description The owner changed the cover: "Copertina precedente" brings back the one before. */
-            has_previous: boolean;
             /** Format: int64 */
             id: number;
             /** @description `manual` or `smart`. */
@@ -3735,6 +4405,11 @@ export interface components {
             owner: string;
             /** Format: int64 */
             owner_id: number;
+            /**
+             * Format: int64
+             * @description Last start by the requesting listener in Unix seconds, or null if never played.
+             */
+            played_at?: number | null;
             /** @description Visible, read-only, to every user. */
             shared: boolean;
             /**
@@ -3764,12 +4439,50 @@ export interface components {
              * @default grid
              */
             artist_view: components["schemas"]["AlbumView"];
+            /** @default true */
+            book_auto_finish: boolean;
+            /**
+             * @default 15
+             * @enum {integer}
+             */
+            book_skip_back: 10 | 15 | 30;
+            /**
+             * @default 30
+             * @enum {integer}
+             */
+            book_skip_forward: 15 | 30 | 60;
+            /**
+             * @default 1
+             * @enum {number}
+             */
+            book_speed: 0.8 | 1 | 1.2 | 1.5 | 2;
+            /** @default grid */
+            book_view: components["schemas"]["AlbumView"];
             /** @default medium */
             cover_size: components["schemas"]["CoverSize"];
+            /**
+             * @default 0
+             * @enum {integer}
+             */
+            crossfade: 0 | 3 | 6 | 10;
+            /** @default true */
+            gapless: boolean;
             /** @default auto */
             language: components["schemas"]["Language"];
+            /** @default true */
+            listening_stats: boolean;
+            /**
+             * Format: int64
+             * @description Exclusive upper bound for Home rhythm and week, set by the server.
+             * @default null
+             */
+            listening_stats_off_at: number | null;
             /** @default false */
             nav_collapsed: boolean;
+            /** @default album */
+            replay_gain: components["schemas"]["ReplayGainMode"];
+            /** @default original */
+            stream_quality: components["schemas"]["MaxQuality"];
             /**
              * @description The visible columns of the tracks table.
              * @default [
@@ -3918,6 +4631,31 @@ export interface components {
             book_id: number;
             book_title: string;
         };
+        /** @description `ReplayGain` tags of the original file. Each value is null if missing or invalid. */
+        ReplayGain: {
+            /**
+             * Format: double
+             * @description Album gain in dB relative to -18 LUFS.
+             */
+            album_gain: number | null;
+            /**
+             * Format: double
+             * @description Peak sample amplitude of the album, on a linear scale.
+             */
+            album_peak: number | null;
+            /**
+             * Format: double
+             * @description Track gain in dB relative to -18 LUFS.
+             */
+            track_gain: number | null;
+            /**
+             * Format: double
+             * @description Peak sample amplitude of the track, on a linear scale.
+             */
+            track_peak: number | null;
+        };
+        /** @enum {string} */
+        ReplayGainMode: "off" | "track" | "album";
         /** @description What the user sees of a link. */
         ResetInfo: {
             /**
@@ -3940,24 +4678,16 @@ export interface components {
         ResetPassword: {
             password: string;
         };
-        /** @description "Riprendi": "Album · 27%", "traccia 3 di 11". */
-        Resume: components["schemas"]["HomeAlbum"] & {
-            /**
-             * Format: int64
-             * @description The time listened of the album, up to the position in the current track, in percent of
-             *     its length, rounded.
-             */
-            percent: number;
-            /**
-             * Format: int64
-             * @description The current track of the saved queue.
-             */
-            track_id: number;
-            /**
-             * Format: int64
-             * @description Its place in the album, from 1, of `track_count`.
-             */
-            track_number: number;
+        RestoreRequest: {
+            /** @description The file name of a completed server backup. */
+            file: string;
+        };
+        /** @description A restore whose completion event may have been lost during a disconnect. */
+        RestoreStatus: {
+            error?: string | null;
+            /** Format: int64 */
+            id: number;
+            state: string;
         };
         /** @description How many sessions ended. */
         Revoked: {
@@ -3966,7 +4696,7 @@ export interface components {
         };
         /** @description "Il tuo ritmo di ascolto". */
         Rhythm: {
-            /** @description The plays of the last 8 weeks by local day and hour: 7 rows, Monday first, of 24 hours. */
+            /** @description Minutes listened in the last 8 weeks by local day and hour: 7 rows, Monday first, of 24 hours. */
             heatmap: number[][];
             peak?: components["schemas"]["Peak"] | null;
         };
@@ -4099,6 +4829,9 @@ export interface components {
         /** @description The server as an admin sees it. */
         ServerAdminInfo: {
             audiobooks_dir?: components["schemas"]["ServerFolder"] | null;
+            backups: components["schemas"]["Backups"];
+            /** @description Identifies this process across event stream reconnects. */
+            boot_id: string;
             data_dir: components["schemas"]["ServerFolder"];
             /**
              * Format: int64
@@ -4123,6 +4856,10 @@ export interface components {
             /** @description `metrics.listen` when `metrics.enabled`; else null. */
             metrics?: string | null;
             music_dir?: components["schemas"]["ServerFolder"] | null;
+            oidc?: components["schemas"]["OidcInfo"] | null;
+            restore_job?: components["schemas"]["RestoreStatus"] | null;
+            /** @description Backup applied at this start, or null on an ordinary start. */
+            restored_from?: string | null;
             watcher?: components["schemas"]["WatcherState"] | null;
         };
         /** @description A folder of the configuration. */
@@ -4156,6 +4893,7 @@ export interface components {
             backup: components["schemas"]["BackupSettings"];
             deezer: components["schemas"]["DeezerSettings"];
             library: components["schemas"]["LibrarySettings"];
+            openlibrary: components["schemas"]["OpenLibrarySettings"];
             radio: components["schemas"]["RadioSettings"];
         };
         /** @description A change of the settings: each section given replaces its own, the others stay as they are. */
@@ -4164,6 +4902,7 @@ export interface components {
             backup?: components["schemas"]["BackupSettings"] | null;
             deezer?: components["schemas"]["DeezerSettings"] | null;
             library?: components["schemas"]["LibrarySettings"] | null;
+            openlibrary?: components["schemas"]["OpenLibrarySettings"] | null;
             radio?: components["schemas"]["RadioSettings"] | null;
         };
         /** @description The folder to browse, with the setup code. */
@@ -4266,6 +5005,15 @@ export interface components {
              */
             v: number;
         };
+        /** @description A finished backup on disk. */
+        Snapshot: {
+            /**
+             * Format: int64
+             * @description UTC start time in the file name, in seconds since 1970.
+             */
+            at: number;
+            file: string;
+        };
         /**
          * @description Where the stream of a station is: a URL, or the text of an M3U or PLS file, whose first stream
          *     is taken.
@@ -4332,6 +5080,7 @@ export interface components {
              * @description The rating of the user, 1 to 5; null if not rated.
              */
             rating?: number | null;
+            replay_gain: components["schemas"]["ReplayGain"];
             title: string;
             /**
              * Format: int64
@@ -4382,6 +5131,11 @@ export interface components {
             now_playing: components["schemas"]["NowPlayingEntry"][];
             /** @description Signs in through OIDC. */
             oidc: boolean;
+            /**
+             * Format: int64
+             * @description When the account was linked, in Unix seconds. Null for older links and unlinked accounts.
+             */
+            oidc_linked_at: number | null;
             /** @description Seen in the last five minutes, or playing: "Connessa ora". */
             online: boolean;
             overrides: {
@@ -4404,7 +5158,7 @@ export interface components {
          * @enum {string}
          */
         WatcherState: "starting" | "running" | "off" | "failed";
-        /** @description "Questa settimana", from Monday in the time zone of the user. */
+        /** @description "La tua settimana", from Monday in the time zone of the user. */
         Week: {
             /**
              * Format: int64
@@ -4412,6 +5166,11 @@ export interface components {
              *     is 0.
              */
             change_percent?: number | null;
+            /**
+             * Format: int32
+             * @description Local weekday of the statistics clock, from Monday (0) to Sunday (6).
+             */
+            day_index: number;
             /** @description The time listened each day of this week, Monday first: 7 values. */
             days_ms: number[];
             /**
@@ -4903,6 +5662,39 @@ export interface operations {
             };
         };
     };
+    admin_restore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreRequest"];
+            };
+        };
+        responses: {
+            /** @description The job started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     settings_get: {
         parameters: {
             query?: never;
@@ -5229,6 +6021,49 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Revoked"];
                 };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    users_unlink_oidc: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unlinked or already unlinked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no_local_password */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description An error: 4xx or 5xx, with its code */
             default: {
@@ -5779,6 +6614,310 @@ export interface operations {
             };
         };
     };
+    audiobooks_authors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudiobookAuthors"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    audiobooks_author: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudiobookAuthorDetail"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    audiobooks_author_edit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AudiobookAuthorEdit"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudiobookAuthorDetail"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    audiobooks_author_image: {
+        parameters: {
+            query: {
+                /** @description 64, 128, 256, 512 or 1024 */
+                size: number;
+                /** @description Current portrait hash for immutable caching */
+                v?: string;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": unknown;
+                };
+            };
+            /** @description Not modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    audiobooks_author_upload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        /** @description JPEG, PNG or WebP, at most 10 MiB */
+        requestBody?: {
+            content: {
+                "image/jpeg": unknown;
+                "image/png": unknown;
+                "image/webp": unknown;
+            };
+        };
+        responses: {
+            /** @description Portrait saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid image */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    audiobooks_author_remove_image: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Portrait removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    audiobooks_author_metadata: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookAuthorMetadata"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    openlibrary_author_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenLibraryAuthorLink"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenLibraryAuthorLinked"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    openlibrary_author_search: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenLibraryAuthorSearchRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenLibraryAuthorSearch"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     audiobooks_recent_bookmarks: {
         parameters: {
             query?: never;
@@ -6006,6 +7145,117 @@ export interface operations {
             };
         };
     };
+    audiobooks_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/*": unknown;
+                    "application/octet-stream": unknown;
+                    "application/zip": unknown;
+                };
+            };
+            /** @description Partial file */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid range */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    audiobooks_favorite_add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Favorite added */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    audiobooks_favorite_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Favorite removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     audiobooks_stream: {
         parameters: {
             query?: {
@@ -6088,6 +7338,108 @@ export interface operations {
             };
         };
     };
+    openlibrary_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenLibraryImportRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenLibraryImport"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    openlibrary_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenLibraryPreviewRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenLibraryPreview"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    openlibrary_search: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenLibrarySearchRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenLibrarySearch"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     audiobooks_progress: {
         parameters: {
             query?: never;
@@ -6110,6 +7462,68 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AudiobookProgress"];
                 };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    audiobooks_clear_progress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Progress cleared */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    audiobooks_rate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AudiobookRating"];
+            };
+        };
+        responses: {
+            /** @description Rating updated */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description An error: 4xx or 5xx, with its code */
             default: {
@@ -6544,6 +7958,20 @@ export interface operations {
                     "application/json": components["schemas"]["AudiobookFolder"];
                 };
             };
+            /** @description Invalid path */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Folder not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description An error: 4xx or 5xx, with its code */
             default: {
                 headers: {
@@ -6697,6 +8125,55 @@ export interface operations {
             };
             /** @description Not modified: If-None-Match names the ETag */
             304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    images_playlist_cover: {
+        parameters: {
+            query: {
+                size: number;
+                v?: string;
+            };
+            header?: never;
+            path: {
+                id: number;
+                image: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Saved cover */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": unknown;
+                };
+            };
+            /** @description Not modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown image or playlist */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7050,6 +8527,33 @@ export interface operations {
             };
         };
     };
+    plays_clear: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description History cleared */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     prefs_get: {
         parameters: {
             query?: never;
@@ -7391,6 +8895,46 @@ export interface operations {
             };
         };
     };
+    openlibrary_cover: {
+        parameters: {
+            query: {
+                /** @description 64, 128, 256, 512 or 1024 */
+                size: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": unknown;
+                };
+            };
+            /** @description Not modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     password_resets_show: {
         parameters: {
             query?: never;
@@ -7644,7 +9188,7 @@ export interface operations {
             };
         };
     };
-    playlists_cover_upload: {
+    playlists_cover_choose: {
         parameters: {
             query?: never;
             header?: never;
@@ -7653,23 +9197,27 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description JPEG, PNG or WebP, at most 10 MiB */
-        requestBody?: {
+        requestBody: {
             content: {
-                "image/jpeg": unknown;
-                "image/png": unknown;
-                "image/webp": unknown;
+                "application/json": components["schemas"]["PlaylistCoverChoice"];
             };
         };
         responses: {
-            /** @description Done */
+            /** @description Applied */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Not a JPEG, PNG or WebP image */
+            /** @description Unknown image or playlist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid choice */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -7687,7 +9235,62 @@ export interface operations {
             };
         };
     };
-    playlists_cover_collage: {
+    playlists_cover_prompt: {
+        parameters: {
+            query?: {
+                /** @description it or en (default) */
+                lang?: string;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoverPrompt"];
+                };
+            };
+            /** @description Unsupported language */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A daily limit of the AI is reached */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The provider failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    playlists_covers: {
         parameters: {
             query?: never;
             header?: never;
@@ -7698,12 +9301,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Done */
-            204: {
+            /** @description Cover history */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PlaylistCovers"];
+                };
             };
             /** @description An error: 4xx or 5xx, with its code */
             default: {
@@ -7731,8 +9336,31 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Done */
-            204: {
+            /** @description Saved */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaylistCoverImage"];
+                };
+            };
+            /** @description Missing permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Image model unavailable */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid description */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7763,19 +9391,44 @@ export interface operations {
             };
         };
     };
-    playlists_cover_previous: {
+    playlists_cover_upload: {
         parameters: {
-            query?: never;
+            query?: {
+                name?: string;
+            };
             header?: never;
             path: {
                 id: number;
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description JPEG, PNG or WebP, at most 10 MiB */
+        requestBody?: {
+            content: {
+                "image/jpeg": unknown;
+                "image/png": unknown;
+                "image/webp": unknown;
+            };
+        };
         responses: {
-            /** @description Done */
-            204: {
+            /** @description Saved */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaylistCoverImage"];
+                };
+            };
+            /** @description Larger than 10 MiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid image, under 600 pixels on either side or over 50 megapixels */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7792,35 +9445,34 @@ export interface operations {
             };
         };
     };
-    playlists_cover_prompt: {
+    playlists_cover_delete: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 id: number;
+                image: number;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CoverPrompt"];
-                };
-            };
-            /** @description A daily limit of the AI is reached */
-            429: {
+            /** @description Deleted */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description The provider failed */
-            502: {
+            /** @description Unknown image or playlist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Cover in use */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7854,6 +9506,49 @@ export interface operations {
         responses: {
             /** @description Done */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    playlists_played: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Last play recorded */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such visible playlist */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8573,6 +10268,8 @@ export interface operations {
                  *     settings page asks: the app shell reads this endpoint on every page.
                  */
                 data_used?: boolean;
+                /** @description Ask for the state and error of this restore job (admins only). */
+                restore_job_id?: number;
             };
             header?: never;
             path?: never;
@@ -8788,8 +10485,8 @@ export interface operations {
                 disabled?: boolean;
                 quality?: components["schemas"]["QualityClass"];
                 /**
-                 * @description Tracks below this folder of the music folder (relative, `/` between names), for "Riproduci"
-                 *     on the Folders page; empty or absent for every track.
+                 * @description Tracks below this folder of the music folder (relative, `/` between names), for "Play"
+                 *     in the Folders card; empty or absent for every track.
                  */
                 folder?: string;
                 cursor?: string;

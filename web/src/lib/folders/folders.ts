@@ -1,9 +1,20 @@
 import type { components } from '../api/schema';
 import { formatNumber } from '../i18n/format';
+import { settingsHref, type LibraryRoot } from '../settings/tabs';
+import type { ServerAdminInfo } from '../settings/settings';
 import { m } from '../paraglide/messages';
 
-// The Folders page: the folders of the music folder as the disk has them
-// (GET /api/folders, docs/library-api.md).
+export type Root = { id: LibraryRoot; name: string; path: string };
+export type BookEntry = components['schemas']['AudiobookEntry'];
+
+export function rootsOf(server: ServerAdminInfo): Root[] {
+  const roots: Root[] = [];
+  for (const id of ['music', 'audiobooks'] as const) {
+    const path = server[`${id}_dir`]?.path;
+    if (path) roots.push({ id, path, name: path.split('/').filter(Boolean).at(-1) ?? path });
+  }
+  return roots;
+}
 
 export type Folder = components['schemas']['Folder'];
 export type Entry = components['schemas']['FolderEntry'];
@@ -14,16 +25,22 @@ export function namesOf(path: string): string[] {
   return path ? path.split('/') : [];
 }
 
-/** The `[...path]` of the page of the folder `names`: each name encoded, `/` between them. */
-export function routePath(names: string[]): string {
-  return names.map(encodeURIComponent).join('/');
+/** Encode each name once. Never let a malformed old URL normalize outside Library. */
+export function folderHref(root: LibraryRoot | null, names: string[] = []): string {
+  if (!root) return settingsHref('library');
+  const path = names.some((name) => name === '.' || name === '..')
+    ? '.invalid'
+    : names.map(encodeURIComponent).join('/');
+  return settingsHref('library', path ? `${root}/${path}` : root);
 }
 
-/** The breadcrumb: "Server", then each folder down to `names`. */
-export function crumbsOf(names: string[]): { name: string; names: string[] }[] {
+export function crumbsOf(root: Root | undefined, names: string[]) {
+  const home = { name: m.nav_folders(), href: folderHref(null) };
+  if (!root) return [home];
   return [
-    { name: m.folders_root(), names: [] },
-    ...names.map((name, i) => ({ name, names: names.slice(0, i + 1) }))
+    home,
+    { name: root.name, href: folderHref(root.id) },
+    ...names.map((name, i) => ({ name, href: folderHref(root.id, names.slice(0, i + 1)) }))
   ];
 }
 
@@ -34,9 +51,9 @@ function extension(name: string): string {
 }
 
 /** The "Tipo" column: an album or a folder, else the format of the file. */
-export function typeOf(entry: Entry): string {
+export function typeOf(entry: Entry | BookEntry): string {
   if (entry.kind === 'folder') {
-    return entry.album_id ? m.folders_type_album() : m.folders_type_folder();
+    return 'album_id' in entry && entry.album_id ? m.folders_type_album() : m.folders_type_folder();
   }
   const format = extension(entry.name);
   if (entry.kind === 'audio') return m.folders_type_audio({ format });

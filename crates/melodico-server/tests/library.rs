@@ -110,3 +110,29 @@ async fn a_scan_of_one_folder_leaves_the_others_as_they_are() {
     assert_eq!(missing, None, "Sinnerman is out of the scan");
     app.stop().await;
 }
+
+#[tokio::test]
+async fn tracks_include_every_replay_gain_key_even_without_tags() {
+    let app = TestApp::start().await;
+    load(&app.db).await;
+    let (_, user) = app.user("listener-of-tracks", "user").await;
+    let page: Value = user
+        .get(app.url("/api/tracks"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let items = page["items"].as_array().unwrap();
+    assert_eq!(items.len(), 3);
+    for track in items {
+        assert_eq!(
+            track["replay_gain"],
+            json!({
+                "track_gain": null, "track_peak": null, "album_gain": null, "album_peak": null
+            })
+        );
+    }
+    app.stop().await;
+}

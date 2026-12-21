@@ -93,7 +93,7 @@
 <style>
   .up-next {
     padding-top: 12px;
-    border-top: 1px solid var(--white-12);
+    border-top: 1px solid var(--white-08);
     outline: none;
   }
 
@@ -132,7 +132,7 @@
     align-items: center;
     gap: 12px;
     min-width: 0;
-    min-height: 52px;
+    min-height: 60px;
     padding: 4px 6px;
     border: 0;
     border-radius: 10px;

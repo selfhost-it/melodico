@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE playlists AS p SET cover_kind=c.source, cover_ref=c.file,\n                cover_hash=c.hash, cover_id=c.id FROM playlist_covers AS c\n                WHERE c.id=? AND c.playlist_id=p.id AND p.id=?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "bd838d1b8565c4c79389b4f94724c64dc89cf74ca3f19582edf8f772f0986303"
+}

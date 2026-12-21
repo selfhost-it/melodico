@@ -219,6 +219,7 @@ fn every_key_can_be_set_from_the_environment() {
             radio_browser: RadioBrowser {
                 servers: Some(vec![parse("http://127.0.0.1:1/")]),
             },
+            openlibrary: crate::config::OpenLibrary::default(),
             deezer: Deezer {
                 api_url: Some(parse("http://127.0.0.1:1/")),
             },
@@ -303,6 +304,26 @@ fn an_unknown_key_in_the_file_is_an_error() {
         jail.create_file("melodico.toml", "data_dir = \"/data\"\nlisten =\n")?;
         let error = self::error(None);
         assert!(error.contains("melodico.toml"), "{error}");
+        Ok(())
+    });
+}
+
+#[test]
+fn openlibrary_contact() {
+    Jail::expect_with(|jail| {
+        jail.set_env("MELODICO_DATA_DIR", "/data");
+        let key = "MELODICO_OPENLIBRARY__CONTACT";
+        for value in ["a@b", "https://example.org/contact"] {
+            jail.set_env(key, format!(" {value} "));
+            assert_eq!(
+                Config::load(None).unwrap().openlibrary.contact.as_deref(),
+                Some(value)
+            );
+        }
+        for bad in ["x@", "a@b@c", "ftp://example.org", "x y@b", "è@b", "nobody"] {
+            jail.set_env(key, bad);
+            assert!(error(None).contains("openlibrary.contact"));
+        }
         Ok(())
     });
 }

@@ -1,8 +1,11 @@
 <script lang="ts">
+  import { measure } from './silence';
+  import { onDestroy } from 'svelte';
   import { page } from '$app/state';
   import type { components } from '../../../lib/api/schema';
   import Toaster from '../../../lib/components/Toaster.svelte';
   import { NowPlayingReporter } from '../../../lib/player/now-playing';
+  import { connectMediaSession } from '../../../lib/player/media-session.svelte';
   import { Player } from '../../../lib/player/player.svelte';
   import { PlayCounter } from '../../../lib/player/plays';
   import { connect } from '../../../lib/player/sync';
@@ -15,12 +18,35 @@
   const ids = (page.url.searchParams.get('tracks') ?? '').split(',').map(Number);
   let tracks: Track[] = $state([]);
   const nowPlaying = new NowPlayingReporter();
+  const params = page.url.searchParams;
+  const gain = params.get('gain');
   const player = new Player({
+    playback: () => ({
+      gain: gain === 'album' || gain === 'track' ? gain : 'off',
+      gapless: params.get('gapless') === '1',
+      crossfade: Number(params.get('fade'))
+    }),
     plays: new PlayCounter(),
     onchange: (engine) => nowPlaying.changed(engine)
   });
   const engine = player.engine;
+  let silence = $state('—');
+  let measuring = false;
+  function play(i: number) {
+    player.play(tracks, i);
+    if (engine.output && !measuring && params.has('gapless')) {
+      measuring = true;
+      void measure(engine.output, (ms) => (silence = ms.toFixed(3))).catch(
+        () => (silence = 'unavailable')
+      );
+    }
+  }
+  onDestroy(() => {
+    engine.stop();
+    engine.dispose();
+  });
 
+  if (params.has('session')) $effect(() => connectMediaSession(player));
   if (page.url.searchParams.has('sync')) $effect(() => connect(player));
 
   $effect(() => {
@@ -37,7 +63,7 @@
   <ul>
     {#each tracks as track, i (track.id)}
       <li>
-        <button type="button" class="btn btn-secondary" onclick={() => player.play(tracks, i)}>
+        <button type="button" class="btn btn-secondary" onclick={() => play(i)}>
           Play {track.title}
         </button>
       </li>
@@ -53,6 +79,13 @@
     >
       Seek to the middle
     </button>
+    <button
+      type="button"
+      class="btn btn-secondary"
+      onclick={() => player.seek(engine.duration - 5)}
+    >
+      Seek near the end
+    </button>
     <button type="button" class="btn btn-secondary" onclick={() => player.next()}>Next</button>
   </div>
   <dl>
@@ -64,6 +97,14 @@
     <dd data-testid="position">{engine.position}</dd>
     <dt>Duration</dt>
     <dd data-testid="duration">{engine.duration}</dd>
+    <dt>Mode</dt>
+    <dd data-testid="mode">{engine.mode}</dd>
+    <dt>Seam (ms)</dt>
+    <dd data-testid="seam">{engine.seam?.toFixed(1) ?? '—'}</dd>
+    <dt>Silence (ms)</dt>
+    <dd data-testid="silence">{silence}</dd>
+    <dt>Gain</dt>
+    <dd data-testid="gain">{engine.gain.toFixed(3)}</dd>
     <dt>Queue</dt>
     <dd data-testid="queue">{player.queue.tracks.map((t) => t.id).join(',')}</dd>
   </dl>

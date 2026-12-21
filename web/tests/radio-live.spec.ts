@@ -1,11 +1,11 @@
 import type { Page } from '@playwright/test';
 import { mute, newUser, saveQueue, signInAs, titles } from './accounts';
 import { checkA11y, expect, test } from './fixtures';
-import { icecast } from './icecast';
+import { icecast, tone } from './icecast';
 import { trackId } from './library';
-import { personalStation } from './radio';
+import { catalog, personalStation } from './radio';
 
-// The player while a station is on air: "In diretta", the title on air from the fake
+// The player while a station is on air: "Diretta", the title on air from the fake
 // Icecast server, the Media Session, previous and next among the favorites, then the music again.
 test.use({ locale: 'it-IT' });
 
@@ -42,7 +42,15 @@ test('a station plays live in the player, then the music comes back', async ({
     // On air: the island is the station's, with no progress, and the music waits.
     const favorites = page.getByRole('list', { name: 'Le tue preferite' });
     await favorites.getByRole('button', { name: `Ascolta ${uno}` }).click();
-    await expect(top.getByText('In diretta')).toBeVisible();
+    const pill = top.locator('.pill');
+    await expect(pill.getByRole('button')).toHaveCount(2);
+    await expect(pill.locator('.fill')).toHaveCount(0);
+    await expect(pill.locator('.end')).toHaveText('Diretta');
+    await expect(pill.locator('.open')).toHaveAccessibleName(
+      `Apri il player: Prima canzone, ${uno}, Diretta`
+    );
+    await expect(pill.locator('.dot')).toHaveCSS('background-color', 'rgb(255, 90, 78)');
+    await expect(pill.locator('.dot')).toHaveCSS('animation-duration', '1.6s');
     await expect(top.getByText('Prima canzone')).toBeVisible();
     await expect(top.getByText(uno)).toBeVisible();
     await expect(music).toHaveCount(0);
@@ -56,17 +64,17 @@ test('a station plays live in the player, then the music comes back', async ({
     if (media) await expect.poll(() => session(page)).toMatchObject({ title: 'Seconda canzone' });
 
     // Next and previous go round the favorites.
-    const next = top.getByRole('button', { name: 'Stazione preferita successiva' });
-    await next.click();
+    const next = () => page.keyboard.press('Shift+ArrowRight');
+    await next();
     await expect(top.getByText('Altra canzone')).toBeVisible();
     await expect(top.getByText(due)).toBeVisible();
-    await next.click();
+    await next();
     await expect(top.getByText(uno)).toBeVisible();
-    await top.getByRole('button', { name: 'Stazione preferita precedente' }).click();
+    await page.keyboard.press('Shift+ArrowLeft');
     await expect(top.getByText(due)).toBeVisible();
 
     // Stopped, the station gives the island back to the music, where it was.
-    await top.getByRole('button', { name: `Ferma ${due}` }).click();
+    await top.getByRole('button', { name: 'Ferma la radio' }).click();
     await expect(music).toBeVisible();
     if (media) await expect.poll(() => session(page)).toEqual({ title: 'Lungo', state: 'paused' });
 
@@ -86,4 +94,35 @@ test('a station plays live in the player, then the music comes back', async ({
   } finally {
     await Promise.all([one.close(), two.close()]);
   }
+});
+
+test('a station without a title shows its place and stays available after stop', async ({
+  page,
+  browserName
+}) => {
+  await newUser(page, `radio-pill-${browserName}`);
+  await catalog(page);
+  await mute(page, browserName === 'firefox');
+  const audio = tone();
+  await page.route('**/api/radio/stations/*/stream', (route) =>
+    route.fulfill({ body: audio, contentType: 'audio/mpeg' })
+  );
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/radio');
+  await page.getByRole('button', { name: 'Ascolta Roma Jazz' }).click();
+  const pill = page.locator('header .pill');
+  await expect(pill.locator('.open')).toHaveAccessibleName(
+    'Apri il player: Roma Jazz, Roma, Italia, Diretta'
+  );
+  await expect(pill.locator('.text')).toHaveText('Roma Jazz · Roma, Italia');
+  await expect(pill.locator('.dot')).toHaveCSS('animation-name', 'none');
+  await pill.getByRole('button', { name: 'Ferma la radio' }).click();
+  await expect(pill.getByRole('button', { name: 'Ascolta la radio' })).toBeVisible();
+  await expect(pill.locator('.end')).toHaveText('Ferma');
+  await expect(pill.locator('.open')).toHaveAccessibleName(
+    'Apri il player: Roma Jazz, Roma, Italia, Ferma'
+  );
+  await pill.locator('.open').click();
+  await expect(page.getByText('Stream fermo: premi play per tornare in diretta.')).toBeVisible();
+  await checkA11y(page);
 });

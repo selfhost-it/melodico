@@ -208,7 +208,7 @@ impl Worker {
             let Some(jpeg) = playlist::collage(&images).map_err(|e| e.to_string())? else {
                 return Ok(None);
             };
-            save(&data_dir, &jpeg).map(Some).map_err(|e| e.to_string())
+            save(&data_dir.join(COVERS_DIR), &jpeg).map(Some).map_err(|e| e.to_string())
         })
         .await
         .map_err(|e| e.to_string())?
@@ -237,14 +237,14 @@ fn inputs(albums: &[AlbumCover]) -> String {
     covers::hash(format!("{albums:?}").as_bytes())
 }
 
-/// Saves the cover `jpeg` in `data_dir` as `<hash>.jpg`, through a hidden file: a request never
+/// Saves the image `jpeg` in `dir` as `<hash>.jpg`, through a hidden file: a request never
 /// reads half a cover. Its name and hash.
-pub(crate) fn save(data_dir: &Path, jpeg: &[u8]) -> io::Result<CoverFile> {
+pub(crate) fn save(dir: &Path, jpeg: &[u8]) -> io::Result<CoverFile> {
     let hash = covers::hash(jpeg);
     let reference = format!("{hash}.jpg");
-    let dir = data_dir.join(COVERS_DIR);
-    std::fs::create_dir_all(&dir)?;
-    let part = dir.join(format!(".{reference}.part"));
+    std::fs::create_dir_all(dir)?;
+    let nonce = getrandom::u64().map_err(|e| io::Error::other(e.to_string()))?;
+    let part = dir.join(format!(".{reference}.{nonce}.part"));
     std::fs::write(&part, jpeg)?;
     std::fs::rename(&part, dir.join(&reference))?;
     Ok(CoverFile { reference, hash })

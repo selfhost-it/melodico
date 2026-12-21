@@ -73,7 +73,7 @@ async function change(request: Promise<{ data?: AiSettings }>): Promise<void> {
   await queryClient.invalidateQueries({ queryKey: keys.server });
 }
 
-/** Ticks or unticks "the costs are charged to the key holder". */
+/** Records or withdraws consent to pay a provider's costs. */
 export const setCosts = (provider: AiProviderName, accepted: boolean) =>
   change(
     api.PUT('/api/admin/ai/costs/{provider}', {

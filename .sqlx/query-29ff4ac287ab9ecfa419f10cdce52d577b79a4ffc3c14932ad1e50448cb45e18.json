@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM ai_usage WHERE user_id=? AND function=? AND day=? AND count=1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "29ff4ac287ab9ecfa419f10cdce52d577b79a4ffc3c14932ad1e50448cb45e18"
+}

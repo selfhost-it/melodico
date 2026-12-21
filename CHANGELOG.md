@@ -3,6 +3,70 @@
 Every release of melodico: what changed for the people who install and use it. Versions follow
 [SemVer](https://semver.org).
 
+## [0.1.0-rc.14] - 2026-12-21
+
+### Features
+
+- A new look for the whole app: sign-in, Home, the sidebar, the player, settings, audiobooks and
+  playlists, on computers, tablets and phones.
+- Player: the top bar shows the progress of the track or chapter and opens a panel below it. Radio
+  steps through the list you started from. Audiobooks show the cover, the nearby chapters, bookmarks
+  and five speeds from 0.8× to 2×; closing a book brings back your paused music queue.
+- Home: a mix of the day, a map of your listening minutes, your week and the genres of the month,
+  the audiobook and the radio station to resume, recent albums from the last 30 days with a "New"
+  label for the last scan, and your playlists and mixes.
+- Sign-in and password reset: a new layout with larger fields and a greeting as you enter.
+- Sidebar: Music and Audiobooks are groups that remember whether they are open, and your playlists
+  show the ones you played last at the top. The account menu opens Profile, Preferences and Sign
+  out; administrators also find the server status and the server settings there.
+- Settings in tabs: preferences for everyone and, for administrators, the server details, library
+  management with folders, scans, backups and exports, services and users.
+- Restore the latest server backup from library management. The current database is backed up first,
+  so you can go back before the next backup runs. melodico stops and starts again to apply it: Docker
+  Compose with `restart: unless-stopped` and the supplied systemd and NixOS services restart it.
+- Services: check each connection again, read why it failed and open its setup guide. Deezer and Open
+  Library have one switch each. AI providers need your consent to their costs; choose the provider,
+  the model and the daily limits for covers.
+- Users: search the accounts and edit role, library access, streaming quality and permissions in one
+  place. See when an account was linked to Authentik, and unlink an account that has a password.
+- Preferences: streaming quality within your account limit, a pause for the listening cards on Home,
+  clearing your music history (ratings, playlists and favorites stay), and for audiobooks a default
+  speed, skip intervals and automatic completion. Each browser remembers the speed of each book.
+- In the web player, even volume with ReplayGain, gapless playback and a crossfade between different
+  albums. Even volume per album and gapless playback are on for everyone by default; in Preferences
+  choose per track or off, and a crossfade of 3, 6 or 10 seconds, off by default. Tracks without
+  gain tags keep their level.
+- Audiobooks: a grid or a table by listening status or series, with search and an A–Z index,
+  favorites, a progress reset that keeps bookmarks, and downloads of the original file or of a ZIP in
+  playback order.
+- Book page: the plot, your progress, your rating and favorite, chapter progress with undo for jumps,
+  bookmarks saved at once with their notes, details, series and related books.
+- Open Library: find a book from its page or its card menu, compare its data with your files and
+  import authors, year, synopsis and cover. Your files never change.
+- Authors: browse audiobook authors by surname, genre, listening time or recent additions. Each author
+  has a page with series in reading order, other books, listening statistics and authors of the same
+  genres. Editors can change the name shown, the sort name and the portrait, or link the author to
+  Open Library for a biography and a photo.
+- Playlist covers: an automatic collage, an uploaded image or one generated with AI, and every earlier
+  cover in a history to choose from again. Administrators can change the covers of shared playlists.
+
+### Changes
+
+- Folders moved from the sidebar into library management and are for administrators only: other
+  users no longer browse folders or rescan a single folder.
+- Home no longer has the album to resume, and the "Sign in as another user" button left Settings:
+  sign out from the account menu instead.
+- An uploaded playlist cover must be at least 600 pixels on each side.
+- After the upgrade, the next full music scan reads every file once to collect the gain tags. Run
+  "Scan now" or let the nightly scan do it: it can take as long as the first scan, and Subsonic apps
+  may refresh their index once.
+- REST API: playlist covers use `/api/playlists/{id}/covers` (list, `upload`, `generate` and
+  `DELETE …/covers/{image}`). Upload and generate add an image to the history without applying it;
+  `PUT /api/playlists/{id}/cover` chooses a cover with JSON. `DELETE /api/playlists/{id}/cover`,
+  `…/cover/ai`, `…/cover/previous` and `has_previous` are gone. `GET /api/me/home` has no
+  `resume`, and its `recently_added` holds only albums added in the last 30 days. The listing of
+  an audiobook folder returns `entries` instead of `folders` and `files`.
+
 ## [0.1.0-rc.13] - 2026-12-17
 
 ### Fixes

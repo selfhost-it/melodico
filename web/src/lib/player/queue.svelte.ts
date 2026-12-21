@@ -14,7 +14,7 @@ export type QueueTrack = {
 } & Partial<
   Pick<
     components['schemas']['Track'],
-    'album' | 'album_id' | 'artists' | 'cover_hash' | 'quality' | 'year'
+    'album' | 'album_id' | 'artists' | 'cover_hash' | 'quality' | 'replay_gain' | 'year'
   >
 >;
 

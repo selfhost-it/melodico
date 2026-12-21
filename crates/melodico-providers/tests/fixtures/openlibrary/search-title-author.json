@@ -1,0 +1,105 @@
+{
+  "numFound": 5,
+  "start": 0,
+  "numFoundExact": true,
+  "num_found": 5,
+  "documentation_url": "https://openlibrary.org/dev/docs/api/search",
+  "q": "",
+  "offset": null,
+  "docs": [
+    {
+      "author_key": [
+        "OL20735A"
+      ],
+      "author_name": [
+        "Umberto Eco"
+      ],
+      "cover_i": 8598263,
+      "edition_count": 151,
+      "first_publish_year": 1980,
+      "key": "/works/OL8996439W",
+      "language": [
+        "dut",
+        "por",
+        "cat",
+        "pol",
+        "fre",
+        "eng",
+        "hun",
+        "ita",
+        "spa",
+        "rus",
+        "ger",
+        "cze"
+      ],
+      "title": "Il nome della rosa"
+    },
+    {
+      "author_key": [
+        "OL20735A"
+      ],
+      "author_name": [
+        "Umberto Eco"
+      ],
+      "cover_i": 5492462,
+      "edition_count": 11,
+      "first_publish_year": 1983,
+      "key": "/works/OL14852855W",
+      "language": [
+        "ger",
+        "swe",
+        "fre",
+        "spa",
+        "ita",
+        "eng"
+      ],
+      "title": "Postille a Il nome della rosa"
+    },
+    {
+      "author_key": [
+        "OL20735A"
+      ],
+      "author_name": [
+        "Umberto Eco"
+      ],
+      "edition_count": 1,
+      "first_publish_year": 1986,
+      "key": "/works/OL37388433W",
+      "language": [
+        "ita"
+      ],
+      "title": "Il nome della rosa"
+    },
+    {
+      "author_key": [
+        "OL20735A"
+      ],
+      "author_name": [
+        "Umberto Eco"
+      ],
+      "edition_count": 1,
+      "first_publish_year": 1980,
+      "key": "/works/OL42189123W",
+      "language": [
+        "ita"
+      ],
+      "title": "Il nome della rosa"
+    },
+    {
+      "author_key": [
+        "OL12264868A"
+      ],
+      "author_name": [
+        "Umberto Eco"
+      ],
+      "cover_i": 15625383,
+      "edition_count": 2,
+      "first_publish_year": 1993,
+      "key": "/works/OL46988921W",
+      "language": [
+        "eng"
+      ],
+      "title": "Il Nome DElla Rosa"
+    }
+  ]
+}

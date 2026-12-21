@@ -11,12 +11,12 @@
    * A page around one long list, as Albums and Artists: from the top bar to the last row everything is in
    * one scroll area, and the title and the `controls` stay below the player. Once the `intro`
    * has scrolled away the bar is compact: the title is small, `facts` sums the intro up in a line, and
-   * the `genre` that filters the list is a chip that takes the filter away.
+   * the active `filter` is a chip that takes the filter away.
    */
   let {
     title,
     facts,
-    genre,
+    filter,
     onclear,
     controls,
     intro,
@@ -24,7 +24,7 @@
   }: {
     title: string;
     facts: string;
-    genre?: { name: string; count: number };
+    filter?: { label: string; name: string; count: number; clear: string };
     onclear: () => void;
     controls: Snippet;
     intro: Snippet;
@@ -52,14 +52,6 @@
   // The column outlives the page: the next one starts at its top.
   $effect(() => scroller?.scrollTo(0, 0));
 
-  // The full player is fixed to the window, the island it opens from is beside the scrollbar.
-  $effect(() => {
-    if (!scroller) return;
-    const { style } = scroller;
-    style.setProperty('--scrollbar', `${scroller.offsetWidth - scroller.clientWidth}px`);
-    return () => void style.removeProperty('--scrollbar');
-  });
-
   $effect(() => {
     if (!scroller || !head) return;
     // The bar is as high in both states, so turning compact moves nothing and cannot flicker. Compact
@@ -79,14 +71,14 @@
     <div class="lead">
       <Page {title} />
       <p class="facts">{facts}</p>
-      {#if compact && genre}
+      {#if compact && filter}
         <span class="genre">
-          <span class="label">{m.list_genre()}</span>
-          <span class="name">{genre.name}</span>
-          <span class="label">{formatNumber(genre.count)}</span>
+          <span class="label">{filter.label}</span>
+          <span class="name">{filter.name}</span>
+          <span class="label">{formatNumber(filter.count)}</span>
           <button
             type="button"
-            aria-label={m.list_genre_clear({ genre: genre.name })}
+            aria-label={filter.clear}
             title={m.list_filter_clear()}
             onclick={onclear}
           >
@@ -276,7 +268,7 @@
     scroll-margin-top: calc(var(--bar) + 20px);
   }
 
-  /* Little room beside the controls: it goes to the name of the genre. */
+  /* Little room beside the controls: it goes to the filter name. */
   @media (max-width: 1100px) {
     .facts:has(+ .genre),
     .genre > .label:first-child,

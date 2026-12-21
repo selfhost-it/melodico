@@ -62,7 +62,7 @@ pub async fn create(
     note: Option<&str>,
 ) -> Result<AudiobookBookmark, Error> {
     let mut tx = db.begin_write().await?;
-    let (idx, _) = progress::locate(&mut tx, book, position).await?;
+    let (idx, _) = progress::locate(&mut tx, book, position, false).await?;
     let bookmark = sqlx::query_as(
         "INSERT INTO audiobook_bookmarks(user_id,book_id,position_ms,chapter_idx,note)
          VALUES(?,?,?,?,?) RETURNING id,position_ms,chapter_idx,note,created_at",

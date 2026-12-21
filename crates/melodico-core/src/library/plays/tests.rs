@@ -124,3 +124,29 @@ async fn a_track_of_unknown_duration_takes_any_listened_time() {
     assert!(record(&db, &play(NOW, 240_000), NOW).await.unwrap());
     assert_eq!(counts(&db).await, (1, Some((1, NOW))));
 }
+
+#[tokio::test]
+async fn clearing_history_forgets_only_this_listeners_playlist_starts() {
+    let (_dir, db) = library().await;
+    sqlx::raw_sql(
+        "INSERT INTO users (id, username, display_name) VALUES (2, 'leo', 'Leo');
+         INSERT INTO playlists (id, owner_id, name, shared)
+         VALUES (1, 1, 'Morning', 0), (2, 2, 'Evening', 1);
+         INSERT INTO playlist_plays (user_id, playlist_id, played_at)
+         VALUES (1, 1, 100), (1, 2, 200), (2, 2, 300);",
+    )
+    .execute(db.write())
+    .await
+    .unwrap();
+    record(&db, &play(NOW, 150_000), NOW).await.unwrap();
+
+    clear(&db, 1).await.unwrap();
+
+    assert_eq!(counts(&db).await, (0, None));
+    let remaining: Vec<(i64, i64, i64)> =
+        sqlx::query_as("SELECT user_id, playlist_id, played_at FROM playlist_plays")
+            .fetch_all(db.read())
+            .await
+            .unwrap();
+    assert_eq!(remaining, [(2, 2, 300)]);
+}

@@ -33,7 +33,9 @@
     transition: transform 0.15s ease;
   }
 
-  .play:hover {
-    transform: scale(1.08);
+  @media (prefers-reduced-motion: no-preference) {
+    .play:hover {
+      transform: scale(1.08);
+    }
   }
 </style>

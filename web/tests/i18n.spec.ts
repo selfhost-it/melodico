@@ -1,3 +1,4 @@
+import { newUser } from './accounts';
 import { checkA11y, expect, test } from './fixtures';
 
 // The language follows the browser until the user picks one: Italian when the browser
@@ -19,3 +20,14 @@ for (const [browser, lang, heading, title] of [
     });
   });
 }
+
+test('a language selected in Preferences overrides the browser', async ({ page }) => {
+  await newUser(page, 'language');
+  await page.goto('/settings/preferences');
+  await page.getByRole('radio', { name: 'Italiano' }).check();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'it');
+  await page.getByRole('radio', { name: 'English' }).check();
+  await expect(page.getByRole('heading', { name: 'Appearance' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await checkA11y(page);
+});

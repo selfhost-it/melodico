@@ -5,7 +5,6 @@
 mod api;
 mod archive;
 mod error;
-mod limit;
 pub mod matching;
 pub mod models;
 mod search;
@@ -19,9 +18,9 @@ use reqwest::StatusCode;
 use serde::de::DeserializeOwned;
 use url::Url;
 
+use crate::limit::Limiter;
 pub use archive::Archive;
 pub use error::Error;
-use limit::Limiter;
 pub use search::{Found, Local, MAX_RESULTS, album_id};
 pub use settings::{ENABLED_KEY, enabled};
 
@@ -56,7 +55,7 @@ impl Deezer {
             http,
             base,
             db,
-            limiter: Arc::default(),
+            limiter: Arc::new(Limiter::new(40, Duration::from_secs(5))),
         })
     }
 

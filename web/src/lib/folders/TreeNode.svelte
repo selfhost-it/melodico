@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { resolve } from '$app/paths';
+  import type { folderRoute } from '../settings/tabs';
   import Icon from '../components/Icon.svelte';
   import { m } from '../paraglide/messages';
-  import { routePath } from './folders';
+  import { folderHref, type Root } from './folders';
   import { folderQuery } from './query';
   import TreeNode from './TreeNode.svelte';
 
@@ -10,36 +10,58 @@
    * A folder of the tree and, open, its subfolders. The folders down to the
    * page open by themselves; the button opens or closes a folder.
    */
-  let { names, current }: { names: string[]; current: string[] } = $props();
+  let {
+    roots,
+    root,
+    names,
+    current
+  }: {
+    roots: Root[];
+    root: Root | null;
+    names: string[];
+    current: ReturnType<typeof folderRoute>;
+  } = $props();
 
   const path = $derived(names.join('/'));
-  const here = $derived(path === current.join('/'));
+  const library = $derived(root?.id ?? null);
+  const here = $derived(current.root === library && path === current.names.join('/'));
   const onPath = $derived(
-    names.length <= current.length && names.every((n, i) => current[i] === n)
+    !root ||
+      (current.root === library &&
+        names.length <= current.names.length &&
+        names.every((n, i) => current.names[i] === n))
   );
-  const label = $derived(names.at(-1) ?? m.folders_root());
-  // A folder on the way to the page keeps a toggle only until the page changes.
-  let toggled: { at: string; open: boolean } | undefined = $state();
-  const open = $derived(
-    toggled && (!onPath || toggled.at === current.join('/')) ? toggled.open : onPath
-  );
+  const label = $derived(names.at(-1) ?? root?.name ?? m.nav_folders());
+  let toggled: { at: typeof current; open: boolean } | undefined = $state.raw();
+  const open = $derived(toggled && (!onPath || toggled.at === current) ? toggled.open : onPath);
   const listing = folderQuery(
+    () => library,
     () => path,
     () => open
   );
-  const subfolders = $derived(listing.data?.entries.filter((e) => e.kind === 'folder') ?? []);
-  const leaf = $derived(listing.isSuccess && subfolders.length === 0);
+  const subfolders = $derived(
+    (listing.data?.books ?? listing.data?.music)?.entries.filter((e) => e.kind === 'folder') ?? []
+  );
+  const leaf = $derived(root ? listing.isSuccess && subfolders.length === 0 : !roots.length);
 
-  let toggle: HTMLButtonElement | undefined = $state();
-  let link: HTMLAnchorElement | undefined = $state();
+  const group = $props.id();
+  let toggle: HTMLButtonElement | undefined = $state.raw();
+  let link: HTMLAnchorElement | undefined = $state.raw();
   // A leaf is known only once its listing loads: before its toggle hides, the focus moves to the name.
   $effect.pre(() => {
     if (leaf && toggle && document.activeElement === toggle) link?.focus();
   });
 </script>
 
-<li>
-  <div class={['row', here && 'here']}>
+<li role="none">
+  <div
+    class={['row', here && 'here']}
+    role="treeitem"
+    aria-label={label}
+    aria-selected={here}
+    aria-expanded={leaf ? undefined : open}
+    aria-owns={open && !leaf ? group : undefined}
+  >
     <button
       bind:this={toggle}
       type="button"
@@ -49,24 +71,27 @@
         ? m.folders_tree_close({ name: label })
         : m.folders_tree_open({ name: label })}
       tabindex={leaf ? -1 : undefined}
-      onclick={() => (toggled = { at: current.join('/'), open: !open })}
+      onclick={() => (toggled = { at: current, open: !open })}
     >
       <Icon name="chevron-right" size={14} />
     </button>
-    <a
-      bind:this={link}
-      href={resolve('/(app)/folders/[...path]', { path: routePath(names) })}
-      aria-current={here ? 'page' : undefined}
-    >
+    <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- folderHref resolves the section -->
+    <a bind:this={link} href={folderHref(library, names)} aria-current={here ? 'page' : undefined}>
       <span class="icon"><Icon name="folder" size={16} /></span>
       <span class="name">{label}</span>
     </a>
   </div>
-  {#if open && subfolders.length}
-    <ul>
-      {#each subfolders as folder (folder.name)}
-        <TreeNode names={[...names, folder.name]} {current} />
-      {/each}
+  {#if open && !leaf}
+    <ul role="group" id={group}>
+      {#if !root}
+        {#each roots as child (child.id)}
+          <TreeNode {roots} root={child} names={[]} {current} />
+        {/each}
+      {:else}
+        {#each subfolders as folder (folder.name)}
+          <TreeNode {roots} {root} names={[...names, folder.name]} {current} />
+        {/each}
+      {/if}
     </ul>
   {/if}
 </li>
@@ -99,10 +124,6 @@
     background: transparent;
     color: var(--text-subtle);
     cursor: pointer;
-  }
-
-  .toggle :global(svg) {
-    transition: transform 0.15s;
   }
 
   .toggle.open :global(svg) {

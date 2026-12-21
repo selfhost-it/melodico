@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT prefs, unixepoch() AS \"now!: i64\" FROM users WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "prefs",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "prefs"
+          }
+        }
+      },
+      {
+        "name": "now!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "59e3f283af249bd4eb57b2ead8a6095af2d6ee3d85b5a4c11789d7fea0398c91"
+}

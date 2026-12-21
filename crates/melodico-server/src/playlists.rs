@@ -3,7 +3,7 @@
 
 pub(crate) mod ai_cover;
 pub mod collages;
-pub(crate) mod cover;
+pub(crate) mod covers;
 pub(crate) mod smart;
 pub(crate) mod tracks;
 
@@ -34,6 +34,11 @@ impl From<Error> for ApiError {
             )
             .with_details(json!(problems)),
             Error::NotFound => ApiError::new(StatusCode::NOT_FOUND, "not_found", "no such item"),
+            Error::InUse => ApiError::new(
+                StatusCode::CONFLICT,
+                "in_use",
+                "this cover is in use: choose another first",
+            ),
             Error::NotOwner => ApiError::new(
                 StatusCode::FORBIDDEN,
                 "not_owner",
@@ -110,6 +115,30 @@ pub(crate) async fn list(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<Summary>>, ApiError> {
     Ok(Json(playlists::list(&state.db, user.user_id).await?))
+}
+
+/// Record a start of this playlist by the signed-in listener.
+#[utoipa::path(
+    post,
+    path = "/api/playlists/{id}/played",
+    operation_id = "playlists_played",
+    tag = "playlists",
+    params(("id" = i64, Path)),
+    responses(
+        (status = 204, description = "Last play recorded"),
+        (status = 401, description = "Sign-in required"),
+        (status = 404, description = "No such visible playlist")
+    )
+)]
+pub(crate) async fn played(
+    user: CurrentUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, ApiError> {
+    if !playlists::played(&state.db, user.user_id, id).await? {
+        return Err(Error::NotFound.into());
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `GET /api/playlists/{id}`: a playlist with its tracks in order; a smart playlist is computed

@@ -156,6 +156,10 @@ the system ([configuration.md](../configuration.md#memory)). Override it with
 A port under 1024 in `settings.listen` needs a capability that the service does not have: use a reverse
 proxy in front of the default port.
 
+A [database restore](../backup.md#restore) exits with code 75. The module sets
+`Restart = "on-failure"` so systemd starts melodico again to finish the restore. If you disable
+automatic restarts, run `systemctl start melodico` yourself.
+
 ## Test
 
 `checks.<system>.nixos` (`nix/nixos-test.nix`) boots a NixOS VM with the example above, a master key in a
@@ -175,5 +179,16 @@ adds a minimal synthetic library (one FLAC made by ffmpeg) and checks that:
 nix build .#checks.x86_64-linux.nixos -L
 ```
 
-`nix flake check` runs it with the other checks. Where the Nix build users cannot open `/dev/kvm` (a
-virtual machine without nested virtualization), qemu falls back to emulation: the test still passes, in about 5 minutes.
+`nix flake check` runs it with the other checks. The test needs KVM: without `/dev/kvm` (a virtual machine without
+nested virtualization) Nix refuses to build it, for the missing `kvm` system feature. Where `/dev/kvm` exists but the
+Nix build users cannot open it, as on Debian (`root:kvm`, mode 0660, the build users outside the `kvm` group), qemu
+falls back to emulation: the test takes about 5 minutes on an idle machine and, on a busy one, can fail with
+`Shell did not start in time` (the test driver waits 300 s for the shell of its VM). To give the build users the
+access NixOS gives by default, write this rule to `/etc/udev/rules.d/60-kvm.rules`, after the distribution's
+`50-udev-default.rules`:
+
+```
+KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"
+```
+
+Then apply it with `sudo udevadm control --reload && sudo udevadm trigger --name-match=kvm`, or reboot.

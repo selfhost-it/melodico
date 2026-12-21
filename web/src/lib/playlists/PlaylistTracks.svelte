@@ -12,7 +12,7 @@
   import Stars from '../smart/Stars.svelte';
   import { addTracks, change, moveTrack, removeAt } from './edit';
   import { addedOn, keyMove, moved, rowMenu, tracksIn } from './page';
-  import type { Playlist } from './queries';
+  import { markPlayed, type Playlist } from './queries';
 
   /**
    * The tracks of a playlist page, in order. The owner of a manual playlist moves them from the menu
@@ -60,7 +60,7 @@
 
   function play(index: number) {
     const track = rows[index].track;
-    if (track) player.play(available, available.indexOf(track));
+    if (track && player.play(available, available.indexOf(track))) void markPlayed(playlist.id);
   }
 
   const items = (i: number) =>

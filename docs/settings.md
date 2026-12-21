@@ -1,8 +1,19 @@
-# Server settings
+# Settings
 
-Admins open Settings (`/settings`) from the account menu to view server information and change
-the settings available in the web app. **Users** opens account management (`/users`).
-**Sign in as another user** ends the current session on this device and opens the sign-in page.
+Settings opens on **Preferences** (`/settings` or `/settings/preferences`). Everyone can manage their
+[account, preferences, sessions and app keys](auth.md#profile-and-preferences) here. The account menu's
+Profile link and the old `/profile` address open this tab.
+
+Admins see three more tabs in order:
+
+- **Library management** (`/settings/library`), also opened by Settings in the account menu
+- **Users** (`/settings/users`), also reached from the old `/users` address
+- **AI and services** (`/settings/services`)
+
+Other users see Preferences alone, even when following an admin link. The server status, public address
+and version appear above the tabs for everyone. Only admins can expand **Server details** to see
+HTTPS status, ffmpeg and its encoders, the data folder, space used and the metrics address. The app
+requests the size of the data folder only when these details open.
 
 The settings live in the `settings` table of the database. melodico never writes `melodico.toml`.
 Values from the TOML file are read-only on the page. To change them, edit `melodico.toml` or set
@@ -18,6 +29,7 @@ the corresponding `MELODICO_*` environment variables, then restart melodico
 | `PUT /api/admin/settings` | Admins | Saves the sections in the body, then sends `settings.changed` |
 | `GET /api/admin/connections` | Admins | Each service that needs a credential and the state of its connection, checked now ([Connections](#connections)) |
 | `GET`, `PUT`, `DELETE /api/admin/ai/…` | Admins | The costs of the AI providers, their models and the model of each function ([AI](#ai)) |
+| `POST /api/admin/restore` | Admins | Start a [restore](backup.md#restore) with `{"file":"melodico-20261218-0400.db"}`. Returns 202 with `job_id`, 422 for an invalid name, 404 for an unavailable backup or 409 while a restore or backup runs |
 | `GET /api/server/info` | Everyone | What the sign-in page needs, the version included; once signed in the features on; for an admin, the server (below) |
 
 A `PUT` holds one or more sections, each whole; the sections left out stay as they are. An unknown key,
@@ -33,6 +45,7 @@ nothing is saved. Then every signed-in user receives `settings.changed` with
 | `backup` | `time` | `HH:MM` | `03:30` | `schedule.backup` |
 | | `keep` | 1 to 365 | 7 | `backup.keep` |
 | `deezer` | `enabled` | `true` or `false` | `true` | `deezer.enabled` |
+| `openlibrary` | `enabled` | `true` or `false` | `true` | `openlibrary.enabled` |
 | `radio` | `weekday`, `time` | `monday` … `sunday`, `HH:MM` | `sunday`, `05:00` | `schedule.radio` |
 | `ai` | `user_text`, `user_images`, `server_text`, `server_images` | 0 to 100 000 calls a day | 50, 10, 500, 100 | `ai.limits` |
 
@@ -42,6 +55,7 @@ When a change applies:
   ([architecture.md](architecture.md#jobs));
 - `keep` at the next backup, `missing_days` at the next scan, `deezer.enabled` at the next request to
   Deezer ([deezer.md](deezer.md));
+- `openlibrary.enabled` at the next [Open Library](openlibrary.md) action,
 - `watch` at the next start of melodico: the file watcher reads it once ([scan.md](scan.md)). The page
   shows what the watcher does now next to the switch.
 
@@ -50,37 +64,57 @@ that is not valid shows as the default the server uses.
 
 ## AI
 
-The keys of the AI providers live in the environment, never in the web app ([ai.md](ai.md#settings)):
-the section "AI" has no field for a key, a URL or a type, and each provider has its row in Connections.
-For each configured provider it has the tick "I costi sono a carico del titolare della chiave", with the
-note of `AiCostNote` (`web/src/lib/ai`), which goes beside every AI button too. Then the provider and
-model of each function, among the providers with their costs ticked, the daily limits and the note on
-privacy: in 0.1.0 only what a generated cover needs goes to the providers, the name and description of
-the playlist and up to 3 main genres to the text model, the prompt to the image model.
-An admin accepts the costs of each configured provider and picks the provider and model of each function
-with `/api/admin/ai`. The daily limits of the calls are the section `ai` of `/api/admin/settings`:
+Under AI and services, **Artificial intelligence** explains who pays for API calls and how to cap
+spending. **AI providers** lists each configured provider with its capabilities, switch and cost
+confirmation. Keys stay on the server ([ai.md](ai.md#settings)). Turning a provider on requires
+checking the confirmation and choosing **Turn on**. Cancel or Escape discards the confirmation.
+Turning it off withdraws consent immediately and removes the provider from the menus. The server
+keeps the assigned models for when the provider is turned on again.
+
+**AI features** lets an admin pick an active provider and a model for each part of a generated cover.
+The text model receives the playlist name, description and up to three main genres. The image
+model receives the final prompt. Only OpenAI and Google Gemini appear in the image menu.
+The playlist cover dialog uses `CoverCost` to show who pays and today's image usage.
+An admin accepts provider costs and assigns models to functions through `/api/admin/ai`.
+Only providers whose costs the admin has accepted are available for model selection.
+The daily limits of the calls are the section `ai` of `/api/admin/settings`:
 `user_text` (50), `user_images` (10), `server_text` (500) and `server_images` (100), from 0 to 100 000
 ([ai.md](ai.md#calls-and-limits)).
 
 ## The page
 
-The page has these sections; the radio and the AI add theirs.
+In Library management, Library and Backup each have a **Save settings** button. It saves only that section
+and stays disabled while the request runs. If the browser finds an invalid value, it keeps your
+edits, focuses the first invalid field and shows the allowed range. If the request fails, the form
+returns to the values from the server.
 
-- **Libreria**: the music and audiobook folders with their state ("leggibile", "non trovata", "non
-  leggibile"), read-only; "Scansiona ora"; the time of the nightly scan, the file watcher and the days
-  before a missing track is deleted, saved with "Salva"; next to the switch of the watcher, what it does
-  now ("attivo", "in avvio", "spento", or "spento" because it could not start).
-- **Backup**: the time and the copies to keep, saved with "Salva"; the last backup; "Esegui ora" starts a
-  backup and "Esporta i dati (JSON)" an export ([export.md](export.md)), which "Scarica l'ultima
-  esportazione" downloads.
-- **Server**: version, public address, HTTPS yes or no, ffmpeg and its encoders, the data folder and the
-  space it uses, the metrics. Read-only.
-- **Deezer**: the switch "Deezer attivo", saved at once, and the notice that melodico is not affiliated with
-  Deezer.
-- **Connessioni**: each service that needs a credential, and whether the connection works
-  ([Connections](#connections)). No field takes a credential.
+- **Library** shows both folder paths and their state. Scan now starts a scan. The card shows the
+  percentage while it runs, then the result, including a refusal when a mount appears empty. Set the
+  nightly scan time, whether to watch for changes after restart and the number of days (0–3650)
+  before deleting missing tracks. The current watcher state appears below the switch.
+- **Backup** shows the last successful backup. Set the backup time and number of copies to keep (1–365).
+  Run now starts a backup. Export data (JSON) creates an [export](export.md) and the download link
+  appears when it finishes. **Restore** shows the newest [server backup](backup.md#restore) and
+  the number of copies on disk. Confirm the snapshot time to start a restore. The page checks
+  `restored_from` once the process identifier changes and refreshes the data when it matches the chosen file.
+- **Folders** lists the configured library roots that the admin can access. File count, size and
+  duration cover music only. Open a directory from the tree or table and use the breadcrumbs or
+  Up to go back. On small screens the tree is hidden. Music folders support playback, queueing,
+  rescanning and album metadata lookup. Audiobook folders include file sizes and modification
+  dates, including for non-audio files. See the [folder API](library-api.md#folders).
 
-Other users who open `/settings` see that the page is for admins.
+Folder links start with `/settings/library/music/` or `/settings/library/audiobooks/` followed by
+the relative path. Old `/folders/…` links redirect to Music, or to Audiobooks with
+`?library=audiobooks`. Other users land on Preferences.
+
+AI and services includes [AI](#ai) and the following controls:
+
+- **Monitoring** shows the local settings for Deezer and Open Library alongside the
+  [connections](#connections) to Authentik and the AI providers. Checking the connections never
+  contacts either metadata provider.
+- **Metadata providers** saves each switch immediately and updates Monitoring. Deezer supplies
+  music metadata and covers. [Open Library](openlibrary.md) supplies audiobook metadata and author
+  photos. Both work without a key. melodico is independent of both services.
 
 ## Server information
 
@@ -93,18 +127,23 @@ Other users who open `/settings` see that the page is for admins.
 
 A signed-in user also gets, null before sign-in so that a stranger cannot tell which features are on:
 
-- `features`: `deezer` (the setting), `radio` (the catalog has stations), `ai` (a provider is
+- `features`: `deezer` and `openlibrary` (the settings), `radio` (the catalog has stations), `ai` (a provider is
   configured and its costs are accepted), `ai_cover` (`cover_image` has such a provider).
 
 An admin also gets `admin` (null for everyone else):
 
 | Field | What it is |
 | --- | --- |
-| `music_dir`, `audiobooks_dir`, `data_dir` | `{"path", "state"}`, the state `readable`, `not_found` or `unreadable`; null when not configured |
+| `music_dir`, `audiobooks_dir`, `data_dir` | `{"path", "state"}`, the state `readable`, `empty`, `not_found` or `unreadable`; null when not configured |
 | `data_used` | The bytes of the files in `data_dir`: database, caches, backups, exports. Only with `?data_used=true`, else null: it walks every file of the caches, so the settings page asks for it and the app shell, which reads this endpoint on every page, does not |
 | `watcher` | What the file watcher does now: `starting` (adding the watches), `running`, `off` (the setting `scan.watch`) or `failed` (it could not watch the folder, or went past `fs.inotify.max_user_watches`: the log says why); null without `music_dir` |
 | `ffmpeg_path`, `encoders` | ffmpeg of the configuration and the encoders the transcodes use, empty when transcoding is off |
 | `metrics` | The address of the metrics, null when they are off |
+| `oidc` | `issuer_url` and `client_id` from the configuration, even before discovery, or null without OIDC. The client secret stays on the server. |
+| `backups` | The number of completed snapshots on disk (`count`) and `latest` with its `file` name and UTC time `at` (Unix seconds from the name), or null when none are available. Partial files and copies before migrations are excluded. |
+| `boot_id` | Opaque process identifier. A reconnect to the same process leaves a pending restore in progress. |
+| `restored_from` | The name of the snapshot applied when this process started, or null on an ordinary start or failed replacement |
+| `restore_job` | With `?restore_job_id=<id>`, the matching restore's ID, state and error. Omitted for other jobs and unknown IDs. This lets a reconnecting page recover a failure even if it missed the completion event. |
 | `last_backup`, `last_export` | When the last backup and the last export ended well, in seconds since 1970, or null |
 
 ## Connections
@@ -140,8 +179,25 @@ it is asked and answers a list:
   without data: `ok`, or `error` with the reason of the provider, such as `the API key is not valid or
   may not use this model`. The checks run at once.
 
-The section "Connessioni" of the page asks when it opens and with "Verifica di nuovo", never at intervals
-or by itself at start. Each row (`ConnectionStatus`) shows the state with an icon and text: grey
-"Da configurare" with the variables to set and the optional ones apart ("Facoltative, se un proxy le
-chiede"), a green tick "Connessione riuscita", a red cross "Connessione
-non riuscita" with the message.
+When an admin opens Settings, melodico checks connections once and flags errors on the AI and services
+tab. **Check again** repeats the check. Each card shows the result in words, the reason for an error
+and the counts of required and optional variables. An active connection means the provider responded.
+Permission to spend money is a separate switch under AI providers.
+
+## Configuration guide
+
+In Monitoring, open **How to configure** on an unconfigured service or **Guide** on a configured
+one. The panel opens on that service. Use the arrow keys to switch services, or Escape to close
+the panel and return to the original button.
+
+Choose Docker Compose or NixOS to see the environment file and restart command. Copy the example
+into that file and replace the placeholders there. Variable names come from the server. Optional
+proxy credentials for Ollama start commented out. For Authentik, register the redirect URI shown
+in the guide. It uses `public_url` or, if absent, the address currently open in the browser.
+
+On NixOS, run `sudo systemctl restart melodico` after editing the environment file so systemd
+reads it again. Run `sudo nixos-rebuild switch` first only if you also changed the NixOS configuration.
+
+After restarting, choose **Check again**. The report lists each required variable as set, set
+(hidden) or missing, followed by the connection result when configured. It checks the public
+address separately. The examples and the report never contain secret values.

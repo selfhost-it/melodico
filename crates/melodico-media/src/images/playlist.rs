@@ -16,6 +16,8 @@ use super::{Error, background_permit, permit};
 pub const SIDE: u32 = 1024;
 /// The largest image uploaded, in bytes.
 pub const UPLOAD_MAX: usize = 10 << 20;
+/// Uploads need at least this many pixels on both sides.
+pub const UPLOAD_MIN_SIDE: u32 = 600;
 /// The quality of the JPEG saved.
 const QUALITY: u8 = 90;
 
@@ -52,6 +54,18 @@ pub fn upload(bytes: &[u8]) -> Result<Vec<u8>, Error> {
     if bytes.len() > UPLOAD_MAX {
         return Err(Error::Invalid(format!("more than {UPLOAD_MAX} bytes")));
     }
+    let (width, height) = dimensions(bytes)?;
+    if width.min(height) < UPLOAD_MIN_SIDE {
+        return Err(Error::Invalid(format!(
+            "each side needs at least {UPLOAD_MIN_SIDE} pixels"
+        )));
+    }
+    normalize(bytes)
+}
+
+/// Normalize a JPEG, PNG or WebP to a square JPEG after the caller checks the upload size.
+/// Author portraits have no minimum side length.
+pub fn normalize(bytes: &[u8]) -> Result<Vec<u8>, Error> {
     let format = image::guess_format(bytes).map_err(|e| Error::Invalid(e.to_string()))?;
     if !matches!(
         format,
@@ -87,7 +101,7 @@ pub fn generated(bytes: &[u8]) -> Result<Vec<u8>, Error> {
             "{width}×{height}: each side goes from 256 to 4096 pixels"
         )));
     }
-    upload(bytes)
+    normalize(bytes)
 }
 
 /// The EXIF orientation of the image in `bytes`; none when it has none or it cannot be read.

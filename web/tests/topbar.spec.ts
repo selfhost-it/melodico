@@ -52,20 +52,37 @@ test('an admin opens the profile and manages users from settings', async ({ page
   await page.keyboard.press('Enter');
   await expect(page.getByRole('menu').getByRole('menuitem')).toHaveText([
     'Profilo',
-    'Impostazioni',
+    'Preferenze',
+    'Impostazioni del server',
     'Esci'
   ]);
+  const menu = page.getByRole('menu');
+  await expect(menu).toHaveCSS('width', '260px');
+  await expect(menu.getByText('Amministratore', { exact: true })).toBeVisible();
+  await expect(menu.getByRole('group', { name: /Amministrazione/i })).toBeVisible();
+  await expect(menu.getByText(/^Server online · /)).toBeVisible();
+  await expect(menu.getByRole('menuitem').first()).toHaveCSS('height', '44px');
   await checkA11y(page);
   await page.keyboard.press('Escape');
   await pick(page, 0);
-  await expect(page).toHaveURL(/\/profile$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Profilo e preferenze' })).toBeFocused();
-  await pick(page, 1);
-  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page).toHaveURL('/settings/preferences');
+  await expect(page.getByRole('tab', { name: 'Preferenze', selected: true })).toBeVisible();
   await expect(page.getByRole('heading', { level: 1, name: 'Impostazioni' })).toBeFocused();
-  await page.getByRole('link', { name: 'Utenti', exact: true }).press('Enter');
-  await expect(page).toHaveURL(/\/users$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Utenti' })).toBeFocused();
+  await expect(menu).toBeHidden();
+  await page.getByRole('button', { name: /Amministratore/ }).click();
+  await expect(menu.getByRole('menuitem', { name: 'Profilo' })).not.toHaveAttribute('aria-current');
+  await expect(menu.getByRole('menuitem', { name: 'Preferenze' })).toHaveAttribute(
+    'aria-current',
+    'page'
+  );
+  await expect(menu.locator('[aria-current]')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await pick(page, 2);
+  await expect(page).toHaveURL(/\/settings\/library$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Impostazioni' })).toBeFocused();
+  await page.getByRole('tab', { name: /^Utenti/ }).press('Enter');
+  await expect(page).toHaveURL(/\/settings\/users$/);
+  await expect(page.getByRole('tab', { name: /^Utenti/, selected: true })).toBeFocused();
 });
 
 test('the phone drawer opens settings and links to users for an admin', async ({ page }) => {
@@ -74,11 +91,13 @@ test('the phone drawer opens settings and links to users for an admin', async ({
   await page.getByRole('button', { name: 'Apri il menu' }).click();
   const drawer = page.getByRole('dialog', { name: 'Navigazione principale' });
   await drawer.getByRole('button', { name: /Amministratore/ }).click();
-  await page.getByRole('menuitem', { name: 'Impostazioni' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Impostazioni del server' })).toBeVisible();
+  await checkA11y(page);
+  await page.getByRole('menuitem', { name: 'Impostazioni del server' }).click();
   await expect(drawer).toBeHidden();
-  await expect(page.getByRole('link', { name: 'Utenti', exact: true })).toBeInViewport({
-    ratio: 1
-  });
+  await expect(page.getByRole('tab', { name: 'Gestione libreria', selected: true })).toBeInViewport(
+    { ratio: 1 }
+  );
   await checkA11y(page);
 });
 
@@ -89,16 +108,16 @@ for (const role of ['user', 'listener'] as const) {
   }) => {
     const name = await newUser(page, `menu-${browserName}`, role);
     await page.goto('/settings');
-    await expect(
-      page.getByText('Solo gli amministratori vedono le impostazioni del server.')
-    ).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Utenti', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Aspetto' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /^Utenti/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Accedi con un altro utente' })).toHaveCount(0);
     await page
       .getByRole('navigation', { name: 'Navigazione principale' })
       .getByRole('button', { name: new RegExp(name) })
       .click();
-    await expect(page.getByRole('menuitem')).toHaveText(['Profilo', 'Esci']);
+    await expect(page.getByRole('menuitem')).toHaveText(['Profilo', 'Preferenze', 'Esci']);
+    await expect(page.getByRole('menu').getByText(/Server online|Amministrazione/i)).toHaveCount(0);
+    await expect(page.getByRole('menu')).not.toHaveAttribute('aria-describedby');
     await checkA11y(page);
   });
 }
@@ -107,19 +126,9 @@ test.describe('signing out', () => {
   // Without a session the app asks the server who is signed in, and gets a 401.
   test.use({ expectedErrors: [/status of 401/] });
 
-  test('switching users in Settings explains and ends the current session', async ({ page }) => {
-    await page.goto('/settings');
-    const change = page.getByRole('button', { name: 'Accedi con un altro utente' });
-    await expect(change).toHaveAccessibleDescription(/chiude la sessione su questo dispositivo/);
-    await change.click();
-    await expect(page).toHaveURL(/\/login$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Accedi' })).toBeVisible();
-    expect((await page.request.get('/api/auth/me')).status()).toBe(401);
-  });
-
   test('"Esci" ends the session and opens the sign-in page', async ({ page }) => {
     await page.goto('/');
-    await pick(page, 2);
+    await pick(page, 3);
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Accedi' })).toBeVisible();
     await page.goto('/albums');

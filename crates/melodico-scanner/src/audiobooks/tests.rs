@@ -34,6 +34,39 @@ async fn wait(db: &melodico_core::db::Db, id: i64) -> String {
 }
 
 #[tokio::test]
+async fn cover_color_follows_the_folder_image_on_rescan() {
+    let root = tempfile::tempdir().unwrap();
+    let tone = synthlib::format::Tone {
+        frequency: 440,
+        seconds: 1,
+    };
+    synthlib::format::encode(
+        synthlib::format::by_name("flac-16-44").unwrap(),
+        tone,
+        &root.path().join("chapter.flac"),
+    )
+    .unwrap();
+    let cover = root.path().join("cover.jpg");
+    synthlib::image::write("#1199cc", &cover).unwrap();
+    let (_data, db) = temp_db().await;
+    let events = Events::default();
+    let books = Some((root.path().to_owned(), "ffprobe".into()));
+    let work = job::with_audiobooks(db.clone(), events.clone(), None, books);
+    let jobs = Jobs::new(db.clone(), events, [(KIND, work)]).await.unwrap();
+    let color = || {
+        sqlx::query_scalar::<_, Option<String>>("SELECT dominant_color FROM audiobooks WHERE id=1")
+            .fetch_one(db.read())
+    };
+    assert_eq!(finished(&db, &jobs).await, "done");
+    let stored = color().await.unwrap().unwrap();
+    assert!(melodico_core::color::parse(&stored).is_some());
+
+    fs::remove_file(cover).unwrap();
+    assert_eq!(finished(&db, &jobs).await, "done");
+    assert_eq!(color().await.unwrap(), None);
+}
+
+#[tokio::test]
 async fn scans_metadata_and_keeps_ids_on_move_and_unmount() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("books");
@@ -231,4 +264,48 @@ fn reads_embedded_chapters_and_titles_in_order() {
         .map(|(index, file)| super::chapters::read(file, index).remove(0).title)
         .collect();
     assert_eq!(titles, ["Dedica", "Cap. 01-03", "Cap. 04-06"]);
+}
+
+#[tokio::test]
+async fn retagged_file_keeps_its_identity_and_import() {
+    let root = tempfile::tempdir().unwrap();
+    synthlib::audiobooks::build(root.path()).unwrap();
+    let (_dir, db) = temp_db().await;
+    let events = Events::default();
+    let work = job::with_audiobooks(
+        db.clone(),
+        events.clone(),
+        None,
+        Some((root.path().to_owned(), "ffprobe".into())),
+    );
+    let jobs = Jobs::new(db.clone(), events, [(KIND, work)]).await.unwrap();
+    assert_eq!(finished(&db, &jobs).await, "done");
+    let id: i64 = sqlx::query_scalar("SELECT id FROM audiobooks WHERE title='The Lighthouse'")
+        .fetch_one(db.read())
+        .await
+        .unwrap();
+    // A changed fingerprint forces the same-path, title, author and duration fallback.
+    sqlx::query("UPDATE audiobook_files SET fingerprint='old' WHERE book_id=?")
+        .bind(id)
+        .execute(db.write())
+        .await
+        .unwrap();
+    sqlx::query(
+        r#"UPDATE audiobooks SET authors='["Imported"]',year=2000,description='Plot',
+        override_values='{"authors":["Imported"],"year":2000,"description":"Plot"}',
+        file_values=json_set(file_values,'$.year',1001) WHERE id=?"#,
+    )
+    .bind(id)
+    .execute(db.write())
+    .await
+    .unwrap();
+    assert_eq!(finished(&db, &jobs).await, "done");
+    let (authors,year,description,file):(String,i64,String,String)=sqlx::query_as("SELECT authors,year,description,file_values FROM audiobooks WHERE id=? AND missing_since IS NULL")
+        .bind(id).fetch_one(db.read()).await.unwrap();
+    assert_eq!(authors, r#"["Imported"]"#);
+    assert_eq!(year, 2000);
+    assert_eq!(description, "Plot");
+    let values: serde_json::Value = serde_json::from_str(&file).unwrap();
+    assert_eq!(values["authors"][0], "Ada North");
+    assert_ne!(values["year"], 1001);
 }

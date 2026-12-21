@@ -128,3 +128,73 @@ async fn a_play_needs_a_signed_in_user() {
     );
     app.stop().await;
 }
+
+async fn clear(app: &TestApp, client: &reqwest::Client) -> u16 {
+    client
+        .delete(app.url("/api/me/plays"))
+        .header("sec-fetch-site", "same-origin")
+        .send()
+        .await
+        .unwrap()
+        .status()
+        .as_u16()
+}
+
+#[tokio::test]
+async fn clearing_history_removes_only_my_music_plays_and_totals() {
+    let app = TestApp::start().await;
+    load(&app.db).await;
+    let (anna, client) = app.user("anna", "user").await;
+    let (other, _) = app.user("other", "user").await;
+    common::library::play(&app.db, other, 1, now()).await;
+    common::library::play(&app.db, anna, 1, now()).await;
+    common::library::rate(&app.db, anna, "track", 1, 4).await;
+    common::library::favor(&app.db, anna, "track", 1).await;
+    sqlx::query("INSERT INTO playlists (owner_id, name) VALUES (?, 'Drive')")
+        .bind(anna)
+        .execute(app.db.write())
+        .await
+        .unwrap();
+    // Even after losing access to music, the user can clear past plays.
+    sqlx::query("UPDATE users SET lib_music = 0 WHERE id = ?")
+        .bind(anna)
+        .execute(app.db.write())
+        .await
+        .unwrap();
+    assert_eq!(clear(&app, &app.client).await, 401);
+    assert_eq!(counts(&app, anna, 1).await, (1, 1));
+    assert_eq!(clear(&app, &client).await, 204);
+    assert_eq!(counts(&app, anna, 1).await, (0, 0));
+    assert_eq!(counts(&app, other, 1).await, (1, 1));
+    let kept: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM ratings WHERE user_id = ?1),
+                (SELECT count(*) FROM favorites WHERE user_id = ?1),
+                (SELECT count(*) FROM playlists WHERE owner_id = ?1)",
+    )
+    .bind(anna)
+    .fetch_one(app.db.read())
+    .await
+    .unwrap();
+    assert_eq!(kept, (1, 1, 1));
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn clearing_a_large_history_finishes_within_the_request_timeout() {
+    let app = TestApp::start().await;
+    load(&app.db).await;
+    let (user, client) = app.user("anna", "listener").await;
+    sqlx::query(
+        "WITH RECURSIVE times(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM times WHERE n < 100000)
+         INSERT INTO plays (user_id, track_id, played_at, source)
+         SELECT ?, 1, n, 'subsonic' FROM times",
+    )
+    .bind(user)
+    .execute(app.db.write())
+    .await
+    .unwrap();
+    assert_eq!(counts(&app, user, 1).await, (100_000, 100_000));
+    assert_eq!(clear(&app, &client).await, 204);
+    assert_eq!(counts(&app, user, 1).await, (0, 0));
+    app.stop().await;
+}

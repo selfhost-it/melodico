@@ -32,7 +32,7 @@ pub async fn call<T, F, Fut>(
     function: Function,
     day: &str,
     call: F,
-) -> Result<T, ApiError>
+) -> Result<(T, ai::Assignment), ApiError>
 where
     F: FnOnce(Model) -> Fut,
     Fut: Future<Output = Result<T, AiError>>,
@@ -85,5 +85,16 @@ where
         elapsed_ms = start.elapsed().as_millis(),
         "ai call"
     );
-    result.map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, "provider_error", e.to_string()))
+    match result {
+        Ok(value) => Ok((value, assignment)),
+        Err(e) => {
+            usage::give_back(&state.db, user.user_id, function, day)
+                .await
+                .map_err(ApiError::internal)?;
+            Err(
+                ApiError::new(StatusCode::BAD_GATEWAY, "provider_error", e.to_string())
+                    .with_details(serde_json::json!({"reason":e.code()})),
+            )
+        }
+    }
 }

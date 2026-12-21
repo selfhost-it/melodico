@@ -1,5 +1,5 @@
 //! The time of the Home with a million plays. Writes a synthetic library straight into a new
-//! database in a temporary directory: 100,000 tracks in 8,000 albums of 800 artists, 4 playlists, and
+//! database in a temporary directory: 100,000 tracks in 8,000 albums of 800 artists, 20 genres, 4 playlists,
 //! 1,000,000 plays of one user, one every 240 seconds (the length of each track: a user who never
 //! stops listening, 21,000 plays in the 8 weeks of the heat map, over 7 years in all). Then times 1,000
 //! Homes of that user, in four time zones in turn, each at 23:30 local time on Sunday 31 May 2026: the
@@ -33,7 +33,13 @@ INSERT INTO tracks (id, album_id, folder_id, path, file_size, file_mtime, finger
            1 + (i - 1) / 8000, 'Track ' || i, 'track ' || i, 240000, 'flac', 'flac', 1, 0 FROM n;
 INSERT INTO track_artists (track_id, artist_id, role, position)
     SELECT t.id, 1 + t.album_id % 800, 'primary', 0 FROM tracks AS t;
-UPDATE albums SET track_count = (SELECT count(*) FROM tracks AS t WHERE t.album_id = albums.id);
+WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20)
+INSERT INTO genres (id, name, name_norm)
+    SELECT i, 'Genre ' || i, 'genre ' || i FROM n;
+INSERT INTO track_genres (track_id, genre_id, position)
+    SELECT id, 1 + (album_id - 1) % 20, 0 FROM tracks;
+UPDATE albums SET genre_primary_id = 1 + (id - 1) % 20,
+    added_at = unixepoch('2026-05-30') + id, track_count = (SELECT count(*) FROM tracks AS t WHERE t.album_id = albums.id);
 INSERT INTO playlists (owner_id, name) VALUES (1, 'One'), (1, 'Two'), (1, 'Three'), (1, 'Four');
 ";
 
@@ -71,6 +77,11 @@ async fn main() {
     };
     let clock = Clock::new(zones[0], now_in(zones[0])).unwrap();
     let first = home::home(&db, 1, &clock, sections).await.unwrap();
+    assert_eq!(first.genres_of_month.genres.len(), 5);
+    assert_eq!(
+        first.recently_added.len(),
+        usize::try_from(home::ADDED).unwrap()
+    );
     println!(
         "week {} ms, peak {:?}, album of the month {:?}",
         first.week.listened_ms,

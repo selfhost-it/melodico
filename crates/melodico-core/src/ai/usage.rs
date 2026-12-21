@@ -113,6 +113,31 @@ pub async fn take(
     }))
 }
 
+/// Return the reservation for a failed provider call on its original day.
+/// A count of zero is represented by the absence of the row.
+pub async fn give_back(db: &Db, user_id: i64, function: Function, day: &str) -> sqlx::Result<()> {
+    let name = function.as_str();
+    let mut tx = db.begin_write().await?;
+    sqlx::query!(
+        "DELETE FROM ai_usage WHERE user_id=? AND function=? AND day=? AND count=1",
+        user_id,
+        name,
+        day
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query!(
+        "UPDATE ai_usage SET count=count-1
+        WHERE user_id=? AND function=? AND day=? AND count>1",
+        user_id,
+        name,
+        day
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await
+}
+
 /// The calls of `function` by `user_id` on `day`.
 pub async fn used(db: &Db, user_id: i64, function: Function, day: &str) -> sqlx::Result<i64> {
     let name = function.as_str();

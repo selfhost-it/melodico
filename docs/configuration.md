@@ -13,7 +13,8 @@ melodico reads its startup settings once, at start: the defaults, then `melodico
 | Settings page (saved in the database) | Library: scan time, file watcher, days before missing tracks are removed. Backups: time and copies kept. Deezer on or off. AI: costs accepted, models and limits. The state of each connection, read-only | An admin, while melodico runs |
 | Administration pages (saved in the database) | Users, roles, permissions, Subsonic keys | An admin, or each user for their own keys |
 
-The Settings page shows the values that come from the TOML read-only. The day and time of the weekly
+Settings → AI and services shows the variables and a [configuration guide](settings.md#configuration-guide)
+for each connection. The Settings page shows the values that come from the TOML read-only. The day and time of the weekly
 radio catalog update have no section on the page yet: an admin changes them with
 `PUT /api/admin/settings` ([settings.md](settings.md)).
 
@@ -118,7 +119,7 @@ Address and port of the HTTP server. melodico speaks plain HTTP; HTTPS belongs t
 
 ### `public_url`
 
-The address users reach melodico at: `http://` or `https://`, the host and an optional port. It has no path, query or user, because melodico lives at the root of its domain. It is used for the OIDC callback, for password reset links, and as the server address the profile page gives for the Subsonic apps (`public_url` in `GET /api/server/info`; without it the page gives the address of the browser). Without it, or with `http://`, melodico works over plain HTTP: cookies are not `Secure`, the log has a warning at start and the UI shows a banner (`secure_context` false in `GET /api/server/info`). Without it, sign-in over plain HTTP works only at a local address (an IP address, `localhost`, a name of one label or under `.local`, `.lan`, `.home.arpa`, `.internal`): a public name over plain HTTP needs `public_url` ([architecture.md](architecture.md), CSRF).
+The address users reach melodico at: `http://` or `https://`, the host and an optional port. It has no path, query or user, because melodico lives at the root of its domain. melodico uses it for the OIDC callback and password reset links. The Preferences tab in Settings shows this address as the server URL for Subsonic apps. If `GET /api/server/info` returns no `public_url`, the tab shows the browser's current origin. Without it, or with `http://`, melodico works over plain HTTP: cookies are not `Secure`, the log has a warning at start and the UI shows a banner (`secure_context` false in `GET /api/server/info`). Without it, sign-in over plain HTTP works only at a local address (an IP address, `localhost`, a name of one label or under `.local`, `.lan`, `.home.arpa`, `.internal`): a public name over plain HTTP needs `public_url` ([architecture.md](architecture.md), CSRF).
 
 - Type: URL
 - Default: none
@@ -127,12 +128,12 @@ The address users reach melodico at: `http://` or `https://`, the host and an op
 
 ### `data_dir`
 
-The database (`melodico.db`), caches, Deezer and radio data, backups, exports and `secrets/`. Required. Docker uses `/data`, the NixOS module `/var/lib/melodico`.
+The database (`melodico.db`), caches, Deezer, Open Library and radio data, backups, exports and `secrets/`. Required. Docker uses `/data`, the NixOS module `/var/lib/melodico`.
 
-At start melodico creates the folder and its layout (`secrets/`, `cache/images/`, `deezer/`, `radio/`,
+At start melodico creates the folder and its layout (`secrets/`, `cache/images/`, `deezer/`, `openlibrary/`, `radio/`,
 `playlists/covers/`, `backups/`, `exports/`) and stops if it cannot write there. What melodico creates is
 open only to its user (umask 077): the database, the snapshots and the master key are 0600, and `secrets/`
-is set to 0700 at every start. With less than 1 GiB free, the log has a warning.
+is set to 0700 at every start. The first author portrait upload creates `audiobooks/authors/`. With less than 1 GiB free, the log has a warning.
 
 - Type: path
 - Default: none: required
@@ -252,7 +253,7 @@ the list as `ignoredArticles`.
 
 Login with an OIDC provider such as Authentik. Without an `[oidc]` section, users log in with their
 password only. With it, `issuer_url`, `client_id`, the client secret (`client_secret` or
-`client_secret_file`) and `public_url` are required: without them melodico does not start. Settings → Connections
+`client_secret_file`) and `public_url` are required: without them melodico does not start. Monitoring
 shows whether melodico reaches the provider ([settings.md](settings.md#connections)). The redirect URI to register with the provider is
 `{public_url}/api/auth/oidc/callback`. How sign-in works: [auth.md](auth.md), "Sign-in with OIDC"; how to
 set up Authentik: [deployment/authentik.md](deployment/authentik.md).
@@ -365,8 +366,8 @@ File with the password of the first admin, instead of `initial_admin.password`.
 The providers of the AI features ([ai.md](ai.md)):
 one per kind, with fixed names. A provider is configured when its key is set; Ollama when its URL is.
 The keys are secrets: from the environment or from a file, never in `melodico.toml`
-([Secrets](#secrets)). Settings → Connections checks each configured provider by listing its models; then
-an admin accepts its costs and picks the model of each feature in Settings → AI
+([Secrets](#secrets)). Monitoring checks each configured provider by listing its models; then
+an admin accepts its costs and picks the model of each feature in Settings → AI and services
 ([settings.md](settings.md#ai)). Changing a key takes a restart.
 
 ### `ai.openai.api_key`
@@ -541,6 +542,25 @@ closed local port, so nothing reaches Deezer.
 - Default: `https://api.deezer.com/`
 - Environment: `MELODICO_DEEZER__API_URL`
 - Example: `api_url = "https://api.deezer.com/"` under `[deezer]`
+
+## Open Library
+
+### `openlibrary.api_url`
+
+Base URL for [Open Library](openlibrary.md) metadata. Defaults to `https://openlibrary.org/`.
+Use `MELODICO_OPENLIBRARY__API_URL` to point to a mirror or a test service.
+
+### `openlibrary.covers_url`
+
+Base URL for covers and author photos. Defaults to `https://covers.openlibrary.org/`.
+Override with `MELODICO_OPENLIBRARY__COVERS_URL`.
+
+### `openlibrary.contact`
+
+Optional operator email address or HTTP(S) URL, also settable with `MELODICO_OPENLIBRARY__CONTACT`.
+Use 3 to 254 printable ASCII characters without spaces. The server sends this contact in the User-Agent
+on every request, including images and redirects. With a contact the limit is three requests per second.
+Without one melodico sends the project URL and limits itself to one request per second.
 
 ## Jobs
 

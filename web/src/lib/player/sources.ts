@@ -1,4 +1,5 @@
 import { api } from '../api';
+import { markPlayed } from '../playlists/queries';
 import type { Kind } from '../search/results';
 import type { QueueTrack } from './queue.svelte';
 
@@ -34,7 +35,9 @@ export async function tracksOf(item: Playable): Promise<QueueTrack[]> {
       const { data } = await api.GET('/api/playlists/{id}', {
         params: { path: { id: item.id } }
       });
-      return (data?.tracks ?? []).flatMap((entry) => (entry.track ? [entry.track] : []));
+      const tracks = (data?.tracks ?? []).flatMap((entry) => (entry.track ? [entry.track] : []));
+      if (tracks.some((track) => !track.disabled)) void markPlayed(item.id);
+      return tracks;
     }
     case 'artist': {
       const { data } = await api.GET('/api/artists/{id}', { params: { path: { id: item.id } } });

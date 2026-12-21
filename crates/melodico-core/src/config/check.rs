@@ -11,10 +11,11 @@ use super::Config;
 const PROBE: &str = ".melodico-write-check";
 
 /// The folders of `data_dir`. The database creates `melodico.db`.
-const LAYOUT: [&str; 7] = [
+const LAYOUT: [&str; 8] = [
     "secrets",
     "cache/images",
     "deezer",
+    "openlibrary",
     "radio",
     "playlists/covers",
     "backups",

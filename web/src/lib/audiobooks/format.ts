@@ -1,7 +1,7 @@
 import { formatClock, formatDuration, numberFormat } from '../i18n/format';
 import { m } from '../paraglide/messages';
 import { getLocale, type Locale } from '../paraglide/runtime';
-import type { Audiobook } from './types';
+import type { Audiobook, AudiobookBookmark, AudiobookDetail } from './types';
 
 export const clock = (ms: number) => formatClock(ms / 1000);
 export const duration = (ms: number) => formatDuration(ms / 1000);
@@ -38,11 +38,47 @@ export const action = (status: Audiobook['status']) =>
       ? m.book_resume()
       : m.book_start();
 
-export function byline(book: Audiobook) {
+type Playback = ReturnType<typeof import('./listen.svelte').stateOf>;
+
+export function shortStatus(book: Audiobook, state: Pick<Playback, 'status' | 'position' | 'idx'>) {
+  if (state.status === 'finished') return m.book_finished();
+  if (state.status === 'not_started') return duration(book.duration_ms);
+  return book.chapter_count === 1
+    ? percent(book, state.position) + '%'
+    : m.book_of({ n: state.idx + 1, count: book.chapter_count });
+}
+
+export function playLabel({ title }: Audiobook, state: Playback) {
+  if (state.playing) return m.action_pause({ title });
+  if (state.status === 'finished') return m.book_play_again({ title });
+  if (state.status === 'in_progress') return m.book_play_resume({ title });
+  return m.book_play_start({ title });
+}
+
+export const titleSize = (title: string) =>
+  title.length <= 14 ? '13cqw' : title.length <= 22 ? '11.5cqw' : '10cqw';
+
+export const heroTitleSize = (title: string) => (Array.from(title).length > 22 ? 56 : 72);
+
+export function primaryLabel(detail: AudiobookDetail, state: Playback) {
+  if (state.playing) return m.player_pause();
+  if (state.status !== 'in_progress' || detail.book.chapter_count <= 1) return action(state.status);
+  const start = detail.chapters[state.idx]?.start_ms ?? 0;
+  return m.book_resume_at({ n: state.idx + 1, time: clock(state.position - start) });
+}
+
+export function captions(book: Audiobook, state: Playback, speed: number) {
+  const total = duration(book.duration_ms);
+  if (state.status === 'finished') return [m.book_finished(), m.book_heard_total({ time: total })];
+  if (state.status === 'not_started') return [[m.book_new(), count(book)].join(' · '), total];
+  const heard = m.book_heard({ percent: percent(book, state.position) });
   return [
-    book.authors.length ? m.book_by({ name: book.authors.join(', ') }) : '',
-    book.narrators.length ? m.book_narrated({ name: book.narrators.join(', ') }) : ''
-  ]
-    .filter(Boolean)
-    .join(' · ');
+    book.chapter_count > 1 ? heard + ' · ' + shortStatus(book, state) : heard,
+    remaining(book.duration_ms - state.position, speed)
+  ];
+}
+
+export function bookmarkTime(detail: AudiobookDetail, mark: AudiobookBookmark) {
+  const start = detail.chapters[mark.chapter_idx]?.start_ms ?? 0;
+  return { n: mark.chapter_idx + 1, time: clock(mark.position_ms - start) };
 }

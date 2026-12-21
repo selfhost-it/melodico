@@ -31,7 +31,7 @@ test('a new key shows once with its copy button, then is revoked', async ({
   // list the two axe scans of /profile take 20 to 50 s in Firefox and WebKit.
   const username = await newUser(page, `keys-${browserName}`);
   const name = `Substreamer · ${browserName} ${Date.now()}`;
-  await page.goto('/profile');
+  await page.goto('/settings/preferences');
   const panel = page.getByRole('region', { name: 'Chiavi per le app' });
   await panel.getByLabel('Nome del dispositivo').fill(name);
   await panel.getByRole('button', { name: 'Crea chiave' }).click();
@@ -71,75 +71,10 @@ test('a new key shows once with its copy button, then is revoked', async ({
 });
 
 test('the instructions for the apps show without a key', async ({ page }) => {
-  await page.goto('/profile');
+  await page.goto('/settings/preferences');
   const panel = page.getByRole('region', { name: 'Chiavi per le app' });
   for (const app of ['Substreamer', 'Symfonium', 'Feishin']) await expect(panel).toContainText(app);
   await expect(panel).toContainText(new URL(page.url()).origin);
-});
-
-test('a session shows its device, network and activity, and another one is ended', async ({
-  page
-}) => {
-  // The page's clock stops at noon: "3 giorni fa" counts calendar days, so a run across midnight
-  // or a daylight saving change would read "4 giorni fa".
-  const noon = new Date();
-  noon.setHours(12, 0, 0, 0);
-  await page.clock.setFixedTime(noon);
-  const now = Math.floor(noon.getTime() / 1000);
-  const session = { kind: 'session', auth_method: 'password', created_at: now - 9_000_000 };
-  await page.route('**/api/me/sessions', (route) =>
-    route.fulfill({
-      json: [
-        {
-          ...session,
-          id: 'a',
-          device: 'Firefox · Linux',
-          ip: '192.168.1.20',
-          place: 'home',
-          current: true,
-          mobile: false,
-          last_seen_at: now
-        },
-        {
-          ...session,
-          id: 'b',
-          device: 'Safari · iOS',
-          ip: '203.0.113.7',
-          place: 'away',
-          current: false,
-          mobile: true,
-          last_seen_at: now - 3 * 86_400
-        },
-        {
-          kind: 'app_key',
-          auth_method: 'app_key',
-          id: 9,
-          device: 'Symfonium · telefono',
-          current: false,
-          mobile: false,
-          created_at: now
-        }
-      ]
-    })
-  );
-  let ended: string | undefined;
-  await page.route('**/api/me/sessions/b', (route) => {
-    ended = route.request().method();
-    return route.fulfill({ status: 204 });
-  });
-  await page.goto('/profile');
-  const panel = page.getByRole('region', { name: 'Sessioni' });
-  const rows = panel.getByRole('listitem');
-  await expect(rows).toHaveCount(2);
-  await expect(rows.nth(0)).toContainText('Questo dispositivo · Rete di casa · 192.168.1.20');
-  await expect(rows.nth(0)).toContainText('Ora');
-  await expect(rows.nth(0).getByRole('button', { name: 'Esci' })).toBeVisible();
-  await expect(rows.nth(1)).toContainText('Fuori casa · 203.0.113.7');
-  await expect(rows.nth(1)).toContainText('3 giorni fa');
-  await checkA11y(page);
-  await rows.nth(1).getByRole('button', { name: 'Disconnetti Safari · iOS' }).click();
-  await expect(page.getByText('Disconnesso: Safari · iOS.')).toBeVisible();
-  expect(ended).toBe('DELETE');
 });
 
 test.describe('a failed end or revoke', () => {
@@ -171,7 +106,7 @@ test.describe('a failed end or revoke', () => {
     const key = { id: 3, name: 'Feishin · pc', hint: 'abcd', reenter: false, created_at: now };
     await page.route('**/api/me/app-keys', (route) => route.fulfill({ json: [key] }));
     await page.route('**/api/me/app-keys/3', (route) => route.fulfill({ status: 500 }));
-    await page.goto('/profile');
+    await page.goto('/settings/preferences');
 
     const rows = page.getByRole('region', { name: 'Sessioni' }).getByRole('listitem');
     await rows.getByRole('button', { name: 'Disconnetti Safari · iOS' }).click();

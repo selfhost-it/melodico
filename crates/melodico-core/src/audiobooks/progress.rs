@@ -17,6 +17,7 @@ pub(super) async fn locate(
     conn: &mut SqliteConnection,
     id: i64,
     position: i64,
+    auto_finish: bool,
 ) -> Result<(i64, bool), Error> {
     let duration: i64 = sqlx::query_scalar(
         "SELECT duration_ms FROM audiobooks WHERE id=? AND missing_since IS NULL",
@@ -37,7 +38,13 @@ pub(super) async fn locate(
     .fetch_optional(conn)
     .await?
     .ok_or(Error::NotFound)?;
-    Ok((idx, position == duration))
+    Ok((idx, is_finished(duration, position, auto_finish)))
+}
+
+fn is_finished(duration: i64, position: i64, auto_finish: bool) -> bool {
+    const WINDOW_MS: i64 = 120_000;
+    position == duration
+        || (auto_finish && duration > WINDOW_MS && position > 0 && duration - position < WINDOW_MS)
 }
 
 /// Order of requests from one page. No device clocks or persistent browser identifiers.
@@ -52,6 +59,7 @@ pub async fn save(
     user: i64,
     id: i64,
     position: i64,
+    auto_finish: bool,
     order: Option<PlaybackOrder>,
 ) -> Result<AudiobookProgress, Error> {
     let mut tx = db.begin_write().await?;
@@ -83,7 +91,7 @@ pub async fn save(
             return saved.ok_or(Error::NotFound);
         }
     }
-    let result = write(&mut tx, user, id, position).await?;
+    let result = write(&mut tx, user, id, position, auto_finish).await?;
     if let Some(order) = order {
         sqlx::query(
             "INSERT OR REPLACE INTO audiobook_save_order(user_id,book_id,client_id,sequence)
@@ -114,8 +122,9 @@ pub(super) async fn write(
     user: i64,
     id: i64,
     position: i64,
+    auto_finish: bool,
 ) -> Result<AudiobookProgress, Error> {
-    let (idx, finished) = locate(conn, id, position).await?;
+    let (idx, finished) = locate(conn, id, position, auto_finish).await?;
     // A replacement gets a fresh rowid so 'recent' orders even writes within one second.
     Ok(sqlx::query_as(
         "INSERT OR REPLACE INTO audiobook_progress
@@ -135,3 +144,19 @@ pub(super) async fn write(
     .fetch_one(conn)
     .await?)
 }
+
+/// Leave save order intact so an older retry cannot undo the reset.
+pub async fn clear(db: &Db, user: i64, id: i64) -> Result<(), Error> {
+    let mut tx = db.begin_write().await?;
+    super::available(&mut tx, id).await?;
+    sqlx::query("DELETE FROM audiobook_progress WHERE user_id=? AND book_id=?")
+        .bind(user)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

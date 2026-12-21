@@ -124,3 +124,44 @@ async fn only_the_owner_changes_a_playlist() {
     assert_eq!(order(&db, 2, id).await, [1, 2]);
     assert_eq!(show(&db, 2, id).await.unwrap().summary.name, "Bruno's");
 }
+
+#[tokio::test]
+async fn playlist_starts_are_private_to_the_listener_and_leave_modification_order_alone() {
+    let (_dir, db) = library().await;
+    let mix = create(&db, 1, "Mix", "").await.unwrap();
+    assert!(!played(&db, 2, mix).await.unwrap());
+    assert!(!played(&db, 1, 999).await.unwrap());
+    update(
+        &db,
+        1,
+        mix,
+        &Edit {
+            shared: Some(true),
+            ..Edit::default()
+        },
+    )
+    .await
+    .unwrap();
+    create(&db, 2, "Newer", "").await.unwrap();
+    assert_eq!(list(&db, 2).await.unwrap()[1].played_at, None);
+    assert!(played(&db, 2, mix).await.unwrap());
+    let first = list(&db, 2).await.unwrap();
+    assert_eq!(names(&first), ["Newer", "Mix"]);
+    assert!(first[1].played_at.unwrap() > 0);
+    assert_eq!(show(&db, 1, mix).await.unwrap().summary.played_at, None);
+
+    // Advance from a known timestamp without sleeping across a second boundary.
+    sqlx::query("UPDATE playlist_plays SET played_at = 1")
+        .execute(db.write())
+        .await
+        .unwrap();
+    assert!(played(&db, 2, mix).await.unwrap());
+    assert!(list(&db, 2).await.unwrap()[1].played_at.unwrap() > 1);
+    assert!(played(&db, 1, mix).await.unwrap());
+    delete(&db, 1, mix).await.unwrap();
+    let remaining: i64 = sqlx::query_scalar("SELECT count(*) FROM playlist_plays")
+        .fetch_one(db.read())
+        .await
+        .unwrap();
+    assert_eq!(remaining, 0);
+}

@@ -151,3 +151,34 @@ async fn the_counters_go_with_their_user() {
         .unwrap();
     assert_eq!(rows, 0);
 }
+
+#[tokio::test]
+async fn returning_a_call_releases_both_limits_and_removes_the_last_reservation() {
+    let (_dir, db) = temp_db().await;
+    let anna = user(&db, "anna").await;
+    let bruno = user(&db, "bruno").await;
+    let limits = limits_of(1, 2, 1, 2);
+    for _ in 0..2 {
+        take(&db, anna, CoverImage, DAY, limits)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+    assert_eq!(
+        take(&db, bruno, CoverImage, DAY, limits).await.unwrap(),
+        Err(Reached::Server)
+    );
+    super::give_back(&db, anna, CoverImage, DAY).await.unwrap();
+    assert_eq!(used(&db, anna, CoverImage, DAY).await.unwrap(), 1);
+    take(&db, bruno, CoverImage, DAY, limits)
+        .await
+        .unwrap()
+        .unwrap();
+    super::give_back(&db, anna, CoverImage, DAY).await.unwrap();
+    assert_eq!(used(&db, anna, CoverImage, DAY).await.unwrap(), 0);
+    assert_eq!(used(&db, bruno, CoverImage, DAY).await.unwrap(), 1);
+    take(&db, anna, CoverImage, DAY, limits)
+        .await
+        .unwrap()
+        .unwrap();
+}

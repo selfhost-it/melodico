@@ -10,6 +10,7 @@ mod radio;
 
 use serde::{Deserialize, Serialize};
 
+use crate::color;
 use crate::db::Db;
 use crate::home::Clock;
 use crate::library::tracks::{self, Track};
@@ -74,6 +75,10 @@ pub struct MixCover {
     pub album_id: i64,
     /// The hash of the cover, for `v` in its URL; null without a cover.
     pub cover_hash: Option<String>,
+    /// Album cover color in `#rrggbb`, when available.
+    pub dominant_color: Option<String>,
+    /// Cover color darkened for backgrounds behind light text.
+    pub ambient_color: Option<String>,
 }
 
 /// A mix with its tracks, in the order they play.
@@ -185,7 +190,26 @@ async fn mix(
             covers.push(MixCover {
                 album_id: track.album_id,
                 cover_hash: track.cover_hash.clone(),
+                dominant_color: None,
+                ambient_color: None,
             });
+        }
+    }
+    if !covers.is_empty() {
+        let ids: Vec<_> = covers.iter().map(|c| c.album_id).collect();
+        let ids = serde_json::to_string(&ids).expect("ids serialize");
+        let colors = sqlx::query!(
+            r#"SELECT id AS "id!: i64", dominant_color AS "color?: String" FROM albums
+               WHERE id IN (SELECT value FROM json_each(?))"#,
+            ids
+        )
+        .fetch_all(db.read())
+        .await?;
+        for row in colors {
+            if let Some(cover) = covers.iter_mut().find(|c| c.album_id == row.id) {
+                cover.ambient_color = row.color.as_deref().and_then(color::ambient_hex);
+                cover.dominant_color = row.color;
+            }
         }
     }
     Ok(MixTracks {

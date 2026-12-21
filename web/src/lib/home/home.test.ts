@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  genreSlices,
+  weekLine,
   albumCover,
   bookStats,
   dayTotals,
@@ -8,6 +10,8 @@ import {
   heatLevel,
   mixText,
   peakHour,
+  playlistShelf,
+  shelfBooks,
   peakText,
   weekdays,
   welcome,
@@ -65,12 +69,12 @@ describe('heatLevel', () => {
 
 describe('dayTotals', () => {
   it('sums each day and finds its busiest hour, the earliest on a tie', () => {
-    const day = (plays: Record<number, number>) =>
-      Array.from({ length: 24 }, (_, h) => plays[h] ?? 0);
+    const day = (minutes: Record<number, number>) =>
+      Array.from({ length: 24 }, (_, h) => minutes[h] ?? 0);
     expect(dayTotals([day({ 8: 2, 21: 5 }), day({}), day({ 9: 3, 22: 3 })])).toEqual([
-      { plays: 7, hour: 21 },
-      { plays: 0, hour: null },
-      { plays: 6, hour: 9 }
+      { minutes: 7, hour: 21 },
+      { minutes: 0, hour: null },
+      { minutes: 6, hour: 9 }
     ]);
   });
 });
@@ -123,4 +127,54 @@ it('reports absolute time remaining and one-based chapters using live or saved p
     remaining: 20000
   });
   expect(bookStats(book, { position: 20000, chapter: { idx: 8 } }).remaining).toBe(0);
+});
+
+it('places the last measured day on a fixed Monday to Sunday scale and closes the area', () => {
+  const chart = weekLine([1, 0, 2, 0, 0, 0, 0], 2, 300);
+  expect(chart.dots).toEqual([
+    { x: 0, y: 47 },
+    { x: 50, y: 82 },
+    { x: 100, y: 12 }
+  ]);
+  expect(chart.end).toEqual({ x: 100, y: 12 });
+  expect(chart.area).toBe('M0,90 L0,47 50,82 100,12 L100,90 Z');
+  expect(weekLine([0, 0], 1, 300).line).toBe('0,82 50,82');
+});
+
+it('preserves five named genres, grouping the tail only when there are more', () => {
+  const rows = [3, 2, 2, 1, 1].map((plays, i) => ({ name: String(i), plays }));
+  const five = genreSlices(rows, 9);
+  expect(five.map((s) => s.name)).toEqual(['0', '1', '2', '3', '4']);
+  expect(five.map((s) => s.percent)).toEqual([34, 22, 22, 11, 11]);
+  const many = genreSlices(rows, 12);
+  expect(many.map((s) => s.name)).toEqual(['0', '1', '2', '3', null]);
+  expect(many.at(-1)?.percent).toBe(33);
+  expect(many.reduce((sum, s) => sum + s.percent, 0)).toBe(100);
+  expect(genreSlices([], 0)).toEqual([]);
+});
+
+it('features one playlist and reserves space for the other mixes and creation', () => {
+  const mixes = ['a', 'b', 'c'];
+  const lists = (playlists: number[], canCreate = true) =>
+    playlistShelf({ playlists, mixes, canCreate });
+  expect(lists([1, 2, 3, 4])).toEqual({
+    first: 1,
+    createLarge: false,
+    others: [2, 3, 4],
+    mixes: ['b', 'c'],
+    createLast: true
+  });
+  expect(lists([])).toMatchObject({ createLarge: true, createLast: false, mixes: ['b', 'c'] });
+  expect(lists([1], false)).toMatchObject({ createLarge: false, createLast: false });
+  expect(lists([], false)).toMatchObject({ createLarge: false, createLast: false });
+  const full = lists([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(full.others.length + full.mixes.length + Number(full.createLast)).toBe(6);
+});
+
+it('shows up to seven distinct books, unfinished first and finished last', () => {
+  const books = (...ids: number[]) => ids.map((id) => ({ id }));
+  expect(shelfBooks(books(4, 2), books(1, 3, 7), books(4, 6, 5, 8))).toEqual(
+    books(4, 2, 1, 3, 7, 6, 5)
+  );
+  expect(shelfBooks([], books(1), books(2))).toEqual(books(1, 2));
 });

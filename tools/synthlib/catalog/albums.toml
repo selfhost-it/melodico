@@ -17,9 +17,9 @@ expect.albums = [
 
 [[scenario]]
 name = "every-format"
-about = "One track per format with the same tags, multi-value ARTISTS and an embedded cover: every container holds every tag. ARTISTS wins over ARTIST."
+about = "One track per format with shared ReplayGain tags, multi-value ARTISTS and an embedded cover. ARTISTS wins over ARTIST. The Opus track also carries R128_TRACK_GAIN to verify that REPLAYGAIN_TRACK_GAIN takes precedence."
 dir = "Campionario/2024 – Ogni formato"
-tags = { album = "Ogni formato", artist = "Campionario feat. Eco", artists = ["Campionario", "Eco"], album_artist = "Campionario", year = 2024, genre = "Elettronica", track_total = 12, disc = 1, disc_total = 1, cover = "#2050a0" }
+tags = { album = "Ogni formato", artist = "Campionario feat. Eco", artists = ["Campionario", "Eco"], album_artist = "Campionario", year = 2024, genre = "Elettronica", track_total = 12, disc = 1, disc_total = 1, cover = "#2050a0", replaygain_track_gain = "-6.50 dB", replaygain_track_peak = "0.950000", replaygain_album_gain = "-5.20 dB", replaygain_album_peak = "0.990000" }
 tracks = [
   { file = "01 - FLAC 16.flac", format = "flac-16-44", tags = { title = "FLAC 16/44,1", track = 1 }, expect = { artists = ["Campionario", "Eco"] } },
   { file = "02 - FLAC 24.flac", format = "flac-24-96", tags = { title = "FLAC 24/96", track = 2 }, expect = { artists = ["Campionario", "Eco"] } },
@@ -27,7 +27,7 @@ tracks = [
   { file = "04 - AAC.m4a", format = "aac", tags = { title = "AAC", track = 4 }, expect = { artists = ["Campionario", "Eco"] } },
   { file = "05 - MP3 CBR.mp3", format = "mp3-cbr-320", tags = { title = "MP3 CBR 320", track = 5 }, expect = { artists = ["Campionario", "Eco"] } },
   { file = "06 - MP3 VBR.mp3", format = "mp3-vbr", tags = { title = "MP3 VBR", track = 6 }, expect = { artists = ["Campionario", "Eco"] } },
-  { file = "07 - Opus.opus", tags = { title = "Opus", track = 7 }, expect = { artists = ["Campionario", "Eco"] } },
+  { file = "07 - Opus.opus", tags = { title = "Opus", track = 7, r128_track_gain = "-1536" }, expect = { artists = ["Campionario", "Eco"] } },
   { file = "08 - Vorbis.ogg", tags = { title = "Vorbis", track = 8 }, expect = { artists = ["Campionario", "Eco"] } },
   { file = "09 - WAV.wav", tags = { title = "WAV", track = 9 }, expect = { artists = ["Campionario", "Eco"] } },
   { file = "10 - AIFF.aiff", tags = { title = "AIFF", track = 10 }, expect = { artists = ["Campionario", "Eco"] } },

@@ -3,7 +3,6 @@
   import Button from '../components/Button.svelte';
   import ProgressBar from '../components/ProgressBar.svelte';
   import Switch from '../components/Switch.svelte';
-  import TextField from '../components/TextField.svelte';
   import { live } from '../api';
   import { m } from '../paraglide/messages';
   import Section from '../profile/Section.svelte';
@@ -12,7 +11,14 @@
   import ConfigNote from './ConfigNote.svelte';
   import Facts from './Facts.svelte';
   import { folderFact, watcherFacts } from './folders';
-  import { saveSettings, startJob, type ServerAdminInfo, type Settings } from './settings';
+  import ScheduleField from './ScheduleField.svelte';
+  import {
+    saveSettings,
+    startJob,
+    validSchedule,
+    type ServerAdminInfo,
+    type Settings
+  } from './settings';
 
   /**
    * "Libreria": the folders of melodico.toml read-only, "Scansiona ora", and the nightly scan, the file
@@ -26,7 +32,7 @@
   let missingDays = $state(untrack(() => String(settings.missing_days)));
   let busy = $state(false);
 
-  // The scan as the card of the sidebar shows it, which a phone keeps in the closed drawer.
+  // Share the scan status with the admin menu.
   const scan = scanQuery();
   const view = $derived(scanView(scan.data, live.jobs.scan));
 
@@ -37,10 +43,16 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
+    if (busy || !validSchedule(event)) return;
     busy = true;
-    await saveSettings({
+    const saved = await saveSettings({
       library: { scan_time: scanTime, watch, missing_days: Number(missingDays) }
     });
+    if (!saved) {
+      scanTime = settings.scan_time;
+      watch = settings.watch;
+      missingDays = String(settings.missing_days);
+    }
     busy = false;
   }
 </script>
@@ -60,27 +72,25 @@
     </div>
     {#if view.running}
       <p class="line num">
-        <span>{m.scan_running()}</span><span>{view.percent}%</span>
+        {m.settings_scanning({ percent: view.percent })}
       </p>
       <ProgressBar value={view.percent} label={m.scan_progress()} />
     {:else}
       <p class="last">{lastScan(view)}</p>
     {/if}
   </div>
-  <form onsubmit={save}>
-    <TextField type="time" label={m.settings_scan_time()} bind:value={scanTime} required />
+  <form novalidate onsubmit={save}>
+    <ScheduleField type="time" label={m.settings_scan_time()} bind:value={scanTime} />
     <Switch label={m.settings_watch()} description={m.settings_watch_hint()} bind:checked={watch} />
     <Facts items={watcherFacts(server.watcher)} />
-    <TextField
+    <ScheduleField
       type="number"
       label={m.settings_missing_days()}
       bind:value={missingDays}
       min={0}
       max={3650}
-      step={1}
-      required
     />
-    <div><Button type="submit" variant="primary" disabled={busy}>{m.save()}</Button></div>
+    <div><Button type="submit" variant="primary" disabled={busy}>{m.settings_save()}</Button></div>
   </form>
 </Section>
 
@@ -93,11 +103,13 @@
   }
 
   .line {
-    display: flex;
-    justify-content: space-between;
     margin: 0;
     color: var(--text-2);
     font-size: var(--font-size-sm);
+  }
+
+  .scan :global(.fill) {
+    transition: none;
   }
 
   .last {
