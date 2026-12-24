@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH spans AS MATERIALIZED (\n             SELECT value AS lo, lead(value, 1, ?3) OVER (ORDER BY key) AS hi,\n                    key + 1 AS delta FROM json_each(?2)\n         )\n         UPDATE playlist_tracks AS pt SET position = pt.position - spans.delta\n         FROM spans WHERE pt.playlist_id = ?1 AND pt.position > spans.lo AND pt.position < spans.hi",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "5f116971848372040cba4d55f12bdbaf0802f0fd4eab27f442b8912cbfbd9555"
+}

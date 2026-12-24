@@ -137,3 +137,104 @@ fn the_children_of_the_info_come_in_the_order_of_the_schema() {
         "{xml}"
     );
 }
+
+/// Sample a single page in a fresh process. Separate the catalog and encoding
+/// phases from HTTP, authentication and the response transfer to the client.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "manual Linux memory profile with a synthetic catalog"]
+async fn search_memory_by_phase() {
+    use crate::subsonic::items;
+    use melodico_core::{catalog, db::Db};
+    use sha2::{Digest, Sha256};
+    use std::{env, fs, time::Instant};
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(dir.path()).await.unwrap();
+    let fixture = fs::read_to_string(env::var("SEARCH_FIXTURE").unwrap()).unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(fixture.as_str()))
+        .execute(db.write())
+        .await
+        .unwrap();
+    let format = Format::parse(Some(&env::var("SEARCH_FORMAT").unwrap()));
+    let ids = (1..=10_000).collect::<Vec<i64>>();
+    let mode = env::var("SEARCH_MODE").unwrap();
+    fs::write("/proc/self/clear_refs", "5\n").unwrap();
+    let start = Instant::now();
+    let snapshot = |label: &str| {
+        let status = fs::read_to_string("/proc/self/status").unwrap();
+        let kib = |field: &str| {
+            status
+                .lines()
+                .find_map(|line| line.strip_prefix(field))
+                .unwrap()
+                .split_whitespace()
+                .next()
+                .unwrap()
+        };
+        println!(
+            "{mode} {format:?} {label} {:?} VmHWM={} RssAnon={} KiB",
+            start.elapsed(),
+            kib("VmHWM:"),
+            kib("RssAnon:")
+        );
+    };
+    snapshot("start");
+    let bytes: axum::body::Bytes = if mode == "tree" {
+        let songs = catalog::songs(&db, 1, &ids).await.unwrap();
+        snapshot("models");
+        let values = songs.iter().map(items::song).collect::<Vec<_>>();
+        snapshot("converted");
+        drop(songs);
+        let found = super::object([
+            ("artist", json!([])),
+            ("album", json!([])),
+            ("song", values.into()),
+        ]);
+        let data = super::object([("searchResult3", found.into())]);
+        render(Ok(data), format).into()
+    } else {
+        let batch = mode.parse::<usize>().unwrap();
+        let mut writer = super::Search::new(format, true);
+        writer.list("album", std::iter::empty());
+        writer.list("artist", std::iter::empty());
+        for (i, chunk) in ids.chunks(batch).enumerate() {
+            let songs = catalog::songs(&db, 1, chunk).await.unwrap();
+            if i == 0 {
+                snapshot("first_models");
+            }
+            writer.list("song", songs.into_iter().map(|song| items::song(&song)));
+        }
+        let body = writer.finish().into_body();
+        axum::body::to_bytes(body, usize::MAX).await.unwrap()
+    };
+    snapshot("serialized");
+    println!(
+        "bytes={} sha256={}",
+        bytes.len(),
+        hex::encode(Sha256::digest(&bytes))
+    );
+    drop(bytes);
+    snapshot("dropped");
+    db.close().await;
+}
+
+#[tokio::test]
+async fn repeated_batches_form_one_array_in_the_search_envelope() {
+    use axum::body::to_bytes;
+
+    for format in [Format::Json, Format::Xml] {
+        let mut writer = super::Search::new(format, true);
+        writer.list("album", std::iter::empty());
+        writer.list("artist", std::iter::empty());
+        let a = json!({"title":"[]", "artists":[]});
+        let b = json!({"title":"<song/>"});
+        writer.list("song", std::iter::once(a.clone()));
+        writer.list("song", std::iter::empty());
+        writer.list("song", std::iter::once(b.clone()));
+        let body = writer.finish().into_body();
+        let data = payload(json!({"searchResult3":{"album":[], "artist":[], "song":[a, b]}}));
+        let expected = render(Ok(data), format);
+        assert_eq!(to_bytes(body, usize::MAX).await.unwrap(), expected);
+    }
+}

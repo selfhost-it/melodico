@@ -1,4 +1,5 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import * as runtime from '../paraglide/runtime';
 import { fakeBook } from '../audiobooks/fake-book';
 import type { Audiobook } from '../audiobooks/types';
 import { palette } from '../components/cover';
@@ -66,7 +67,8 @@ it('counts a narrator once per book and recognizes either author name', () => {
   ]);
 });
 
-it('uses only shared genres, then sorts ties by surname and excludes the author', () => {
+it.each(['it', 'en'] as const)('ranks matches and chooses the same first title in %s', (locale) => {
+  const language = vi.spyOn(runtime, 'getLocale').mockReturnValue(locale);
   const entries = ['Ada North', 'A. West', 'B. East', 'C. South', 'D. Hill'].map((name, id) => ({
     id,
     name,
@@ -75,13 +77,28 @@ it('uses only shared genres, then sorts ties by surname and excludes the author'
   const all = toAuthors(entries, [
     book('One', { genre: 'Mystery', author_ids: [0, 1, 2, 3] }),
     book('Two', { genre: 'Fantasy', author_ids: [0, 3] }),
-    book('Three', { genre: 'Travel', author_ids: [1, 4] })
+    book('Three', { genre: 'Travel', author_ids: [1, 4], series: 'Inverno' })
   ]);
-  expect(similarAuthors(all[0], all)).toEqual([
-    { author: all[3], count: 2 },
-    { author: all[2], count: 1 },
-    { author: all[1], count: 1 }
-  ]);
+  try {
+    const matches = [1, 2, 3].map((id) => ({
+      id,
+      name: entries[id].name,
+      count: id === 3 ? 2 : 1,
+      titles: [...all[id].books].reverse()
+    }));
+    const ordered = similarAuthors(matches);
+    expect(ordered.map(({ author, count }) => [author.id, count])).toEqual([
+      [3, 2],
+      [2, 1],
+      [1, 1]
+    ]);
+    for (const { author } of ordered) {
+      expect(author.first).toEqual(all[author.id].first);
+    }
+    expect(ordered[2].author.first.title).toBe('Three');
+  } finally {
+    language.mockRestore();
+  }
 });
 
 it('reuses the first palette when there is only one book', () => {

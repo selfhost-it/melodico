@@ -64,7 +64,7 @@ pub(super) async fn answer(
             let response = audio::play(state, me, None, file, media::asked(params)?, headers)
                 .await
                 .map_err(media::subsonic)?;
-            return Ok(Answer::File(response));
+            return Ok(Answer::Ready(response));
         }
         "getCoverArt" => {
             let size = cover::requested_size(params)?;
@@ -74,7 +74,7 @@ pub(super) async fn answer(
                 number(params, "ab-")?
             };
             let (hash, load) = audio::image(state, book).await.map_err(media::subsonic)?;
-            return Ok(Answer::File(
+            return Ok(Answer::Ready(
                 cover::respond(state, size, headers, hash, load).await?,
             ));
         }

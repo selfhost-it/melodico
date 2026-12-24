@@ -1,0 +1,69 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.id AS \"id!\", t.path, t.file_size, t.file_mtime,\n                  t.missing_since IS NOT NULL AS \"missing!: bool\"\n           FROM json_each(?) AS d CROSS JOIN tracks AS t\n           WHERE t.path = d.value OR (t.path >= d.value || '/' AND t.path < d.value || '0')",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "path",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "file_size",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "file_size"
+          }
+        }
+      },
+      {
+        "name": "file_mtime",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "file_mtime"
+          }
+        }
+      },
+      {
+        "name": "missing!: bool",
+        "ordinal": 4,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      null,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "07c3fd1a1ffc8527323d7202204afa58017ae5884c2c6f7682af55a515e150da"
+}

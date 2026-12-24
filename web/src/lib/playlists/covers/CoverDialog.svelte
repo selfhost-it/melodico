@@ -1,40 +1,18 @@
 <script lang="ts">
   import CoverAi from './CoverAi.svelte';
-  import { getLocale } from '../../paraglide/runtime';
-  import { aiErrorMessage } from '../../ai/ai';
-  import { tick } from 'svelte';
-  import { api, ApiError, keys, queryClient } from '../../api';
+  import { tick, untrack } from 'svelte';
   import Button from '../../components/Button.svelte';
   import Dialog from '../../components/Dialog.svelte';
-  import { toast } from '../../components/toast.svelte';
   import { m } from '../../paraglide/messages';
   import type { Me, Features } from '../../shell/session';
-  import {
-    coverPrompt,
-    generateCover,
-    chooseCover,
-    coverFileOk,
-    coverTypes,
-    uploadCover,
-    deleteCover,
-    type CoverImage
-  } from '../cover';
-  import { coverPanelKey, coverPanelQuery, type Playlist } from '../queries';
+  import { coverTypes } from '../cover';
+  import { coverPanelQuery, type Playlist } from '../queries';
+  import { CoverOperations } from './operations.svelte';
   import CoverHistory from './CoverHistory.svelte';
   import CoverPreview from './CoverPreview.svelte';
   import CoverInfo from './CoverInfo.svelte';
   import CoverKinds from './CoverKinds.svelte';
-  import {
-    generationError,
-    genOff,
-    type GenerationError,
-    availability,
-    initial,
-    preview,
-    select,
-    type Kind,
-    type Selection
-  } from './panel';
+  import { availability, initial, select, type Kind } from './panel';
 
   let {
     open = $bindable(false),
@@ -45,34 +23,28 @@
   }: {
     open?: boolean;
     playlist: Playlist;
-    me?: Me;
+    me: Me;
     features?: Features | null;
     returnFocus: () => HTMLElement | undefined;
   } = $props();
-  const id = $derived(playlist.id);
-  const query = coverPanelQuery(
-    () => id,
-    () => open
-  );
+  // PlaylistHead keys the dialog by user and playlist. A cancelled query
+  // can still consult its options while the detail is being unmounted.
+  const id = untrack(() => playlist.id);
+  const query = coverPanelQuery(id, () => open);
   const panel = $derived(query.data);
-  const admin = $derived(me?.role === 'admin');
-  const available = $derived(
-    availability(!!me?.permissions.includes('use_ai'), !!features?.ai_cover)
-  );
+  const admin = $derived(me.role === 'admin');
+  const available = $derived(availability(me.permissions.includes('use_ai'), !!features?.ai_cover));
   let content = $state<HTMLElement>();
   let input = $state<HTMLInputElement>();
-  let selection = $state<Selection>();
-  let phase = $state<'idle' | 'upload' | 'delete' | 'apply' | 'suggest'>('idle');
   let now = $state(new Date());
-  let suggested = $state(false);
-  let error = $state<GenerationError>();
-  // A file can be uploaded while the image provider is still working.
-  let generating = $state(false);
-  const canUpload = $derived(phase === 'idle');
-  let description = $state('');
-  const busy = $derived(phase !== 'idle' || generating);
-  const shown = $derived(panel && selection ? preview(panel, selection, busy) : undefined);
-  let session = 0;
+  const ops = new CoverOperations(
+    untrack(() => me.id),
+    id,
+    () => panel,
+    () => (open = false)
+  );
+  const selection = $derived(ops.selection);
+  const shown = $derived(ops.shown);
 
   function focusTarget() {
     return (
@@ -88,147 +60,26 @@
     const timer = setInterval(() => (now = new Date()), 15000);
     return () => {
       clearInterval(timer);
-      session++;
-      selection = undefined;
-      phase = 'idle';
-      generating = false;
-      description = '';
-      suggested = false;
-      clear();
+      ops.reset();
     };
   });
 
   // A live update refreshes the active image without replacing an unfinished selection.
   $effect(() => {
     if (open && panel && !query.isFetching && !selection) {
-      selection = initial(panel);
+      ops.selection = initial(panel);
       void tick().then(() => focusTarget()?.focus({ preventScroll: true }));
     }
   });
 
   function pick(src: Kind) {
-    if (panel) selection = select(src, panel.images, selection?.sel);
-  }
-
-  function reuse(text: string) {
-    description = text;
-    clear();
-  }
-
-  function clear() {
-    error = undefined;
-  }
-
-  async function suggest() {
-    if (busy) return;
-    const token = session;
-    phase = 'suggest';
-    try {
-      const result = await coverPrompt(api, id, getLocale());
-      if (token !== session) return;
-      reuse(result.prompt);
-      suggested = true;
-    } catch (e) {
-      if (token === session && !(e instanceof ApiError && e.status === 403))
-        toast(aiErrorMessage(e) ?? m.cover_ai_prompt_failed());
-    } finally {
-      if (token === session) phase = 'idle';
-    }
-  }
-
-  async function generate() {
-    if (!panel || genOff(description, busy, panel.usage)) return;
-    const token = session;
-    const key = coverPanelKey(id);
-    generating = true;
-    clear();
-    try {
-      const saved = await generateCover(api, id, description);
-      // Finishing in the background is intentional. Refresh history even after closing the dialog.
-      await queryClient.invalidateQueries({ queryKey: key });
-      if (token === session && selection?.src === 'ai') selection = { src: 'ai', sel: saved.id };
-    } catch (e) {
-      if (token === session && !(e instanceof ApiError && e.status === 403))
-        error = generationError(e);
-    } finally {
-      if (token === session) generating = false;
-    }
-  }
-
-  function failure(e: unknown, upload = false) {
-    if (e instanceof ApiError && e.status === 403) return;
-    const invalid = upload && e instanceof ApiError && [413, 422].includes(e.status);
-    toast(invalid ? m.playlist_cover_invalid() : m.playlist_cover_failed());
-  }
-
-  async function upload(file?: File) {
-    if (!file || !canUpload) return;
-    if (!coverFileOk(file)) {
-      toast(m.playlist_cover_invalid());
-      return;
-    }
-    const token = session;
-    const key = coverPanelKey(id);
-    phase = 'upload';
-    try {
-      const image = await uploadCover(api, id, file);
-      await queryClient.invalidateQueries({ queryKey: key });
-      if (token === session && selection?.src === 'upload')
-        selection = { src: 'upload', sel: image.id };
-    } catch (e) {
-      if (token === session) failure(e, true);
-    } finally {
-      if (token === session) phase = 'idle';
-    }
+    if (panel) ops.selection = select(src, panel.images, selection?.sel);
   }
 
   function picked() {
     const file = input?.files?.[0];
     if (input) input.value = '';
-    void upload(file);
-  }
-
-  async function remove(image: CoverImage) {
-    if (busy || image.id === panel?.cover_id) return;
-    const token = session;
-    const key = coverPanelKey(id);
-    phase = 'delete';
-    try {
-      await deleteCover(api, id, image.id);
-      await queryClient.invalidateQueries({ queryKey: key });
-      if (token !== session) return;
-      if (selection?.sel === image.id && panel)
-        selection = select(
-          selection.src,
-          panel.images.filter((i) => i.id !== image.id)
-        );
-      toast(m.cover_deleted());
-    } catch (e) {
-      if (token === session) failure(e);
-      await queryClient.invalidateQueries({ queryKey: key });
-    } finally {
-      if (token === session) phase = 'idle';
-    }
-  }
-
-  async function apply() {
-    if (!shown?.canApply) return;
-    const token = session;
-    phase = 'apply';
-    try {
-      await chooseCover(
-        api,
-        id,
-        shown.image ? { mode: 'image', image_id: shown.image.id } : { mode: 'collage' }
-      );
-      if (token === session) open = false;
-      toast(m.cover_applied());
-    } catch (e) {
-      if (token === session) failure(e);
-    } finally {
-      await queryClient.invalidateQueries({ queryKey: keys.playlists });
-      if (token === session) phase = 'idle';
-    }
+    void ops.upload(file);
   }
 </script>
 
@@ -260,17 +111,17 @@
             onchange={picked}
           />
           <CoverPreview
-            generating={generating && selection.src === 'ai'}
+            generating={ops.generating && selection.src === 'ai'}
             {id}
             name={playlist.name}
             src={selection.src}
             image={shown.image}
             collage={panel.collage}
             current={shown.appliedHere}
-            busy={!canUpload}
-            uploading={phase === 'upload'}
+            busy={!ops.canUpload}
+            uploading={ops.phase === 'upload'}
             {now}
-            {upload}
+            upload={ops.upload}
             chooseFile={() => input?.click()}
           />
           <CoverKinds src={selection.src} {available} {admin} {pick} />
@@ -278,15 +129,15 @@
         {#if selection.src === 'ai' && available === 'available'}
           <CoverAi
             usage={panel.usage}
-            bind:description
-            {busy}
-            {generating}
-            suggesting={phase === 'suggest'}
-            {suggested}
-            {error}
-            {clear}
-            {suggest}
-            {generate}
+            bind:description={ops.description}
+            busy={ops.busy}
+            generating={ops.generating}
+            suggesting={ops.suggesting}
+            suggested={ops.suggested}
+            error={ops.error}
+            clear={ops.clear}
+            suggest={ops.suggest}
+            generate={ops.generate}
           />
         {:else}
           <CoverInfo
@@ -294,25 +145,26 @@
             {available}
             {admin}
             selected={!!shown.image}
-            busy={!canUpload}
+            busy={!ops.canUpload}
             chooseFile={() => input?.click()}
           />
         {/if}
       </div>
       <CoverHistory
-        {generating}
+        generating={ops.generating}
         {id}
         {panel}
-        {busy}
+        busy={ops.busy}
         image={shown.image}
         {now}
-        pick={(item) => (selection = { src: item.source === 'ai' ? 'ai' : 'upload', sel: item.id })}
-        reuse={available === 'available' ? reuse : undefined}
-        {remove}
+        pick={(item) =>
+          (ops.selection = { src: item.source === 'ai' ? 'ai' : 'upload', sel: item.id })}
+        reuse={available === 'available' ? ops.reuse : undefined}
+        remove={ops.remove}
       />
     </div>
     <span role="status" class="visually-hidden">
-      {phase === 'upload' ? m.cover_uploading() : ''}
+      {ops.phase === 'upload' ? m.cover_uploading() : ''}
     </span>
   {:else if query.isError}
     <p class="status" role="alert">{m.playlist_cover_failed()}</p>
@@ -322,7 +174,7 @@
   {#snippet footer()}
     <p class="note">{shown?.note}</p>
     <Button onclick={() => (open = false)}>{m.cancel()}</Button>
-    <Button variant="primary" disabled={!shown?.canApply} onclick={apply}>
+    <Button variant="primary" disabled={!shown?.canApply} onclick={ops.apply}>
       {m.cover_apply()}
     </Button>
   {/snippet}

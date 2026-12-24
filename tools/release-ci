@@ -15,6 +15,12 @@
 #   tools/release-ci package <version> <arch> <binary> <dir>
 #                                                        <dir>/melodico-<version>-<arch>-linux.tar.gz with the
 #                                                        binary, LICENSE, README and the examples of deploy/
+#   tools/release-ci build <version>                     target/release/melodico, compiled in a container of
+#                                                        BUILD_IMAGE so that it needs glibc MAX_GLIBC at most;
+#                                                        then checks its version, commit and glibc. Needs Docker
+#                                                        and web/build; the commit is BUILD_COMMIT, else git's
+#   tools/release-ci glibc <binary> <max>                the highest glibc version that <binary> needs; fails
+#                                                        above <max>
 set -euo pipefail
 shopt -s inherit_errexit
 cd "$(dirname "$0")/.."
@@ -23,7 +29,22 @@ die() {
   echo "release-ci: $*" >&2
   exit 1
 }
-usage() { die "usage: tools/release-ci version|image-tags|notes|docker-hub-login|copy-image|package ... (see the head of the script)"; }
+usage() { die "usage: tools/release-ci version|image-tags|notes|docker-hub-login|copy-image|package|build|glibc ... (see the head of the script)"; }
+# The base of the release binary and its glibc: the archives run on Linux with this glibc or later (docs/release.md).
+BUILD_IMAGE=ubuntu:22.04 MAX_GLIBC=2.35
+# glibc_check BINARY MAX: prints the highest glibc version that BINARY needs, "none" without glibc; fails when MAX
+# is not a version, readelf is missing, BINARY is not a file or not an ELF file, or it needs more than MAX.
+glibc_check() {
+  local need
+  [[ $2 =~ ^[0-9]+(\.[0-9]+)+$ ]] || die "not a glibc version: $2"
+  command -v readelf >/dev/null || die "readelf is missing: install binutils"
+  [ -f "$1" ] || die "$1: not a file"
+  readelf -h "$1" >/dev/null 2>&1 || die "$1 is not an ELF file"
+  need=$(readelf -V -W "$1" | { grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' || true; } | sed 's/^GLIBC_//' | sort -uV | tail -n1)
+  echo "$1 needs glibc ${need:-none}"
+  [ -z "$need" ] || [ "$(printf '%s\n' "$need" "$2" | sort -V | tail -n1)" = "$2" ] ||
+    die "$1 needs glibc $need, more than $2"
+}
 # The manifest of an image as JSON: its digest, and the digest and platform of each image in it.
 manifest() { docker buildx imagetools inspect --format '{{json .Manifest}}' "$1"; }
 image_tags() {
@@ -84,6 +105,31 @@ case $cmd in
       done
       echo "$tag $want"
     done
+    ;;
+  build)
+    [ $# -eq 1 ] || usage
+    # The container has no git: build.rs takes the commit that melodico --version shows from BUILD_COMMIT.
+    BUILD_COMMIT=${BUILD_COMMIT:-$(git rev-parse --short=12 HEAD)}
+    export BUILD_COMMIT
+    # Root in the container: the files of target/ go back to the owner of the checkout, also after a failure.
+    docker run --rm -i -v "$PWD:/src" -w /src -e BUILD_COMMIT -e CARGO_TERM_COLOR -e SQLX_OFFLINE=true \
+      "$BUILD_IMAGE" bash -euo pipefail <<'EOF'
+trap 'chown -R --reference=. target 2>/dev/null || true' EXIT
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+apt-get install -y -qq --no-install-recommends ca-certificates curl gcc libc6-dev >/dev/null
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain none
+PATH=$HOME/.cargo/bin:$PATH
+# The toolchain of rust-toolchain.toml.
+rustup toolchain install
+cargo build --release --locked -p melodico-server
+EOF
+    target/release/melodico --version | grep -F "melodico $1 ($BUILD_COMMIT)"
+    glibc_check target/release/melodico "$MAX_GLIBC"
+    ;;
+  glibc)
+    [ $# -eq 2 ] || usage
+    glibc_check "$@"
     ;;
   package)
     [ $# -eq 4 ] || usage

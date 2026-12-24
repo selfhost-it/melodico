@@ -107,3 +107,34 @@ async fn the_status_tells_whether_the_watcher_runs() {
     stop.send(()).unwrap();
     watching.await.unwrap();
 }
+
+#[tokio::test]
+async fn removing_only_the_watched_cover_updates_its_album_without_walking_tracks() {
+    let lib = Lib::new().await;
+    lib.add("B/01.flac", 440, 1, &tags("Uno", "X", "B"));
+    let image = lib.path("B/FrOnT.PNG");
+    synthlib::image::write("#20a020", &image).unwrap();
+    lib.scan().await;
+    let covered = "SELECT count(*) FROM albums WHERE cover_source = 'folder'";
+    assert_eq!(lib.count(covered).await, 1);
+
+    let watcher = Watcher::start(lib.root.clone(), jobs(&lib).await)
+        .await
+        .unwrap();
+    let mut events = lib.events.subscribe();
+    std::fs::remove_file(image).unwrap();
+    let finished = async { while events.recv().await.unwrap().name != "job.finished" {} };
+    let error = tokio::time::timeout(Duration::from_secs(10), watcher.run(finished))
+        .await
+        .expect("watcher did not finish the scan");
+    assert!(error.is_none());
+    let last = melodico_scanner::job::state(&lib.db)
+        .await
+        .unwrap()
+        .last
+        .unwrap();
+    assert_eq!(last.state, "done");
+    assert_eq!(last.counters["files"], 0);
+    let empty = "SELECT count(*) FROM albums WHERE cover_source = 'none' AND cover_hash IS NULL";
+    assert_eq!(lib.count(empty).await, 1);
+}

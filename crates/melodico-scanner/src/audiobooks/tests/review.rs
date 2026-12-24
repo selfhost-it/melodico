@@ -48,6 +48,7 @@ fn track_zero_and_numbered_suffix_are_sorted_before_track_one() {
         root.path(),
         Path::new("ffprobe"),
         &crate::Scope::Full,
+        crate::audiobooks::Cache::default(),
         || false,
     );
     let paths: Vec<_> = catalog.books[0]
@@ -90,6 +91,7 @@ fn reads_private_mp4_ilst_atoms_from_the_probe() {
         root.path(),
         Path::new("ffprobe"),
         &crate::Scope::Full,
+        crate::audiobooks::Cache::default(),
         || false,
     );
     let meta = &catalog.books[0].meta;

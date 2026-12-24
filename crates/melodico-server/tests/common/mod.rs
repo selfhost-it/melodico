@@ -4,6 +4,7 @@
 
 #![allow(dead_code, reason = "each test crate uses part of the harness")]
 
+pub mod http;
 pub mod idp;
 mod launch;
 pub mod library;
@@ -330,16 +331,11 @@ impl TestApp {
 
     /// A new key of an app of the user of `client`, a client of [`TestApp::user`]: its id and the key.
     pub async fn app_key(&self, client: &reqwest::Client) -> (i64, String) {
-        let created: serde_json::Value = client
-            .post(self.url("/api/me/app-keys"))
-            .header("sec-fetch-site", "same-origin")
-            .json(&serde_json::json!({ "name": "Telefono" }))
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
+        let body = serde_json::json!({ "name": "Telefono" });
+        let path = "/api/me/app-keys";
+        let (status, created) =
+            http::send_json(self, client, reqwest::Method::POST, path, Some(body)).await;
+        assert_eq!(status, 201);
         let key = created["key"].as_str().unwrap().to_owned();
         (created["id"].as_i64().unwrap(), key)
     }

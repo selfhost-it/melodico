@@ -1,0 +1,45 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT a.id AS \"id!\", f.path AS dir,\n                  json_extract(a.file_values, '$.cover_stamp') AS \"stamp?: String\"\n           FROM albums a JOIN folders f ON f.id = a.folder_id\n           WHERE a.id IN (\n               SELECT al.id FROM json_each(?) AS d CROSS JOIN folders AS dir\n               CROSS JOIN albums AS al ON al.folder_id = dir.id\n               WHERE dir.path = d.value OR (dir.path >= d.value || '/' AND dir.path < d.value || '0')\n               UNION ALL\n               SELECT owner.id FROM json_each(?) AS p\n               CROSS JOIN folders AS parent ON parent.path = p.value\n               CROSS JOIN albums AS owner ON owner.folder_id = parent.id\n               UNION ALL SELECT value FROM json_each(?)\n           )",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "dir",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "folders",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "stamp?: String",
+        "ordinal": 2,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "fbfaf80508fd41877f80f98e86f9634deadc9a6a85928a022cf0b5682d02d129"
+}

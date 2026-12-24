@@ -138,3 +138,57 @@ async fn stopping_stats_freezes_only_the_rhythm_and_week() {
     assert_ne!(before["rhythm"], after["rhythm"]);
     app.stop().await;
 }
+
+/// Compare a single user's Home with the playlist shelf enabled and disabled.
+#[tokio::test]
+#[ignore = "manual timing on an idle machine"]
+async fn time_home_playlists() {
+    let app = TestApp::start().await;
+    load(&app.db).await;
+    let (anna, client) = app.user("anna", "user").await;
+    let (bruno, _) = app.user("bruno", "user").await;
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<1000)
+         INSERT INTO playlists(id, owner_id, name, shared, updated_at)
+         SELECT i, CASE WHEN i%2=0 THEN ? ELSE ? END, 'test', 1, i/3 FROM n",
+    )
+    .bind(anna)
+    .bind(bruno)
+    .execute(app.db.write())
+    .await
+    .unwrap();
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i<99)
+         INSERT INTO playlist_tracks(playlist_id, position, track_id)
+         SELECT p.id, i, 1+i%3 FROM playlists AS p CROSS JOIN n",
+    )
+    .execute(app.db.write())
+    .await
+    .unwrap();
+
+    let mut shelf = melodico_core::playlists::list(&app.db, anna).await.unwrap();
+    assert_eq!(shelf.len(), 1000);
+    shelf.retain(|p| p.mine);
+    shelf.truncate(4);
+    for music in [true, false] {
+        sqlx::query("UPDATE users SET lib_music = ? WHERE id = ?")
+            .bind(music)
+            .bind(anna)
+            .execute(app.db.write())
+            .await
+            .unwrap();
+        if !music {
+            shelf.clear();
+        }
+        let expected = serde_json::to_value(&shelf).unwrap();
+        for run in 0..=9 {
+            let start = std::time::Instant::now();
+            let (status, home) = get(&client, &app, "/api/me/home?tz=UTC").await;
+            let ms = start.elapsed().as_secs_f64() * 1000.0;
+            assert_eq!(status, 200);
+            assert_eq!(home["playlists"], expected);
+            println!("music={music} run={run} {ms:.3} ms");
+        }
+    }
+    app.stop().await;
+}

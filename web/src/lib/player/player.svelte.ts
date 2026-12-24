@@ -1,4 +1,5 @@
 import { AudioEngine, type EngineOptions } from './engine.svelte';
+import { isPlaybackActive } from './playback';
 import { Queue, type QueueTrack, type Repeat } from './queue.svelte';
 
 export type PlayerOptions = Omit<EngineOptions, 'onadvance' | 'onfailed'> & {
@@ -82,7 +83,7 @@ export class Player {
 
   /** Playing, or about to: what the Play/Pause button shows as Pause. */
   get playing(): boolean {
-    return ['playing', 'buffering', 'loading'].includes(this.engine.state);
+    return isPlaybackActive(this.engine.state);
   }
 
   /** Play/Pause: pauses a playing track, else resumes the current one. */

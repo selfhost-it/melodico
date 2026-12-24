@@ -91,11 +91,18 @@ Deezer color gets it too. A Deezer cover gets its color from the import.
 
 - `cache/images/<hash>-<size>.<ext>` in `data_dir`. The hash names the source, so a changed cover
   gets new files; the old ones go with the eviction.
-- An image is made the first time it is asked for, written to a hidden file and renamed, so a
-  request never reads half an image.
-- Each read sets the time of the file. Past the ceiling (`images.cache_max_mib`, default 2 GiB; see
-  [configuration.md](configuration.md#imagescache_max_mib)) the images used least recently go until
-  the cache is at 90% of it.
+- Concurrent requests for the same hash, size and format share one render. The first request
+  writes a hidden file and renames it. The others read the complete file without taking a
+  render slot. Each waiting request checks the cache once when its turn arrives. If the
+  previous request failed or the file was evicted, the next request can try its own source.
+- The rename and byte count change together with respect to eviction, including when a file
+  replaces an existing variant. Other variants can load, render and write their hidden files
+  in parallel.
+- Each read updates the modification time through the same open file. If another request
+  evicts the image during the read, the update still applies to the file that was read.
+  Past the ceiling (`images.cache_max_mib`, default 2 GiB, see
+  [configuration.md](configuration.md#imagescache_max_mib)), the images used least recently
+  go until the cache is at 90% of it.
 - The cache can be deleted at any time: the images are made again.
 - `melodico_cache_bytes{cache="images"}` gives its size ([metrics.md](metrics.md)). The radio logos
   in `cache/images/radio/` are apart and do not count.

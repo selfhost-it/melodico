@@ -1,9 +1,8 @@
 use serde_json::Value;
 
-use super::metadata::File;
-
+#[derive(serde::Deserialize, serde::Serialize)]
 pub(super) struct Chapter {
-    pub title: String,
+    pub title: Option<String>,
     pub start: i64,
     pub end: i64,
 }
@@ -37,31 +36,30 @@ fn title(tags: &Value) -> Option<String> {
     })
 }
 
-/// Chapter positions in a file's timeline. Chapter numbers in fallback labels are relative to the
-/// whole book, even when preceding files already contain embedded chapters.
-pub(super) fn read(file: &File, first_index: i64) -> Vec<Chapter> {
-    let duration = file.read.audio.duration_ms;
-    let mut chapters: Vec<_> = file.extra["chapters"]
+pub(super) fn parse(extra: &Value, duration: i64, fallback: Option<String>) -> Vec<Chapter> {
+    let mut chapters: Vec<_> = extra["chapters"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|raw| {
             let start = milliseconds(&raw["start_time"])?;
             let end = milliseconds(&raw["end_time"])?.min(duration);
-            (start < end).then(|| (start, end, title(&raw["tags"])))
+            (start < end).then(|| Chapter {
+                start,
+                end,
+                title: title(&raw["tags"]),
+            })
         })
         .collect();
     if chapters.is_empty() {
-        chapters.push((0, duration, file.read.tags.title.clone()));
+        chapters.push(Chapter {
+            start: 0,
+            end: duration,
+            title: fallback,
+        });
     }
-    chapters.sort_by_key(|(start, _, _)| *start);
-    (first_index..)
-        .zip(chapters)
-        .map(|(index, (start, end, title))| Chapter {
-            title: title.unwrap_or_else(|| format!("Capitolo {}", index + 1)),
-            // An unmarked intro belongs to this file's first chapter.
-            start: if index == first_index { 0 } else { start },
-            end,
-        })
-        .collect()
+    chapters.sort_by_key(|chapter| chapter.start);
+    // An unmarked intro belongs to this file's first chapter.
+    chapters[0].start = 0;
+    chapters
 }

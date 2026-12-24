@@ -1,14 +1,14 @@
 import { createQuery } from '@tanstack/svelte-query';
 import type { components } from '../api/schema';
 import { api } from '../api';
-import { booksKey } from '../audiobooks/api';
+import { booksEnabled, booksKey } from '../audiobooks/api';
 
 export const authorsKey = [...booksKey, 'authors'];
 
 export function authorsQuery(enabled = () => true) {
   return createQuery(() => ({
     queryKey: authorsKey,
-    enabled: enabled(),
+    enabled: booksEnabled(enabled()),
     queryFn: async ({ signal }) =>
       (await api.GET('/api/audiobooks/authors', { signal })).data!.items
   }));
@@ -22,9 +22,21 @@ export function authorQuery(id: () => number, enabled: () => boolean) {
     const path = { id: id() };
     return {
       queryKey: [...authorsKey, path.id],
-      enabled: enabled(),
+      enabled: booksEnabled(enabled()),
       queryFn: async ({ signal }) =>
         (await api.GET('/api/audiobooks/authors/{id}', { params: { path }, signal })).data!
+    };
+  });
+}
+
+export function similarQuery(id: () => number, enabled: () => boolean) {
+  return createQuery(() => {
+    const path = { id: id() };
+    return {
+      queryKey: [...authorsKey, path.id, 'similar'],
+      enabled: booksEnabled(enabled()),
+      queryFn: async ({ signal }) =>
+        (await api.GET('/api/audiobooks/authors/{id}/similar', { params: { path }, signal })).data!
     };
   });
 }
@@ -52,7 +64,7 @@ export function authorMetadataQuery(id: () => number, enabled: () => boolean) {
     const path = { id: id() };
     return {
       queryKey: [...authorsKey, path.id, 'metadata'],
-      enabled: enabled(),
+      enabled: booksEnabled(enabled()),
       queryFn: async ({ signal }) =>
         (await api.GET('/api/audiobooks/authors/{id}/metadata', { params: { path }, signal })).data!
     };

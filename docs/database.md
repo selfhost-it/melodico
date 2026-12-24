@@ -14,7 +14,10 @@ melodico keeps library data, per-user data and the settings edited in the UI in 
   writes. Open every write transaction with it: a deferred `BEGIN` reads first, and its first write fails
   with `SQLITE_BUSY_SNAPSHOT` ("database is locked") when another process wrote in between.
 - `db.read()`: 4 read-only connections, whatever the number of CPU cores. In WAL mode the writer does not
-  block them.
+  block them. Subsonic searches spanning multiple song batches read those batches and their credits
+  in one transaction. At most two such transactions can run at once, leaving the other two connections
+  for ordinary reads. A search waits for its turn before taking a connection and releases the reader
+  before sending the response.
 
 Every connection sets these pragmas:
 

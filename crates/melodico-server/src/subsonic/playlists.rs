@@ -3,16 +3,13 @@
 //! by others; a smart playlist, computed with the data of its owner, and one of another user are
 //! read-only: changing them is error 50. See docs/subsonic.md, "Playlists".
 
-use std::collections::HashMap;
-
 use melodico_core::access::Permission;
-use melodico_core::catalog::{self, Song};
-use melodico_core::playlists::{self, Changed, Edit, Playlist, Summary};
-use melodico_core::users;
-use serde_json::{Value, json};
+use melodico_core::catalog;
+use melodico_core::playlists::{self, Changed, Edit};
+use serde_json::Value;
 
 use super::ids::{Id, songs as song_ids};
-use super::response::{Code, Error, Payload, Reply, object, payload};
+use super::response::{Code, Error, Payload, Reply, object};
 use super::{Params, items};
 use crate::AppState;
 use crate::auth::CurrentUser;
@@ -47,25 +44,10 @@ fn playlist_id(params: &Params, name: &str) -> Result<i64, Error> {
     }
 }
 
-/// The usernames of the owners of `list`.
-async fn owners(state: &AppState, list: &[Summary]) -> Result<HashMap<i64, String>, Error> {
-    let mut names = HashMap::new();
-    for owner in list.iter().map(|p| p.owner_id) {
-        if names.contains_key(&owner) {
-            continue;
-        }
-        let user = users::by_id(&state.db, owner).await;
-        if let Some(user) = user.map_err(Error::internal)? {
-            names.insert(owner, user.username);
-        }
-    }
-    Ok(names)
-}
-
 /// `getPlaylists`: the playlists of the user and those shared by others, the last changed first.
 pub(super) async fn list(state: &AppState, user: i64) -> Reply {
     let list = playlists::list(&state.db, user).await?;
-    let owners = owners(state, &list).await?;
+    let owners = playlists::owner_usernames(&state.db, &list).await?;
     let playlist: Vec<Value> = list
         .iter()
         .map(|p| {
@@ -74,41 +56,24 @@ pub(super) async fn list(state: &AppState, user: i64) -> Reply {
             items::playlist(p, owner, p.track_count, p.duration_ms)
         })
         .collect();
-    Ok(payload(json!({ "playlists": { "playlist": playlist } })))
-}
-
-/// The playlist `id` as `user` sees it, its songs that are available, in order (of a smart
-/// playlist, the first [`SMART_MAX`] now), and the position of each in the playlist.
-async fn entries(
-    state: &AppState,
-    user: i64,
-    id: i64,
-) -> Result<(Playlist, Vec<Song>, Vec<i64>), Error> {
-    let page = playlists::page(&state.db, user, id, 0, SMART_MAX).await?;
-    let ids: Vec<i64> = page.tracks.iter().map(|e| e.track_id).collect();
-    let songs = catalog::songs(&state.db, user, &ids).await?;
-    // `songs` keeps the order of `ids` and leaves out a missing track every time it comes.
-    let mut found = songs.iter().peekable();
-    let positions = page
-        .tracks
-        .iter()
-        .filter(|e| found.next_if(|s| s.id == e.track_id).is_some())
-        .map(|e| e.position)
-        .collect();
-    Ok((page, songs, positions))
+    let playlists = object([("playlist", playlist.into())]);
+    Ok(object([("playlists", playlists.into())]))
 }
 
 /// The playlist `id` with its songs, as `user` sees it: a `PlaylistWithSongs`.
 async fn with_songs(state: &AppState, user: i64, id: i64) -> Reply {
-    let (page, songs, _) = entries(state, user, id).await?;
-    let owners = owners(state, std::slice::from_ref(&page.summary)).await?;
-    let owner = owners
-        .get(&page.summary.owner_id)
-        .map_or("", String::as_str);
+    let (summary, ids) = playlists::song_ids(&state.db, user, id, SMART_MAX).await?;
+    let songs = catalog::songs(&state.db, user, &ids).await?;
+    let owners = playlists::owner_usernames(&state.db, std::slice::from_ref(&summary)).await?;
+    let owner = owners.get(&summary.owner_id).map_or("", String::as_str);
     let count = i64::try_from(songs.len()).unwrap_or(i64::MAX);
     let duration = songs.iter().map(|s| s.duration_ms).sum();
-    let mut playlist = items::playlist(&page.summary, owner, count, duration);
-    playlist["entry"] = songs.iter().map(items::song).collect::<Vec<_>>().into();
+    let mut playlist = items::playlist(&summary, owner, count, duration);
+    playlist["entry"] = songs
+        .into_iter()
+        .map(|song| items::song(&song))
+        .collect::<Vec<_>>()
+        .into();
     Ok(object([("playlist", playlist)]))
 }
 
@@ -187,7 +152,7 @@ pub(super) async fn update(state: &AppState, me: &CurrentUser, params: &Params) 
     let mut remove = Vec::new();
     if !indexes.is_empty() {
         // The apps count the songs they got: a missing track is not one of them.
-        let (_, _, positions) = entries(state, user, id).await?;
+        let positions = playlists::available_positions(&state.db, user, id).await?;
         for index in indexes {
             let position = positions.get(index).copied();
             remove.push(

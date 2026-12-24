@@ -61,17 +61,11 @@ async fn send(
     path: &str,
     body: Option<Value>,
 ) -> (u16, Value) {
-    let mut request = client
-        .request(method.parse().unwrap(), app.url(path))
-        .header("sec-fetch-site", "same-origin");
-    if let Some(body) = body {
-        request = request.json(&body);
-    }
-    let response = request.send().await.unwrap();
+    let response = common::http::send(app, client, method.parse().unwrap(), path, body).await;
     let status = response.status().as_u16();
     let text = response.text().await.unwrap();
     assert!(!text.contains(KEY) && !text.contains(WRONG), "{text}");
-    (status, serde_json::from_str(&text).unwrap_or(Value::Null))
+    (status, serde_json::from_str(&text).unwrap())
 }
 
 fn row<'a>(connections: &'a Value, name: &str) -> &'a Value {

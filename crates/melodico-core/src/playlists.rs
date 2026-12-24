@@ -20,7 +20,10 @@ pub use cover::{
     collage_playlists, cover, cover_files, set_collage,
 };
 pub use played::played;
-pub use read::{Entry, PAGE, Playlist, Summary, list, page, recent_mine, show};
+pub use read::{
+    Entry, PAGE, Playlist, Summary, available_positions, list, owner_usernames, page, recent_mine,
+    show, song_ids,
+};
 pub use tracks::{MAX_TRACKS, add, move_to, remove, replace};
 pub use write::{Edit, copy, create, create_with, delete, update, update_with};
 

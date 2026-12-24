@@ -171,9 +171,3 @@ export function playlistShelf<P, M>({
     createLast
   };
 }
-
-/** Keep the order supplied by each status query. A book may change status between requests. */
-export function shelfBooks<T extends { id: number }>(current: T[], fresh: T[], finished: T[]): T[] {
-  const books = [...current, ...fresh, ...finished];
-  return books.filter((b, i) => books.findIndex((item) => item.id === b.id) === i).slice(0, 7);
-}

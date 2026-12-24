@@ -29,7 +29,10 @@ export function listened(book: Audiobook): number {
 }
 
 /** Series first. Missing volume numbers and years go after known values. */
-export function bookOrder(a: Audiobook, b: Audiobook): number {
+export function bookOrder(
+  a: components['schemas']['AudiobookTitle'],
+  b: components['schemas']['AudiobookTitle']
+): number {
   if (a.series === null && b.series !== null) return 1;
   if (b.series === null && a.series !== null) return -1;
   return (

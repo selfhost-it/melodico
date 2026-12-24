@@ -33,18 +33,24 @@
   // Where the track is in each manual playlist of the user: one page per playlist, while open.
   const holding = createQuery(() => ({
     queryKey: [...keys.playlists, 'holding', trackId, manual.map((p) => p.id)],
-    queryFn: async () => {
-      const pages = await Promise.all(
-        manual.map((p) => api.GET('/api/playlists/{id}', { params: { path: { id: p.id } } }))
+    queryFn: async ({ signal }) => {
+      const track = trackId;
+      const entries = await Promise.all(
+        manual.map(async ({ id }) => {
+          const { data } = await api.GET('/api/playlists/{id}', {
+            signal,
+            params: { path: { id } }
+          });
+          const positions = (data?.tracks ?? [])
+            .filter((e) => e.track_id === track)
+            .map((e) => e.position);
+          return [id, positions] as const;
+        })
       );
-      return Object.fromEntries(
-        pages.map(({ data }, i) => [
-          manual[i].id,
-          (data?.tracks ?? []).filter((e) => e.track_id === trackId).map((e) => e.position)
-        ])
-      ) as Record<number, number[]>;
+      return Object.fromEntries(entries) as Record<number, number[]>;
     },
-    enabled: trackId !== undefined && lists.isSuccess
+    // The cached list stays successful while its account check is paused.
+    enabled: trackId !== undefined && lists.isEnabled && lists.isSuccess
   }));
 
   const ids = async () =>

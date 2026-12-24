@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import type { components } from '../src/lib/api/schema';
 import { newUser } from './accounts';
 import { expect } from './fixtures';
+import { fakeArtwork, providerInfo } from './provider-fake';
 
 type Schema = components['schemas'];
 export const plot = 'La luce del faro taglia la nebbia. Una barca appare fra le onde. '
@@ -31,24 +32,9 @@ export async function fakeLibrary(page: Page, enabled = true, covered = false, s
   const provider = { failCover: false, plot };
   let savedPlot = plot;
   let saved: Schema['AudiobookImport'] | null = null;
-  await page.route('**/api/server/info', async (route) => {
-    const response = await route.fetch();
-    const json = await response.json();
-    await route.fulfill({
-      response,
-      json: {
-        ...json,
-        secure_context: secure,
-        features: { ...json.features, openlibrary: enabled }
-      }
-    });
-  });
-  await page.route('**/api/audiobooks/*/cover?**', (route) =>
-    route.fulfill({ contentType: 'image/png', path: 'static/icon-192.png' })
-  );
-  await page.route('**/api/openlibrary/covers/*?**', (route) =>
-    route.fulfill({ contentType: 'image/png', path: 'static/icon-192.png' })
-  );
+  await providerInfo(page, 'openlibrary', enabled, secure);
+  await page.route('**/api/audiobooks/*/cover?**', fakeArtwork);
+  await page.route('**/api/openlibrary/covers/*?**', fakeArtwork);
   await page.route(/\/api\/audiobooks\/\d+$/, async (route) => {
     const response = await route.fetch();
     const json = await response.json();

@@ -118,22 +118,26 @@ impl Images {
         let internal = |e: &dyn fmt::Display| Error::Internal(e.to_string());
         let cache = self.cache.clone();
         let name = format!("{hash}-{size}.{}", format.extension());
-        let cached = tokio::task::spawn_blocking({
+        let read = || {
             let (cache, name) = (cache.clone(), name.clone());
-            move || cache.read(&name)
-        });
-        if let Some(bytes) = cached.await.map_err(|e| internal(&e))? {
+            tokio::task::spawn_blocking(move || cache.read(&name))
+        };
+        if let Some(bytes) = read().await.map_err(|e| internal(&e))? {
+            return Ok(bytes);
+        }
+        let writer = cache.writer(&name).await;
+        // A previous producer may have filled the cache. Check once at the head of the
+        // queue, before taking a miss permit. Only this writer can publish the variant now.
+        if let Some(bytes) = read().await.map_err(|e| internal(&e))? {
             return Ok(bytes);
         }
         // A request dropped while it waits here starts no work.
         let turn = self.misses.clone().acquire_owned().await;
         let turn = turn.map_err(|e| internal(&e))?;
         tokio::task::spawn_blocking(move || {
+            // A cancelled request leaves both guards with the work until publication.
+            let _writer = writer;
             let _turn = turn;
-            // Another request may have made it meanwhile.
-            if let Some(bytes) = cache.read(&name) {
-                return Ok(bytes);
-            }
             let source = load().map_err(Error::Source)?;
             let bytes = render::render(&source, size, format)?;
             cache.store(&name, &bytes);

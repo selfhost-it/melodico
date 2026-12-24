@@ -16,9 +16,9 @@ export function currentAlbum(): number | undefined {
  */
 export function nowOf(id: number, current: number | undefined): Now {
   if (id !== current) return undefined;
-  const state = appPlayer().engine.state;
-  if (state === 'playing' || state === 'buffering' || state === 'loading') return 'playing';
-  return state === 'paused' ? 'paused' : undefined;
+  const player = appPlayer();
+  if (player.playing) return 'playing';
+  return player.engine.state === 'paused' ? 'paused' : undefined;
 }
 
 /** The play button of an album: pauses or resumes the album that plays, else plays it. */

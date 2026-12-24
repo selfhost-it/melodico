@@ -137,9 +137,19 @@ pub(crate) async fn count(db: &Db, summary: &mut Summary) -> Result<(), Error> {
 
 /// The first tracks of the smart playlist `id` of `owner` now, for its collage.
 pub(crate) async fn collage_tracks(db: &Db, id: i64, owner: i64) -> Result<Vec<i64>, Error> {
+    ordered_ids(db, id, owner, COLLAGE).await
+}
+
+/// Evaluate the owner's rules without building the web track models.
+pub(crate) async fn ordered_ids(
+    db: &Db,
+    id: i64,
+    owner: i64,
+    count: i64,
+) -> Result<Vec<i64>, Error> {
     let (_, smart) = stored(db, id).await?;
     let ctx = Context::today(owner, id);
-    Ok(evaluate(db, ctx, &smart, 0, COLLAGE).await?.ids)
+    Ok(evaluate(db, ctx, &smart, 0, count).await?.ids)
 }
 
 /// What the rules `def` of `user` give now, with their tracks from `offset`, at most `count`:

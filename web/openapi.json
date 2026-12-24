@@ -1873,7 +1873,8 @@
                 "author",
                 "recent",
                 "added",
-                "duration"
+                "duration",
+                "home"
               ]
             }
           },
@@ -1891,6 +1892,26 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "author_id",
+            "in": "query",
+            "description": "Books crediting this author, in any position.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "related_to",
+            "in": "query",
+            "description": "Books in the same series or crediting the first author of this book, including itself.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -2314,6 +2335,50 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OpenLibraryAuthorSearch"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/audiobooks/authors/{id}/similar": {
+      "get": {
+        "tags": [
+          "audiobooks"
+        ],
+        "summary": "Authors who share a genre, their matching book counts and titles for locale-aware portraits.",
+        "operationId": "audiobooks_similar_authors",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AudiobookSimilarAuthor"
+                  }
                 }
               }
             }
@@ -6970,6 +7035,156 @@
         }
       }
     },
+    "/api/tracks/count": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Count the tracks matching the list filters. Sort and pagination are ignored.",
+        "operationId": "tracks_count",
+        "parameters": [
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TrackSort"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Direction"
+            }
+          },
+          {
+            "name": "genre",
+            "in": "query",
+            "description": "Tracks of this genre, main or not.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "year_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "year_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "min_rating",
+            "in": "query",
+            "description": "Tracks the user rated this much or more (1 to 5): 1 for every rated track.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "favorites",
+            "in": "query",
+            "description": "Only the favorite tracks of the user.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "unplayed",
+            "in": "query",
+            "description": "Only the tracks the user never played.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "disabled",
+            "in": "query",
+            "description": "Only the tracks the user disabled.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "quality",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/QualityClass"
+            }
+          },
+          {
+            "name": "folder",
+            "in": "query",
+            "description": "Tracks below this folder of the music folder (relative, `/` between names), for \"Play\"\nin the Folders card; empty or absent for every track.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackCount"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tracks/{id}/download": {
       "get": {
         "tags": [
@@ -8463,6 +8678,46 @@
           }
         }
       },
+      "AudiobookSimilarAuthor": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "count",
+          "titles"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "sort_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "titles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AudiobookTitle"
+            }
+          }
+        }
+      },
       "AudiobookStatus": {
         "type": "string",
         "enum": [
@@ -8470,6 +8725,37 @@
           "in_progress",
           "finished"
         ]
+      },
+      "AudiobookTitle": {
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "series": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "series_index": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "title": {
+            "type": "string"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
       },
       "BackupSettings": {
         "type": "object",
@@ -14309,6 +14595,18 @@
             ],
             "format": "int64",
             "description": "The year of the track, else that of its album."
+          }
+        }
+      },
+      "TrackCount": {
+        "type": "object",
+        "required": [
+          "total"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

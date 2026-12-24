@@ -43,6 +43,16 @@ impl Scope {
         }
     }
 
+    /// One SQL parameter for any number of folders. An empty path matches the whole tree.
+    pub(crate) fn folders_json(&self) -> Option<String> {
+        match self {
+            Scope::Partial(folders) if !folders.iter().any(String::is_empty) => {
+                Some(serde_json::to_string(folders).expect("folder names serialize"))
+            }
+            _ => None,
+        }
+    }
+
     pub fn is_full(&self) -> bool {
         *self == Scope::Full
     }

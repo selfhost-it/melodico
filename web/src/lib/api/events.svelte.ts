@@ -7,6 +7,7 @@ import {
   patchTrackLists,
   type UserDataChange
 } from './queries';
+import { cancelTrackRefresh, refreshLibrary, resync } from './track-refresh';
 
 /** The state of the event stream: it feeds the "Server online" indicator. */
 export const connection = $state({ online: false });
@@ -39,14 +40,19 @@ export const live = $state({
   radio: null as RadioTitle | null
 });
 
-/** Who hears of a track disabled or enabled again (`userdata.changed`): the queue of the player. */
-export const userData: { disabled?: (id: number, disabled: boolean) => void } = {};
+/** Pending edits receive every track event. The player queue follows the disabled flag. */
+export const userData: {
+  resync?: () => void;
+  track?: (change: UserDataChange & { id: number }) => void;
+  disabled?: (id: number, disabled: boolean) => void;
+} = {};
 
-/** Applies the data of an event to `live`, and tells `userData` of a disabled track. */
+/** Applies the data of an event to `live`, and tells `userData` of track changes. */
 export function applyEvent(name: string, data: unknown): void {
   const job = data as { kind?: string; state?: string };
-  const change = data as { kind?: string; id?: number; disabled?: boolean };
+  const change = data as UserDataChange;
   if (name === 'userdata.changed' && change.kind === 'track' && change.id !== undefined) {
+    userData.track?.({ ...change, id: change.id });
     if (typeof change.disabled === 'boolean') userData.disabled?.(change.id, change.disabled);
   }
   if (name === 'job.progress' && job.kind) live.jobs[job.kind] = data as JobProgress;
@@ -89,27 +95,36 @@ export function connectEvents(
   let source: EventSource | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let delay = FIRST_DELAY;
-  let connected = false;
+  let retrying = false;
   let stopped = false;
+
+  function recover(rightsChanged: boolean) {
+    userData.resync?.();
+    resync(client, rightsChanged);
+  }
 
   function connect() {
     const current = open('/api/events');
     source = current;
     current.onopen = () => {
+      if (current !== source || stopped) return;
       connection.online = true;
       delay = FIRST_DELAY;
       // The jobs may have ended while the stream was down: the reloaded queries tell how they are.
-      if (connected) {
+      if (retrying) {
+        retrying = false;
         live.jobs = {};
-        void client.invalidateQueries();
+        recover(false);
       }
-      connected = true;
     };
     // The browser would retry on its own at a fixed pace: close and retry with backoff instead.
     current.onerror = () => {
+      if (current !== source || stopped) return;
+      // Even the first connection can fail before opening and miss events.
+      retrying = true;
+      source = undefined;
       current.close();
       connection.online = false;
-      if (stopped) return;
       timer = setTimeout(() => {
         lost();
         connect();
@@ -117,28 +132,36 @@ export function connectEvents(
       delay = Math.min(delay * 2, LAST_DELAY);
     };
     for (const [name, queryKeys] of Object.entries(invalidations)) {
+      if (name === 'userdata.changed') continue;
       current.addEventListener(name, () => {
+        if (stopped || current !== source) return;
+        if (name === 'library.changed') {
+          void refreshLibrary(client);
+          return;
+        }
         for (const queryKey of queryKeys) void client.invalidateQueries({ queryKey });
       });
     }
     // The rights of the user changed: the sidebar (`keys.me`) and any page may show something else.
-    current.addEventListener('rights.changed', () => void client.invalidateQueries());
+    current.addEventListener('rights.changed', () => {
+      if (!stopped && current === source) recover(true);
+    });
     for (const name of liveEvents) {
       current.addEventListener(name, (event) => {
+        if (stopped || current !== source) return;
         try {
           const data = JSON.parse((event as MessageEvent<string>).data);
           applyEvent(name, data);
           if (name === 'userdata.changed') {
             patchTrackLists(client, data as UserDataChange);
             patchAlbumList(client, data);
+            void refreshLibrary(client, data);
           }
           // The scanner sends no library.changed: the end of a scan, even a failed or cancelled one
           // that wrote part of its work, may have changed the library.
           if (name === 'job.finished' && (data as { kind?: string }).kind === 'scan') {
             endScan(client, data);
-            for (const queryKey of invalidations['library.changed']) {
-              void client.invalidateQueries({ queryKey });
-            }
+            void refreshLibrary(client);
           }
           // A new radio catalog; a failed update leaves the old one.
           const end = data as JobEnd;
@@ -156,6 +179,7 @@ export function connectEvents(
   return () => {
     stopped = true;
     clearTimeout(timer);
+    cancelTrackRefresh(client);
     source?.close();
     connection.online = false;
   };

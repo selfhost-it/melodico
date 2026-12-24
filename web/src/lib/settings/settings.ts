@@ -1,6 +1,6 @@
 import { createQuery } from '@tanstack/svelte-query';
 import { tick } from 'svelte';
-import { api, ApiError, keys, queryClient } from '../api';
+import { api, ApiError, body, keys, queryClient } from '../api';
 import type { components } from '../api/schema';
 import { toast } from '../components/toast.svelte';
 import { m } from '../paraglide/messages';
@@ -11,9 +11,6 @@ import { m } from '../paraglide/messages';
 export type Settings = components['schemas']['Settings'];
 export type SettingsChange = components['schemas']['SettingsChange'];
 export type ServerAdminInfo = components['schemas']['ServerAdminInfo'];
-
-/** The body of an answer: the client throws on every answer that is not ok (api/client.ts). */
-const body = <T>(answer: { data?: T }) => answer.data as T;
 
 /** `settings.changed` makes it stale. Only for an admin: anyone else gets a 403. */
 export const settingsQuery = (admin: () => boolean) =>

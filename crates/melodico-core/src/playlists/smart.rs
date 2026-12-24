@@ -13,7 +13,7 @@ use serde_json::Value;
 pub use eval::{Context, Outcome, evaluate, seed, tracks, until_midnight};
 pub use name::Names;
 pub use store::{PREVIEW, Preview, create, preview};
-pub(crate) use store::{checked, collage_tracks, columns, count, page};
+pub(crate) use store::{checked, collage_tracks, columns, count, ordered_ids, page};
 
 /// The version of the schema of the rules.
 pub const VERSION: u32 = 1;

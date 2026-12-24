@@ -4,7 +4,7 @@
   import { page } from '$app/state';
   import { createQuery } from '@tanstack/svelte-query';
   import { onDestroy, tick } from 'svelte';
-  import { catalogue, booksKey } from '../../../lib/audiobooks/api';
+  import { catalogue, booksEnabled, booksKey } from '../../../lib/audiobooks/api';
   import BookMenu from '../../../lib/audiobooks/BookMenu.svelte';
   import BookTable from '../../../lib/audiobooks/BookTable.svelte';
   import BookGrid from '../../../lib/audiobooks/BookGrid.svelte';
@@ -38,7 +38,7 @@
   const books = createQuery(() => ({
     queryKey: [...booksKey, 'catalogue'],
     queryFn: ({ signal }) => catalogue(signal),
-    enabled: allowed
+    enabled: booksEnabled(allowed)
   }));
   const query = $derived(readState(page.url.searchParams));
   const view = $derived(query.view ?? prefs.data?.book_view ?? 'grid');

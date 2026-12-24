@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
-import { newUser } from './accounts';
-import { checkA11y, expect, test } from './fixtures';
-import { tracksWithoutCovers } from './library';
+import { mute, newUser } from './accounts';
+import { checkA11y, expect, signIn, test, withoutWebAudio } from './fixtures';
+import { trackId, tracksWithoutCovers } from './library';
 
 // The page of a manual playlist: its owner, and a user who sees it shared. In Italian.
 test.use({ locale: 'it-IT' });
@@ -147,6 +147,52 @@ test('the owner shuffles the playlist, plays a row and plays it all', async ({ p
   expect(first(queue)).toBe(ids[0]);
 });
 
+test('a repeated track plays from the selected position past a missing row', async ({
+  page,
+  browserName
+}) => {
+  await newUser(page, 'pl-repeat');
+  await mute(page, browserName === 'firefox');
+  const [a, b, c] = await Promise.all(
+    ['Lungo', 'Sponda', 'Blu'].map(async (title) => ({
+      title,
+      id: await trackId(page, title)
+    }))
+  );
+  const id = await create(page, 'Ripetuti', [a, b, c, a]);
+  const path = '/api/playlists/' + id;
+  await page.route('**' + path + '?**', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const entry of json.tracks) if (entry.track_id === b.id) entry.track = null;
+    await route.fulfill({ response, json });
+  });
+  const starts: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith(path + '/played')) starts.push(request.method());
+  });
+  await page.goto('/playlists/' + id);
+  const missing = row(page, 'Brano non disponibile');
+  await expect(missing.getByRole('button', { name: /^Riproduci/ })).toHaveCount(0);
+  const actions = missing.getByRole('button', { name: /^Azioni per/ });
+  await moves(page, () => actions.press('Alt+ArrowUp'));
+  await expect(actions).toBeFocused();
+  await expect(titles(page)).toHaveText(['Brano non disponibile', a.title, c.title, a.title]);
+  const last = table(page).locator('[data-index="3"]');
+  await last.getByRole('button', { name: /^Azioni per/ }).press('Enter');
+  await expect(page.getByRole('menuitem', { name: 'Sposta giù' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  const played = page.waitForResponse('**' + path + '/played');
+  const queue = await queued(page, () =>
+    last.getByRole('button', { name: 'Riproduci Lungo' }).press('Enter')
+  );
+  expect((await played).status()).toBe(204);
+  expect(queue.track_ids).toEqual([a.id, c.id, a.id]);
+  expect(queue.current_index).toBe(2);
+  await checkA11y(page);
+  expect(starts).toEqual(['POST']);
+});
+
 test('the owner takes a track out, takes it back, and drags another', async ({ page }) => {
   await newUser(page, 'pl-remove');
   const [a, b, c] = await someTracks(page, 3);
@@ -227,7 +273,8 @@ test.describe('a deleted playlist', () => {
 
 test('another user sees the shared playlist read-only and saves a copy', async ({
   page,
-  browser
+  browser,
+  browserName
 }) => {
   await newUser(page, 'pl-sharer');
   const tracks = await tracksWithoutCovers(page, 2);
@@ -243,6 +290,8 @@ test('another user sees the shared playlist read-only and saves a copy', async (
   ).display_name;
 
   const context = await browser.newContext({ locale: 'it-IT' });
+  // It plays the playlist: the fixtures do not reach a context of its own.
+  if (browserName === 'webkit') await context.addInitScript(withoutWebAudio);
   const other = await context.newPage();
   await newUser(other, 'pl-viewer');
   await other.goto(`/playlists/${id}`);
@@ -262,4 +311,52 @@ test('another user sees the shared playlist read-only and saves a copy', async (
   await expect(other).not.toHaveURL(new RegExp(`/playlists/${id}$`));
   await expect(other.getByText(/^Creata da te · 2 brani · /)).toBeVisible();
   await context.close();
+});
+
+test('listen-only owner loses editing on the open page and cannot move tracks', async ({
+  page,
+  request
+}) => {
+  await newUser(page, 'pl-rights');
+  const me = await (await page.request.get('/api/auth/me')).json();
+  const tracks = await someTracks(page, 2);
+  const id = await create(page, 'Brani miei', tracks);
+  const connected = page.waitForResponse('**/api/events');
+  await page.goto('/playlists/' + id);
+  await connected;
+  const rows = table(page).locator('[data-index]');
+  const actions = table(page).getByRole('button', { name: /^Azioni per/ });
+  await expect(actions).toHaveCount(2);
+  await expect(rows.first()).toHaveAttribute('draggable', 'true');
+  await signIn({ request });
+  const role = async (role: 'listener' | 'user') => {
+    const changed = await request.patch('/api/admin/users/' + me.id, {
+      headers: origin,
+      data: { role }
+    });
+    expect(changed.status()).toBe(204);
+  };
+  await role('listener');
+  await expect(page.getByRole('button', { name: 'Cambia copertina' })).toHaveCount(0);
+  await expect(actions).toHaveCount(0);
+  await expect(rows.first()).toHaveAttribute('draggable', 'false');
+  await expect(page.getByRole('button', { name: 'Aggiungi brani' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Azioni', exact: true })).toHaveCount(0);
+  const attempted: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/move')) attempted.push(request.url());
+  });
+  const play = rows.first().getByRole('button', { name: /^Riproduci/ });
+  await expect(play).toBeEnabled();
+  await play.press('Alt+ArrowDown');
+  await rows.first().locator('.name').dragTo(rows.last().locator('.name'), { steps: 10 });
+  await checkA11y(page);
+  expect(attempted).toEqual([]);
+  await expect(titles(page)).toHaveText(tracks.map((track) => track.title));
+  await role('user');
+  await expect(actions).toHaveCount(2);
+  await expect(rows.first()).toHaveAttribute('draggable', 'true');
+  await moves(page, () => play.press('Alt+ArrowDown'));
+  await expect(titles(page)).toHaveText(tracks.map((track) => track.title).reverse());
+  expect(attempted).toHaveLength(1);
 });

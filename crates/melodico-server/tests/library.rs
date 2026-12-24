@@ -10,12 +10,7 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 async fn send(app: &TestApp, client: &reqwest::Client, method: Method) -> reqwest::Response {
-    client
-        .request(method, app.url("/api/library/scan"))
-        .header("sec-fetch-site", "same-origin")
-        .send()
-        .await
-        .unwrap()
+    common::http::send(app, client, method, "/api/library/scan", None).await
 }
 
 #[tokio::test]
@@ -75,22 +70,19 @@ async fn a_scan_of_one_folder_leaves_the_others_as_they_are() {
     std::fs::remove_dir_all(music.join("Nina Simone")).unwrap();
     let (_, admin) = app.user("admin-of-folders", "admin").await;
     let post = |folder: &'static str| {
-        admin
-            .post(app.url("/api/library/scan"))
-            .header("sec-fetch-site", "same-origin")
-            .json(&json!({ "folder": folder }))
-            .send()
+        let body = json!({ "folder": folder });
+        common::http::send(&app, &admin, Method::POST, "/api/library/scan", Some(body))
     };
     for (folder, status, code) in [
         ("../outside", 400, "invalid_path"),
         ("Nobody", 404, "not_found"),
     ] {
-        let refused = post(folder).await.unwrap();
+        let refused = post(folder).await;
         assert_eq!(refused.status(), status, "{folder}");
         let error: Value = refused.json().await.unwrap();
         assert_eq!(error["error"]["code"], code, "{folder}");
     }
-    let started = post("Miles Davis/").await.unwrap();
+    let started = post("Miles Davis/").await;
     assert_eq!(started.status(), 202);
     let id = started.json::<Value>().await.unwrap()["job_id"].clone();
     let begin = Instant::now();

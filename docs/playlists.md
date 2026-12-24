@@ -32,7 +32,7 @@ Migrations `0014_playlists`, `0039_playlist_covers` and `0047_playlist_plays` co
 | --- | --- |
 | See the list and the page, record a play | A user with the music library: their own playlists and the shared ones |
 | Create, "Salva una copia" | A contributor (admin or user) with the music library; a listener gets 403 `listener_readonly` |
-| Rename, describe, delete, change the tracks | The owner. Another user gets 403 `not_owner` on a shared playlist, 404 `not_found` on one that is not shared |
+| Rename, describe, delete, change the tracks | The owner with a contributor role. Another user gets 403 `not_owner` on a shared playlist, 404 `not_found` on one that is not shared |
 | Manage covers and see saved images | The owner or an admin with access to a shared playlist. Other readers see only the chosen cover |
 | Share, or stop sharing (`shared`) | The owner with the permission `share_playlists` ([permissions.md](permissions.md)); without it, 403 `forbidden_permission` |
 
@@ -87,16 +87,25 @@ playlists with the same image share the file.
   available tracks, in the order of the playlist, in a 2×2 grid; with fewer than four albums, the
   cover of the first alone. Each cover is cut to its central square. Albums without a cover, or
   whose cover file cannot be read, are skipped; without any, `cover_hash` is null and the web app
-  shows a placeholder. The code: `melodico_media::images::playlist` and
+  shows a placeholder. The worker keeps the first source until it knows the layout. It can
+  then use it at full resolution without reading it twice. It reads other sources one at a
+  time and uses a background decode slot for each tile. When fewer than four candidates
+  remain including the first readable cover, that cover alone is sufficient.
+  See `melodico_media::images::playlist` and
   `crates/melodico-server/src/playlists/collages.rs`.
-- The collage is made in the background: each change of the tracks, a copy, "Collage" and a delete
-  ask for it, and it is made once the playlist has had no change for 1 s (at most 10 s while changes
-  go on). Then `playlist.changed` tells the views. Every collage is also asked for at start (a stop
-  may lose one that was waiting, and playlists from older versions have none) and after each scan,
-  which can mark tracks missing or change the cover of an album. The worker keeps, for each collage
-  it made since the start, the hash of its album covers: when they are the same and the file is
-  still there, it reuses that collage without decoding the covers again, so the partial scans of
-  the file watcher cost little. An unchanged collage changes nothing.
+- A track change, a copy, choosing "Collage" or deleting a playlist queues its ID for the
+  background worker. It keeps each pending ID once. The batch is due after one quiet second
+  or ten seconds from its first change, whichever comes first. If the worker is still busy,
+  it takes the batch as soon as it finishes the current round. Changes during rendering or
+  cleanup go into the next batch, even for the playlist being processed. A changed cover
+  sends `playlist.changed` to its viewers.
+- The worker checks all collages at startup to recover pending changes and fill missing covers.
+  It also checks them after each scan, which can mark tracks missing or change an album cover.
+  After a successful read of the sources, the worker keeps a hash of the inputs. If the hash
+  matches and the file still exists, it reuses the collage without decoding the covers again.
+  When a source cannot be read, the worker publishes the result from the remaining covers
+  and retries on the next check even if the hashes are unchanged. An unchanged collage sends
+  no event.
 - A smart playlist makes its collage from the albums of the first 500 tracks its rules
   give now, with the data of its owner: when it is created, when its rules are saved, and at each
   local midnight, when every collage is asked for again, since its tracks change with the date.
@@ -160,20 +169,27 @@ playlists is in [smart-playlists.md](smart-playlists.md#web-app).
   `share_playlists`, the "Condividi" toggle. The owner has "Azioni": "Rinomina" (name and
   description) and "Elimina", which asks first. A user who sees a playlist shared by another has
   "Salva una copia", which opens the copy; a listener has not.
+  Switching the owner to listen-only removes editing controls from the open page.
+  They can still play the playlist.
 - **Change cover** opens from the artwork or the actions menu. The dialog starts with the active
   option. Preview the automatic collage, upload a photo or pick an earlier upload or AI image from
   **Your covers**. New images go to the front of the history. **Use this cover** applies the
   preview. Cancelling leaves saved images available, and you can delete any inactive one.
   **Generated with AI** shows the cost and remaining daily allowance. Write a description,
   use **Suggest** or reuse a description from history. **Generate** saves the image for
-  preview. Selecting a saved image makes no provider call.
+  preview. You can upload another image or close the dialog while generation runs.
+  While a suggestion or generation runs, both buttons stay disabled for that playlist and user
+  in the same tab, even after navigating away and returning. The new image joins the
+  history without replacing a selection made after reopening. Selecting a saved image makes
+  no provider call.
 - **The tracks** of the page: number, cover, title and artists, album, "Aggiunto il", length; the
   track playing shows in the accent. The owner of a
   manual playlist moves a track from its menu ("Sposta in cima", "Sposta su", "Sposta giù"), by
   dragging its row, or with Alt+ArrowUp and Alt+ArrowDown, the focus following the track; "Togli
   dalla playlist" takes it out, with "Annulla" in the toast (not for an unavailable track, which the
   server no longer adds). A track gone from the library shows
-  greyed out as "Brano non disponibile" and is not played. A playlist deleted, or no longer shared,
+  greyed out as "Brano non disponibile" and is skipped in the queue. Playing a repeated track
+  starts at the selected occurrence and records one playlist start. A playlist deleted, or no longer shared,
   is not found.
 - **A smart playlist** shows the "SMART" badge, its rules as chips
   ("Voto" "almeno 4 stelle", list "Regole della playlist") and "Si aggiorna da sola" after its
@@ -187,6 +203,8 @@ playlists is in [smart-playlists.md](smart-playlists.md#web-app).
   and the playlists of the user. A track ticks the manual playlists that hold it: a tick adds it
   ("Aggiunto a X: titolo"), another takes it out ("Tolto da X: titolo"). An album is added at the
   end. The smart playlists stay disabled, "Smart: si aggiorna da sola".
+  When access changes, the app cancels the pending playlist refresh and membership checks
+  before requesting the user's current permissions.
 - **The selected tracks** of a list (`lib/playlists/AddSelection.svelte`, in the selection bar of the
   Tracks page, which ends the selection once the tracks are in a playlist):
   "Aggiungi a playlist" offers "Nuova playlist con questi brani", a dialog with the name ("Il

@@ -1,18 +1,26 @@
 import type { Browser, Page } from '@playwright/test';
 import { mute, newUser, password } from './accounts';
 import { devURL } from './dev';
-import { checkA11y, expect, test } from './fixtures';
+import { checkA11y, expect, test, withoutWebAudio } from './fixtures';
 import { trackId } from './library';
 
 // The queue kept on the server: what one browser plays, another finds again, paused at the
 // same point. The development page of the player (?sync) against the test server (tests/server.sh).
 test.use({ baseURL: devURL });
 
-/** Another browser, signed in as `username`. Firefox without an audio device plays muted (player.spec.ts). */
-async function otherBrowser(browser: Browser, username: string, muted: boolean): Promise<Page> {
+/**
+ * Another browser, signed in as `username`. Firefox without an audio device plays muted (player.spec.ts),
+ * and WebKit without Web Audio, as the pages of the fixtures (withoutWebAudio).
+ */
+async function otherBrowser(
+  browser: Browser,
+  username: string,
+  browserName: string
+): Promise<Page> {
   const context = await browser.newContext({ baseURL: devURL });
+  if (browserName === 'webkit') await context.addInitScript(withoutWebAudio);
   const page = await context.newPage();
-  await mute(page, muted);
+  await mute(page, browserName === 'firefox');
   const answer = await page.request.post('/api/auth/login', {
     data: { username, password },
     headers: { 'sec-fetch-site': 'same-origin' }
@@ -43,7 +51,7 @@ test('the queue saved in one browser comes back paused in another', async ({
   expect((await saved).status()).toBe(204);
   const position = Number(await page.getByTestId('position').textContent());
 
-  const other = await otherBrowser(browser, username, browserName === 'firefox');
+  const other = await otherBrowser(browser, username, browserName);
   await other.goto('/dev/player?sync');
   await expect(other.getByTestId('queue')).toHaveText(ids.join(','));
   await expect(other.getByTestId('track')).toHaveText(String(ids[0]));

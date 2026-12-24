@@ -1,13 +1,15 @@
 //! The cache of the images on disk, with a ceiling: past it, the images used least recently go.
 
+use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io;
-use std::path::PathBuf;
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use melodico_core::metrics::metrics;
+use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
 /// Past the ceiling, images go until the cache is down to this share of it, so that the next
 /// images do not each start an eviction.
@@ -18,6 +20,39 @@ pub(super) struct Cache {
     max_bytes: u64,
     /// The bytes of the images in `dir`.
     total: Mutex<u64>,
+    writers: Mutex<HashMap<String, Queue>>,
+    #[cfg(test)]
+    reads: AtomicU64,
+}
+
+#[derive(Default)]
+struct Queue {
+    turn: Arc<AsyncMutex<()>>,
+    /// Includes the current producer and every request waiting for this variant.
+    users: usize,
+}
+
+/// Register before awaiting the per-variant mutex so cancellation also releases the key.
+pub(super) struct Writer {
+    cache: Arc<Cache>,
+    name: String,
+    turn: Option<OwnedMutexGuard<()>>,
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        let mut writers = self
+            .cache
+            .writers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(queue) = writers.get_mut(&self.name) {
+            queue.users -= 1;
+            if queue.users == 0 {
+                writers.remove(&self.name);
+            }
+        }
+    }
 }
 
 impl Cache {
@@ -29,19 +64,39 @@ impl Cache {
             dir,
             max_bytes,
             total: Mutex::new(total),
+            writers: Mutex::default(),
+            #[cfg(test)]
+            reads: AtomicU64::default(),
         }
+    }
+
+    /// Hand off to just one waiter, even if every load fails or eviction removes every result.
+    pub(super) async fn writer(self: &Arc<Self>, name: &str) -> Writer {
+        let turn = {
+            let mut writers = self.writers.lock().unwrap_or_else(PoisonError::into_inner);
+            let queue = writers.entry(name.to_owned()).or_default();
+            queue.users += 1;
+            queue.turn.clone()
+        };
+        let mut writer = Writer {
+            cache: self.clone(),
+            name: name.to_owned(),
+            turn: None,
+        };
+        writer.turn = Some(turn.lock_owned().await);
+        writer
     }
 
     /// The image `name`, if the cache has it; it counts as used now.
     pub(super) fn read(&self, name: &str) -> Option<Vec<u8>> {
         let path = self.dir.join(name);
-        let bytes = fs::read(&path).ok()?;
-        // The time of the file says when it was used last: the eviction goes by it.
-        if let Err(e) = File::options()
-            .append(true)
-            .open(&path)
-            .and_then(|f| f.set_modified(SystemTime::now()))
-        {
+        #[cfg(test)]
+        self.reads.fetch_add(1, Ordering::Relaxed);
+        let mut file = File::open(&path).ok()?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).ok()?;
+        // Touch the file we read, even if an eviction has since reused the name.
+        if let Err(e) = file.set_modified(SystemTime::now()) {
             tracing::warn!(path = %path.display(), error = %e, "cannot touch a cached image");
         }
         Some(bytes)
@@ -52,14 +107,7 @@ impl Cache {
     pub(super) fn store(&self, name: &str, bytes: &[u8]) {
         if let Err(e) = self.write(name, bytes) {
             tracing::warn!(dir = %self.dir.display(), error = %e, "cannot cache an image");
-            return;
         }
-        let mut total = self.total.lock().unwrap_or_else(PoisonError::into_inner);
-        *total += bytes.len() as u64;
-        if *total > self.max_bytes {
-            *total = self.evict();
-        }
-        metrics().cache_bytes("images", *total);
     }
 
     /// The bytes of the images in the cache.
@@ -76,10 +124,29 @@ impl Cache {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        fs::write(&temp, bytes)?;
-        fs::rename(&temp, self.dir.join(name)).inspect_err(|_| {
-            fs::remove_file(&temp).ok();
-        })
+        fs::write(&temp, bytes)
+            .and_then(|()| self.publish(&temp, name, bytes.len() as u64))
+            .inspect_err(|_| {
+                fs::remove_file(&temp).ok();
+            })
+    }
+
+    /// An eviction must see both the rename and the change to the total, never just one of them.
+    fn publish(&self, temp: &Path, name: &str, bytes: u64) -> io::Result<()> {
+        let mut total = self.total.lock().unwrap_or_else(PoisonError::into_inner);
+        let path = self.dir.join(name);
+        let previous = match fs::metadata(&path) {
+            Ok(meta) => meta.len(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => 0,
+            Err(e) => return Err(e),
+        };
+        fs::rename(temp, path)?;
+        *total = total.saturating_sub(previous) + bytes;
+        if *total > self.max_bytes {
+            *total = self.evict();
+        }
+        metrics().cache_bytes("images", *total);
+        Ok(())
     }
 
     /// Removes the images used least recently until the cache is down to [`AFTER_EVICTION`] of
@@ -118,3 +185,6 @@ fn entries(dir: &std::path::Path) -> Vec<(PathBuf, u64, SystemTime)> {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests;

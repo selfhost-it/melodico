@@ -1,5 +1,8 @@
 mod positions;
+mod probe;
+mod reuse;
 mod review;
+mod writes;
 
 use std::fs;
 use std::path::Path;
@@ -221,6 +224,7 @@ fn reads_embedded_chapters_and_titles_in_order() {
         dir.path(),
         Path::new("ffprobe"),
         &crate::Scope::Full,
+        crate::audiobooks::Cache::default(),
         || false,
     );
     let lighthouse = catalog
@@ -228,10 +232,10 @@ fn reads_embedded_chapters_and_titles_in_order() {
         .iter()
         .find(|book| book.meta.title == "The Lighthouse")
         .unwrap();
-    let chapters = super::chapters::read(&lighthouse.files[0], 0);
+    let chapters = &lighthouse.files[0].chapters;
     assert_eq!(chapters.len(), 24);
     for (index, chapter) in (0_i64..).zip(chapters) {
-        assert_eq!(chapter.title, format!("Chapter {}", index + 1));
+        assert_eq!(chapter.title, Some(format!("Chapter {}", index + 1)));
         assert!((chapter.start - index * 1000).abs() <= 50);
         assert!((chapter.end - (index + 1) * 1000).abs() <= 50);
     }
@@ -247,21 +251,22 @@ fn reads_embedded_chapters_and_titles_in_order() {
             .unwrap()
             .success()
     );
-    let id3 = super::metadata::File::read(
+    let (id3, _) = super::metadata::File::read(
         dir.path(),
         "Chaptered MP3/book.mp3".to_owned(),
         Path::new("ffprobe"),
     )
     .unwrap();
-    assert_eq!(super::chapters::read(&id3, 0).len(), 24);
+    assert_eq!(id3.chapters.len(), 24);
     let road = catalog
         .books
         .iter()
         .find(|book| book.meta.title == "The Open Road")
         .unwrap();
-    let titles: Vec<_> = (0_i64..)
-        .zip(&road.files)
-        .map(|(index, file)| super::chapters::read(file, index).remove(0).title)
+    let titles: Vec<_> = road
+        .files
+        .iter()
+        .map(|file| file.chapters[0].title.as_deref().unwrap())
         .collect();
     assert_eq!(titles, ["Dedica", "Cap. 01-03", "Cap. 04-06"]);
 }

@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PlayerState } from './engine.svelte';
 import { FakeAudio } from './fake-audio';
 import { Player } from './player.svelte';
 import type { QueueTrack } from './queue.svelte';
-import { QUEUE_URL, QueueSync, SAVE_DELAY, type SavedQueue } from './sync';
+import { connect, QUEUE_URL, QueueSync, SAVE_DELAY, type SavedQueue } from './sync';
 
 const track = (id: number): QueueTrack => ({ id, duration_ms: 100_000, title: `T${id}` });
 
@@ -34,12 +35,16 @@ const beacon = (_url: string, body: Blob) => {
 };
 
 /** A player on simulated audio, saved through `fetch` and `beacon` above. */
-function setup(): { player: Player; sync: QueueSync } {
-  const player = new Player({
+function musicPlayer(): Player {
+  return new Player({
     create: () => new FakeAudio() as unknown as HTMLAudioElement,
     fetch,
     storage: { getItem: () => null, setItem: () => {} }
   });
+}
+
+function setup(): { player: Player; sync: QueueSync } {
+  const player = musicPlayer();
   const sync = new QueueSync(player, { fetch, beacon });
   player.onchange = (now) => (now ? sync.paused() : sync.changed());
   return { player, sync };
@@ -54,11 +59,41 @@ beforeEach(() => {
   gate = null;
 });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 const puts = () => calls.filter((c) => c.method === 'PUT');
 
 describe('the queue saved on the server', () => {
+  it.each([
+    ['idle', 0],
+    ['loading', 1],
+    ['playing', 1],
+    ['buffering', 1],
+    ['paused', 0],
+    ['error', 0]
+  ] satisfies [PlayerState, number][])('pagehide and sign-out while %s', async (state, saves) => {
+    const page = new EventTarget();
+    vi.stubGlobal('document', new EventTarget());
+    vi.stubGlobal('addEventListener', page.addEventListener.bind(page));
+    vi.stubGlobal('removeEventListener', page.removeEventListener.bind(page));
+    const player = musicPlayer();
+    const disconnect = connect(player, { fetch, beacon });
+    await vi.advanceTimersByTimeAsync(0);
+    // Restoring a saved queue leaves it clean. Only active playback needs a position update.
+    player.restore([track(1)], 0, 15);
+    player.engine.state = state;
+    page.dispatchEvent(new Event('pagehide'));
+    expect(beacons).toHaveLength(saves);
+    await disconnect.flush();
+    page.dispatchEvent(new Event('pagehide'));
+    disconnect();
+    expect(puts()).toHaveLength(saves);
+    expect(beacons).toHaveLength(saves);
+  });
+
   it('waits for the changes to stop for two seconds, then saves once', async () => {
     const { player } = setup();
     player.play([track(1), track(2), track(3)], 1);

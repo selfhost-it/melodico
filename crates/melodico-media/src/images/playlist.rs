@@ -23,28 +23,57 @@ const QUALITY: u8 = 90;
 
 /// The collage of `covers`, the images of the albums of a playlist in order: 2×2 of the first four,
 /// or the first alone when there are fewer than four. `None` without covers. The JPEG has no
-/// metadata. A cover that cannot be decoded is an error: the caller gives only readable ones.
-pub fn collage(covers: &[Vec<u8>]) -> Result<Option<Vec<u8>>, Error> {
-    let tiles: &[Vec<u8>] = match covers.len() {
-        0 => return Ok(None),
-        1..=3 => &covers[..1],
-        _ => &covers[..4],
+/// metadata. Only a cover used in the final image needs to decode successfully.
+pub fn collage(
+    covers: impl IntoIterator<Item = impl AsRef<[u8]>>,
+) -> Result<Option<Vec<u8>>, Error> {
+    let mut covers = covers.into_iter();
+    let Some(first) = covers.next() else {
+        return Ok(None);
     };
-    let side = if tiles.len() == 1 { SIDE } else { SIDE / 2 };
-    let mut canvas = RgbImage::new(SIDE, SIDE);
-    for (i, bytes) in (0u32..).zip(tiles) {
-        let tile = {
-            let _permit = background_permit();
-            square(decode(bytes)?, side)?
-        };
-        image::imageops::replace(
-            &mut canvas,
-            &tile,
-            i64::from(i % 2 * side),
-            i64::from(i / 2 * side),
-        );
+    // Keep the original first cover until the layout is known. A full-size
+    // fallback cannot be recovered from a half-size tile without losing quality.
+    let single = || jpeg(&tile(first.as_ref(), SIDE)?).map(Some);
+    if covers.size_hint().1.is_some_and(|max| max < 3) {
+        return single();
     }
+
+    let mut canvas = RgbImage::new(SIDE, SIDE);
+    let mut rest = Ok(());
+    for position in 1..4 {
+        let Some(bytes) = covers.next() else {
+            return single();
+        };
+        // One successful read may have skipped several missing files.
+        let needed = 3 - position as usize;
+        if covers.size_hint().1.is_some_and(|max| max < needed) {
+            drop(bytes);
+            return single();
+        }
+        // Release each source before reading the next one. Defer errors until we
+        // have four covers, and preserve the first cover's error precedence.
+        rest = rest.and_then(|()| draw(&mut canvas, position, bytes.as_ref()));
+    }
+    draw(&mut canvas, 0, first.as_ref())?;
+    rest?;
     jpeg(&canvas).map(Some)
+}
+
+fn tile(bytes: &[u8], side: u32) -> Result<RgbImage, Error> {
+    let _permit = background_permit();
+    square(decode(bytes)?, side)
+}
+
+fn draw(canvas: &mut RgbImage, position: u32, bytes: &[u8]) -> Result<(), Error> {
+    let side = SIDE / 2;
+    let tile = tile(bytes, side)?;
+    image::imageops::replace(
+        canvas,
+        &tile,
+        i64::from(position % 2 * side),
+        i64::from(position / 2 * side),
+    );
+    Ok(())
 }
 
 /// An image the owner uploads: JPEG, PNG or WebP, at most [`UPLOAD_MAX`] bytes. It is decoded,

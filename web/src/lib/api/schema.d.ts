@@ -836,6 +836,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/audiobooks/authors/{id}/similar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Authors who share a genre, their matching book counts and titles for locale-aware portraits. */
+        get: operations["audiobooks_similar_authors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/audiobooks/bookmarks": {
         parameters: {
             query?: never;
@@ -2458,6 +2475,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tracks/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Count the tracks matching the list filters. Sort and pagination are ignored. */
+        get: operations["tracks_count"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tracks/{id}/download": {
         parameters: {
             query?: never;
@@ -2984,8 +3018,26 @@ export interface components {
              */
             rating: number | null;
         };
+        AudiobookSimilarAuthor: {
+            /** Format: int64 */
+            count: number;
+            /** Format: int64 */
+            id: number;
+            image?: string | null;
+            name: string;
+            sort_name?: string | null;
+            titles: components["schemas"]["AudiobookTitle"][];
+        };
         /** @enum {string} */
         AudiobookStatus: "not_started" | "in_progress" | "finished";
+        AudiobookTitle: {
+            series?: string | null;
+            /** Format: double */
+            series_index?: number | null;
+            title: string;
+            /** Format: int64 */
+            year?: number | null;
+        };
         /** @description The nightly snapshot of the database. */
         BackupSettings: {
             /**
@@ -5088,6 +5140,10 @@ export interface components {
              */
             year?: number | null;
         };
+        TrackCount: {
+            /** Format: int64 */
+            total: number;
+        };
         /**
          * @description The sorts of the list: one per column of the Tracks page.
          * @enum {string}
@@ -6583,9 +6639,13 @@ export interface operations {
         parameters: {
             query?: {
                 status?: "not_started" | "in_progress" | "finished";
-                sort?: "title" | "author" | "recent" | "added" | "duration";
+                sort?: "title" | "author" | "recent" | "added" | "duration" | "home";
                 q?: string;
                 narrator?: string;
+                /** @description Books crediting this author, in any position. */
+                author_id?: number;
+                /** @description Books in the same series or crediting the first author of this book, including itself. */
+                related_to?: number;
                 limit?: number;
                 offset?: number;
             };
@@ -6905,6 +6965,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OpenLibraryAuthorSearch"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    audiobooks_similar_authors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudiobookSimilarAuthor"][];
                 };
             };
             /** @description An error: 4xx or 5xx, with its code */
@@ -10505,6 +10595,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Track"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    tracks_count: {
+        parameters: {
+            query?: {
+                sort?: components["schemas"]["TrackSort"];
+                order?: components["schemas"]["Direction"];
+                /** @description Tracks of this genre, main or not. */
+                genre?: number;
+                year_from?: number;
+                year_to?: number;
+                /** @description Tracks the user rated this much or more (1 to 5): 1 for every rated track. */
+                min_rating?: number;
+                /** @description Only the favorite tracks of the user. */
+                favorites?: boolean;
+                /** @description Only the tracks the user never played. */
+                unplayed?: boolean;
+                /** @description Only the tracks the user disabled. */
+                disabled?: boolean;
+                quality?: components["schemas"]["QualityClass"];
+                /**
+                 * @description Tracks below this folder of the music folder (relative, `/` between names), for "Play"
+                 *     in the Folders card; empty or absent for every track.
+                 */
+                folder?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackCount"];
                 };
             };
             /** @description An error: 4xx or 5xx, with its code */

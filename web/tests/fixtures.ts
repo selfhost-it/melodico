@@ -32,9 +32,12 @@ export const test = base.extend<{
   dropUsers: void;
   quietConsole: void;
   keepCoop: () => Promise<void>;
+  noWebAudio: void;
   expectedErrors: RegExp[];
+  webkitWebAudio: boolean;
 }>({
   expectedErrors: [[], { option: true }],
+  webkitWebAudio: [false, { option: true }],
   // Before the other fixtures, so it ends after them: the pages of the test are closed by then.
   dropUsers: [
     async ({ playwright, baseURL }, use) => {
@@ -61,6 +64,14 @@ export const test = base.extend<{
   keepCoop: [
     async ({ context, browserName }, use) => {
       await use(browserName === 'webkit' ? await withoutCoop(context) : async () => {});
+    },
+    { auto: true }
+  ],
+  /** In WebKit the pages come without Web Audio (`withoutWebAudio`), unless the test sets `webkitWebAudio`. */
+  noWebAudio: [
+    async ({ context, browserName, webkitWebAudio }, use) => {
+      if (browserName === 'webkit' && !webkitWebAudio) await context.addInitScript(withoutWebAudio);
+      await use();
     },
     { auto: true }
   ],
@@ -109,6 +120,21 @@ export async function withoutCoop(context: BrowserContext): Promise<() => Promis
   };
   await context.route(pages, strip);
   return () => context.unroute(pages, strip);
+}
+
+/**
+ * Hides Web Audio from a page: the player then plays its audio elements directly, as in a browser without
+ * it. The WebKit for Linux that Playwright runs (WPE: its media go through GStreamer, Safari's through
+ * AVFoundation) crashes the page at times when an element the player routes into Web Audio takes the src of
+ * the next track and plays, with a pause before the change or not: 3 to 7 of 8 tries of shortcuts.spec.ts
+ * with four workers. Every WebKit test runs with this (`test` above; a test that plays in a context of its own
+ * adds it there), except the tests of the player (music-player.ts), which set `webkitWebAudio`: they skip
+ * tracks on /dev/player and passed 88 of 88 tries.
+ * shortcut: drop it once shortcuts.spec.ts passes `--repeat-each 8 --workers 4` in WebKit with
+ * `webkitWebAudio` (WebKit bug 333533: a flaky assertion of GStreamer playback with MediaElementAudioSourceNode).
+ */
+export function withoutWebAudio(): void {
+  delete (window as { AudioContext?: unknown }).AudioContext;
 }
 
 /**

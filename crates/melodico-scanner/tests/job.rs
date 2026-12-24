@@ -246,3 +246,35 @@ async fn a_partial_scan_touches_only_its_folders() {
     assert_eq!(lib.count(missing).await, 1);
     assert_eq!(wrong_counts(&lib).await, 0);
 }
+
+#[tokio::test]
+async fn retrying_a_cancelled_disc_scan_revisits_the_parent_cover_only() {
+    let lib = Lib::new().await;
+    let song = tags("Song", "Lena Varo", "Neve");
+    lib.add("A/CD1/02.flac", 440, 1, &song);
+    lib.add("A/CD2/01.flac", 550, 1, &song);
+    lib.scan().await;
+
+    // A new first track supplies the cover. The second disc must not be walked.
+    lib.add("A/CD1/01.flac", 660, 1, &song);
+    let first = lib.path("A/CD1/01.flac");
+    let jpeg = synthlib::image::jpeg("#20a020", &first).unwrap();
+    synthlib::tags::write(&first, &song, Some(jpeg)).unwrap();
+    lib.add("A/CD2/02.flac", 770, 1, &song);
+    let scope = Scope::partial(["A/CD1".to_owned()]);
+    let stop = AfterFirstBatch::default();
+    let scanned = scan_with(&lib.db, &lib.events, &lib.root, &scope, None, &stop).await;
+    assert!(matches!(scanned, Err(ScanError::Cancelled)), "{scanned:?}");
+    let pending = "SELECT count(*) FROM albums WHERE cover_source = 'none'
+                   AND json_extract(file_values, '$.cover_stamp') IS NULL";
+    assert_eq!(lib.count(pending).await, 1);
+
+    let report = scan_with(&lib.db, &lib.events, &lib.root, &scope, None, &())
+        .await
+        .unwrap();
+    assert_eq!((report.unchanged, report.added, report.changed), (2, 0, 0));
+    let resumed = "SELECT count(*) FROM albums WHERE cover_source = 'embedded'
+                   AND cover_ref = 'A/CD1/01.flac' AND cover_hash IS NOT NULL
+                   AND json_extract(file_values, '$.cover_stamp') = 'none'";
+    assert_eq!(lib.count(resumed).await, 1);
+}

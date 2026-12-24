@@ -6,29 +6,12 @@ mod common;
 use std::net::{IpAddr, Ipv4Addr};
 
 use common::TestApp;
+use common::http::send;
 use melodico_server::Site;
 use reqwest::Method;
 use serde_json::{Value, json};
 
 const PASSWORD: &str = "correct horse battery";
-
-/// `method path` from a page of the app with the cookies of `client`, with `body` as JSON.
-async fn send(
-    app: &TestApp,
-    client: &reqwest::Client,
-    method: Method,
-    path: &str,
-    body: Option<Value>,
-) -> reqwest::Response {
-    let request = client
-        .request(method, app.url(path))
-        .header("sec-fetch-site", "same-origin");
-    let request = match body {
-        Some(body) => request.json(&body),
-        None => request,
-    };
-    request.send().await.unwrap()
-}
 
 async fn status_and_code(response: reqwest::Response) -> (u16, String) {
     let status = response.status().as_u16();

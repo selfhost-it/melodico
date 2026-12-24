@@ -1,6 +1,8 @@
 import type { Page } from '@playwright/test';
 import type { Audiobook } from '../src/lib/audiobooks/types';
-import { mute, newUser, userWith } from './accounts';
+import { mute, newUser, signInAs, userWith } from './accounts';
+import { hold } from './long-lists';
+import { progress } from './home-books';
 import { checkA11y, expect, signIn, test } from './fixtures';
 
 test.use({ locale: 'it-IT', viewport: { width: 1440, height: 900 } });
@@ -26,7 +28,12 @@ test('the author page follows the ordered series, other books and live playback'
   await mute(page, browserName === 'firefox');
   await expect.poll(async () => (await library(page)).length).toBe(3);
   await page.goto('/authors');
+  const release = await hold(page, detail + '/similar');
+  const loaded = page.waitForResponse(detail);
   await page.getByRole('link', { name: 'Ada North' }).click();
+  await loaded;
+  await expect(page.locator('main [aria-busy="true"]')).toBeVisible();
+  release();
   await expect(page).toHaveURL(/\/authors\/1$/);
   await expect(page).toHaveTitle('Ada North – melodico');
   await expect(page.getByRole('heading', { level: 1, name: 'Ada North' })).toBeFocused();
@@ -130,15 +137,8 @@ test('shared genres link to the other author and omit unrelated credits', async 
       json: { total: 1, items: [{ ...book, author_ids: [1, 2], genre: 'Fantasy', series: null }] }
     })
   );
-  await page.route('**/api/audiobooks/authors', (route) =>
-    route.fulfill({
-      json: {
-        items: [
-          { id: 1, name: 'Ada North', tag_name: 'Ada North' },
-          { id: 2, name: 'Mia Vale', tag_name: 'Mia Vale' }
-        ]
-      }
-    })
+  await page.route('**/api/audiobooks/authors/1/similar', (route) =>
+    route.fulfill({ json: [{ id: 2, name: 'Mia Vale', count: 1, titles: [book] }] })
   );
   await page.route('**/api/audiobooks/authors/2', (route) =>
     route.fulfill({ json: { id: 2, name: 'Mia Vale', tag_name: 'Mia Vale' } })
@@ -188,4 +188,24 @@ test('no author query without audiobook access', async ({ page, playwright, base
   await expect(page.getByText('Non hai accesso a questa libreria.')).toBeVisible();
   expect(requests).toEqual([]);
   await checkA11y(page);
+});
+
+test('opening an author resumes a different volume started on another device', async ({
+  page,
+  request,
+  browserName
+}) => {
+  const username = await newUser(page, 'author-remote');
+  await signInAs({ request }, username);
+  await mute(page, browserName === 'firefox');
+  await expect.poll(async () => (await library(page)).length).toBe(3);
+  await page.goto('/authors');
+  const link = page.getByRole('link', { name: 'Ada North' });
+  await expect(link).toBeVisible();
+  await progress({ request }, 'The Lighthouse', 6000);
+  await link.click();
+  const play = hero(page).getByRole('button', { name: 'Riprendi · The Lighthouse' });
+  await expect(play).toBeVisible();
+  await play.click();
+  await expect(hero(page).getByRole('button', { name: 'Pausa · The Lighthouse' })).toBeVisible();
 });

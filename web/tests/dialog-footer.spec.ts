@@ -1,5 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
-import { deezerOn, fakeDeezer, fakePreview, found, openPanel } from './deezer-fake';
+import {
+  fakeArtistPictures,
+  deezerOn,
+  fakeDeezer,
+  fakePreview,
+  found,
+  openPanel
+} from './deezer-fake';
 import { checkA11y, expect, signIn, test } from './fixtures';
 
 // Dialogs with a long content: the title and the buttons stay in view, only the body between them
@@ -43,14 +50,7 @@ for (const [width, height] of [
       await page.route('**/api/artists/*/deezer/search', (route) =>
         route.fulfill({ json: { query: 'Lena Varo', results: many } })
       );
-      await page.route('**/api/deezer/artists/*/picture?**', (route) =>
-        route.fulfill({ contentType: 'image/png', path: 'static/icon-192.png' })
-      );
-      const chosen: unknown[] = [];
-      await page.route('**/api/artists/*/image', (route) => {
-        chosen.push(route.request().postDataJSON());
-        return route.fulfill({ status: 204 });
-      });
+      const chosen = await fakeArtistPictures(page);
       await signIn(page);
       await page.goto('/artists?view=grid');
       // The first artist without a picture: on a phone the grid renders only the first rows.

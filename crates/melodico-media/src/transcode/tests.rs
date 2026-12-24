@@ -207,3 +207,156 @@ async fn a_user_holds_half_of_the_slots_at_most() {
             .is_ok()
     );
 }
+
+#[tokio::test]
+async fn a_failed_spawn_returns_both_slots() {
+    let dir = tempfile::tempdir().unwrap();
+    let ffmpeg = dir.path().join("ffmpeg");
+    let transcoder = transcoder(&ffmpeg, Duration::from_secs(2), Duration::from_secs(5));
+    let start = || transcoder.start(1, Path::new("track.flac"), Profile::Mp3_128, 0.0);
+    for _ in 0..3 {
+        assert!(matches!(start().await, Err(Refused::Spawn(_))));
+        assert_eq!(transcoder.slots.available_permits(), 1);
+        assert_eq!(transcoder.user_slots(1).available_permits(), 2);
+    }
+    fake(dir.path(), "printf done");
+    let mut stream = Box::pin(start().await.unwrap());
+    assert_eq!(&stream.next().await.unwrap().unwrap()[..], b"done");
+    assert!(stream.next().await.is_none());
+    assert_eq!(transcoder.slots.available_permits(), 1);
+    assert_eq!(transcoder.user_slots(1).available_permits(), 2);
+}
+
+fn four_slots(ffmpeg: &Path) -> Transcoder {
+    Transcoder::new(
+        ffmpeg,
+        NonZeroUsize::new(4).unwrap(),
+        super::WAIT,
+        super::IDLE,
+    )
+}
+
+#[tokio::test]
+async fn track_changes_and_waiters_keep_one_semaphore_per_user() {
+    use std::sync::Arc;
+
+    let dir = tempfile::tempdir().unwrap();
+    let ffmpeg = fake(dir.path(), "exec sleep 30");
+    let transcoder = four_slots(&ffmpeg);
+    let play = |user, file| transcoder.start(user, file, Profile::Mp3_128, 0.0);
+    let first = play(1, Path::new("a.flac")).await.unwrap();
+    let second = play(1, Path::new("b.flac")).await.unwrap();
+    let other = play(2, Path::new("x.flac")).await.unwrap();
+    let last = play(2, Path::new("y.flac")).await.unwrap();
+
+    let mut next = Box::pin(play(1, Path::new("c.flac")));
+    let mut waiting = Box::pin(play(3, Path::new("z.flac")));
+    // Poll once. User 1 waits for a personal slot, user 3 holds one and waits for a global slot.
+    tokio::select! {
+        biased;
+        _ = &mut next => panic!("user limit exceeded"),
+        _ = &mut waiting => panic!("global limit exceeded"),
+        () = std::future::ready(()) => {}
+    }
+    // Weak observers must not keep an otherwise idle semaphore alive.
+    let identity = |user| Arc::downgrade(&transcoder.user_slots(user));
+    let original = [1, 2, 3].map(identity);
+    for user in 4..2048 {
+        drop(transcoder.user_slots(user));
+    }
+    for (before, after) in original.iter().zip([1, 2, 3].map(identity)) {
+        assert!(before.ptr_eq(&after));
+    }
+    assert_eq!(transcoder.user_slots(3).available_permits(), 1);
+    drop(last);
+    let third = waiting.await.unwrap();
+    assert_eq!(transcoder.user_slots(1).available_permits(), 0);
+    drop(first);
+    let replacement = next.await.unwrap();
+    assert_eq!(transcoder.user_slots(1).available_permits(), 0);
+    assert_eq!(transcoder.slots.available_permits(), 0);
+    drop((second, other, third, replacement));
+}
+
+/// Run by itself in a fresh process. Only the four overlapping requests launch children.
+/// Subsequent lookups simulate user history without paying for codec work.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "isolated transcode slot measurements"]
+async fn profile_user_slots() {
+    fn children() -> usize {
+        std::fs::read_to_string("/proc/thread-self/children")
+            .unwrap()
+            .split_whitespace()
+            .count()
+    }
+
+    fn snapshot(label: &str, transcoder: &Transcoder, expected: usize) {
+        let field = |path, key| {
+            let text = std::fs::read_to_string(path).unwrap();
+            text.lines()
+                .find_map(|line| line.strip_prefix(key))
+                .unwrap()
+                .split_whitespace()
+                .next()
+                .unwrap()
+                .parse::<usize>()
+                .unwrap()
+        };
+        let rss = field("/proc/self/smaps_rollup", "Rss:");
+        let peak = field("/proc/self/status", "VmHWM:");
+        let entries = transcoder.users.lock().unwrap().len();
+        let count = children();
+        assert_eq!(count, expected);
+        println!("{label} entries={entries} children={count} rss_kib={rss} hwm_kib={peak}");
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let ffmpeg = fake(dir.path(), "printf x; exec sleep 30");
+    let transcoder = four_slots(&ffmpeg);
+    snapshot("empty", &transcoder, 0);
+    let mut streams = Vec::new();
+    for user in 1..=4 {
+        let stream = transcoder
+            .start(user, Path::new("track.flac"), Profile::Mp3_128, 0.0)
+            .await
+            .unwrap();
+        let mut stream = Box::pin(stream);
+        assert_eq!(&stream.next().await.unwrap().unwrap()[..], b"x");
+        streams.push(stream);
+    }
+    snapshot("active", &transcoder, 4);
+    let mut previous = 4;
+    for total in [10, 1_000, 100_000] {
+        let start = Instant::now();
+        for user in previous + 1..=total {
+            drop(transcoder.user_slots(user));
+        }
+        let elapsed = start.elapsed().as_nanos();
+        let added = u128::try_from(total - previous).unwrap();
+        snapshot(&format!("users={total}"), &transcoder, 4);
+        let start = Instant::now();
+        for user in 0..100_000 {
+            drop(transcoder.user_slots(user % 4 + 1));
+        }
+        let repeat = start.elapsed().as_nanos() / 100_000;
+        println!("new_ns={} repeat_ns={repeat}", elapsed / added);
+        previous = total;
+    }
+    let start = Instant::now();
+    std::thread::scope(|scope| {
+        for user in 1..=4 {
+            let transcoder = &transcoder;
+            scope.spawn(move || {
+                for _ in 0..100_000 {
+                    drop(transcoder.user_slots(user));
+                }
+            });
+        }
+    });
+    println!("parallel_ns={}", start.elapsed().as_nanos() / 400_000);
+    drop(streams);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(transcoder.slots.available_permits(), 4);
+    snapshot("idle", &transcoder, 0);
+}

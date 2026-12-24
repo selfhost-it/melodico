@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# Synthetic library just for the README. Each cover belongs to the album with the same number.
+# Synthetic library just for the README. Each cover belongs to the album with the same number; book.png is
+# the cover of the audiobook.
 set -euo pipefail
 out=${1:?music directory}
+books=${2:?audiobooks directory}
 art=$(dirname "$0")
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
 
 album() {
   local number=$1 title=$2 artist=$3 year=$4 genre=$5
@@ -36,3 +40,29 @@ album 13 'Velvet Engine' 'Tamsin Hale' 2024 Rock 'Chrome Heart' 'Fast Lane' 'Lon
 album 14 'Second Sun' 'Arcadia Club' 2021 Electronic 'Daylight Again' Circles 'Skyline'
 album 15 'Quiet Machines' 'Ludo Ferrante' 2022 Jazz 'Idle Loop' 'Night Train' Steps
 album 16 Driftwood 'Sea of Tin' 2014 Ambient 'Low Tide' 'White Sand' 'Sea Glass'
+
+# The audiobook to resume on Home: one M4B of about seven hours, one chapter per argument. Ten seconds of
+# AAC are encoded once and repeated without encoding them again.
+book() {
+  local title=$1 dir="$books/$1" meta="$tmp/chapters.ffmetadata" start=0 n=0 length chapter
+  shift
+  mkdir -p "$dir"
+  cp "$art/book.png" "$dir/cover.png"
+  printf ';FFMETADATA1\nalbum=%s\nalbum_artist=Ada North\ncomposer=Mia Vale\ngenre=Fiction\ndate=2023\n' \
+    "$title" >"$meta"
+  for chapter in "$@"; do
+    n=$((n + 1))
+    length=$(((1200 + n * 373 % 600) * 1000))
+    printf '[CHAPTER]\nTIMEBASE=1/1000\nSTART=%d\nEND=%d\ntitle=%s\n' "$start" "$((start + length))" "$chapter" \
+      >>"$meta"
+    start=$((start + length))
+  done
+  ffmpeg -nostdin -loglevel error -f lavfi -i sine=frequency=196:duration=10 -c:a aac -ac 1 -ar 16000 -b:a 8k \
+    "$tmp/part.m4a"
+  ffmpeg -nostdin -loglevel error -stream_loop $((start / 10000)) -i "$tmp/part.m4a" -i "$meta" -map 0:a \
+    -map_metadata 1 -map_chapters 1 -c copy -movflags use_metadata_tags "$dir/$title.m4b"
+}
+
+book 'The Keeper' 'Arrival' 'Fog Signal' 'Salt on the Glass' 'Night Watch' 'The Supply Boat' \
+  'Letters from Shore' 'Low Tide' 'The Lamp Room' 'A Ship Without Lights' 'Storm Season' 'The Logbook' \
+  'Gulls' 'Second Winter' 'The Inspector' 'Driftwood' 'Northern Lights' 'The Last Watch' 'Landfall'

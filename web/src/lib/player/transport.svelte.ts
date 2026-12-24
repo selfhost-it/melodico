@@ -3,12 +3,14 @@ import { m } from '../paraglide/messages';
 import { Decoded } from './decoded';
 import { Output } from './output.svelte';
 import { Seams } from './seams';
-import { OFF, gainOf, type Playback } from './playback';
+import { OFF, gainOf, isPlaybackActive, type Playback } from './playback';
 import { moveTo, release, type Voice } from './slot';
 import type { EngineOptions, Track, PlayerState } from './engine-types';
 
 /** `MediaError.MEDIA_ERR_NETWORK`: the only error worth a second attempt. */
 const NETWORK_ERROR = 2;
+
+type Cue = { track: Track; at: number; transcoded?: boolean; replay?: boolean };
 
 /** Transport of a single track, including restored positions, seeks and network retries. */
 export abstract class Transport extends Output {
@@ -35,9 +37,17 @@ export abstract class Transport extends Output {
     this.decoded.reset();
     this.mode = 'element';
   }
+
+  /** Drop audio resources without changing the selected track or the saved position. */
+  protected releaseBuffers() {
+    this.element();
+    this.decoded.keep(null, null);
+    if (this.elements.spare.track) release(this.elements.spare);
+  }
+
   protected callbacks: Pick<EngineOptions, 'onadvance' | 'onfailed' | 'plays' | 'onchange'>;
-  /** A track shown paused by `cue`, opened only by `resume`; `transcoded` once HEAD answered. */
-  protected cued: { track: Track; at: number; transcoded?: boolean } | null = null;
+  /** A restored or finished track. Only resume opens the stream at the requested position. */
+  protected cued: Cue | null = null;
   /** Ignore stale position events while a seek waits for HEAD. */
   protected pendingSeek: object | null = null;
 
@@ -107,13 +117,34 @@ export abstract class Transport extends Output {
     if (!this.track) return;
     this.unlockPlayback();
     const cued = this.cued;
-    if (cued && this.elements.selectQuality()) cued.transcoded = undefined;
-    if (cued?.transcoded !== undefined)
-      this.open(cued.track, cued.at, true, false, cued.transcoded);
-    else if (cued) {
-      this.open(cued.track, 0, true);
-      if (cued.at > 0) this.seek(cued.at);
-    } else if (this.track) this.start();
+    if (!cued) return this.start();
+    this.position = cued.at;
+    if (!this.elements.selectQuality() && cued.transcoded !== undefined)
+      return this.open(cued.track, cued.at, true, false, cued.transcoded);
+    if (cued.replay && cued.at > 0) {
+      // Playback already unlocked both elements. Keep focus in this gesture
+      // and wait for the new stream type before opening a single replay URL.
+      const replay: Cue = { ...cued, transcoded: undefined };
+      this.cued = replay;
+      const slot = this.elements.current;
+      slot.track = replay.track;
+      this.state = 'loading';
+      void this.#replay(replay, slot);
+      return;
+    }
+    this.open(cued.track, 0, true);
+    if (cued.at > 0) this.seek(cued.at);
+  }
+
+  /** A released element has no duration from which to infer the stream type. */
+  async #replay(cue: Cue, slot: Voice, retried = false): Promise<void> {
+    const kind = await this.elements.streamKind(slot);
+    if (this.cued !== cue) return;
+    if (kind) cue.transcoded = kind !== 'original';
+    if (this.state !== 'loading') return;
+    if (kind === undefined && !retried) return this.#replay(cue, slot, true);
+    if (!kind) return this.#unplayable();
+    this.open(cue.track, cue.at, true, retried, cue.transcoded);
   }
 
   /**
@@ -127,7 +158,7 @@ export abstract class Transport extends Output {
     release(this.elements.current);
     this.show(track);
     const at = Math.min(Math.max(seconds, 0), this.duration);
-    const cued: { track: Track; at: number; transcoded?: boolean } = { track, at };
+    const cued: Cue = { track, at };
     this.cued = cued;
     this.position = cued.at;
     this.state = 'paused';
@@ -156,7 +187,7 @@ export abstract class Transport extends Output {
       if (this.pendingSeek === pending) this.pendingSeek = null;
       if (slot !== this.current || slot.track?.id !== track.id) return;
       // Playing or paused as it is now: the user can pause while the server answers.
-      if (transcoded) this.open(track, at, this.#playing(), slot.retried, true);
+      if (transcoded) this.open(track, at, isPlaybackActive(this.state), slot.retried, true);
       else moveTo(slot.audio, at);
     });
   }
@@ -166,7 +197,7 @@ export abstract class Transport extends Output {
     // The spare element preloads in silence: only the current one moves the state.
     const on = (name: string, handler: () => void) =>
       audio.addEventListener(name, () => {
-        if (slot === this.current) handler();
+        if (slot === this.current && slot.track && !this.cued) handler();
       });
     on('playing', () => {
       this.state = 'playing';
@@ -193,10 +224,6 @@ export abstract class Transport extends Output {
     });
     on('ended', () => this.advance());
     on('error', () => this.#failed(slot));
-  }
-
-  #playing(): boolean {
-    return this.state === 'playing' || this.state === 'buffering' || this.state === 'loading';
   }
 
   /** Opens the current stream at `at` seconds, playing or paused. */
@@ -238,9 +265,16 @@ export abstract class Transport extends Output {
       });
       return;
     }
+    this.#unplayable();
+  }
+
+  #unplayable(): void {
     toast(m.player_unplayable());
     this.state = 'error';
-    if (this.callbacks.onfailed) this.callbacks.onfailed();
-    else this.advance();
+    if (this.callbacks.onfailed) {
+      this.callbacks.onfailed();
+      // The queue may already have promoted the cached successor.
+      if (this.state === 'error') this.releaseBuffers();
+    } else this.advance();
   }
 }

@@ -43,12 +43,12 @@
     rowHeight = 56,
     active = $bindable(0)
   }: {
-    rows: readonly T[];
+    rows: Pick<readonly T[], 'length' | 'at'>;
     /** Header text and CSS grid track of each column; numeric columns align right. */
     columns: readonly Column[];
     /** The accessible name of the table. */
     label: string;
-    cell: Snippet<[row: T, column: number, tabindex: number]>;
+    cell: Snippet<[row: T, column: number, tabindex: number, index: number]>;
     /** The content of a column header, such as sort buttons; by default its label. */
     header?: Snippet<[column: number]>;
     /** Classes of the row of `row`, such as `selected`. */
@@ -192,17 +192,18 @@
            that comes on screen takes the DOM of one that left instead of new DOM. This keeps a fast scroll
            of heavy rows within a frame. -->
       {#each visible as r (r.index % visible.length)}
+        {@const row = rows.at(r.index)!}
         <div
           role="row"
           aria-rowindex={r.index + 2}
-          class="tr row {rowClass?.(rows[r.index]) ?? ''}"
+          class="tr row {rowClass?.(row) ?? ''}"
           data-index={r.index}
           style:height="{rowHeight}px"
           style:transform="translateY({r.start}px)"
         >
           {#each shown as { c, i } (c.label)}
             <div role="cell" class:numeric={c.numeric}>
-              {@render cell(rows[r.index], i, r.index === stop ? 0 : -1)}
+              {@render cell(row, i, r.index === stop ? 0 : -1, r.index)}
             </div>
           {/each}
         </div>

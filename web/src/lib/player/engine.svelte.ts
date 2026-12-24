@@ -1,3 +1,4 @@
+import type { Quality } from '../users/rights';
 import { Transport } from './transport.svelte';
 import { OFF, gainOf, transitionOf } from './playback';
 import { release, type Buffered } from './slot';
@@ -12,16 +13,29 @@ export { PRELOAD_SECONDS } from './transitions';
 export class AudioEngine extends Transport {
   seam = $state<number | null>(null);
   #next: Track | null = null;
+  #nextQuality?: Quality;
   get next() {
     return this.#next;
   }
   set next(next: Track | null) {
-    if (next?.id !== this.#next?.id) {
+    const quality = next ? this.elements.preferredQuality : undefined;
+    const changed = next?.id !== this.#next?.id;
+    if (changed || quality !== this.#nextQuality) {
       this.seams.cancel();
-      this.decoded.cancel();
+      if (changed) this.decoded.cancel();
+      // During an element crossfade the spare is still playing the outgoing track.
+      if (!this.seams.fading && this.elements.spare.track) release(this.elements.spare);
     }
     this.#next = next;
-    this.decoded.keep(this.track, next);
+    this.#nextQuality = quality;
+    this.decoded.keep(next || this.decoded.current ? this.track : null, next);
+  }
+
+  #checkQuality() {
+    const next = this.#next;
+    if (!next || this.#nextQuality === this.elements.preferredQuality) return false;
+    this.next = next;
+    return true;
   }
 
   protected changed() {
@@ -43,10 +57,8 @@ export class AudioEngine extends Transport {
     this.cancel();
     this.next = null;
     this.cued = null;
-    this.element();
+    this.releaseBuffers();
     release(this.elements.current);
-    release(this.elements.spare);
-    this.decoded.keep(null, null);
     this.track = null;
     this.state = 'idle';
     this.position = this.duration = 0;
@@ -81,6 +93,7 @@ export class AudioEngine extends Transport {
     this.callbacks.plays?.progress(this.position);
     const next = this.next;
     if (!next || !this.track || this.seams.fading || slot.audio.ended) return;
+    this.#checkQuality();
     const prefs = this.graph.running ? this.playback() : OFF;
     const remaining =
       (this.decoded.current?.audio.duration ?? this.duration) -
@@ -111,7 +124,7 @@ export class AudioEngine extends Transport {
           this.track &&
           transitionOf(this.track, next, this.playback()).fade === fade
         )
-          this.advance(fade);
+          this.advance(Math.min(fade, remaining));
       }
     );
   }
@@ -131,25 +144,39 @@ export class AudioEngine extends Transport {
   }
 
   protected advance(fade = 0): void {
+    // A late quality change invalidates the incoming voice. Keep the current
+    // track playing and prepare a replacement for the remaining overlap.
+    if (this.#checkQuality() && fade) return this.tick();
+    // A timer can fire after the spare stalls, even if it had data at the last tick.
+    if (fade && !this.seams.scheduled && !this.elements.canFade) return this.seams.cancel();
     const scheduled = this.seams.take();
     this.cancel();
     const old = this.current;
     const level = this.gain;
     const next = this.next;
     this.#next = null;
-    this.cued = null;
     if (!next) {
-      this.current.audio.pause();
+      // Keep the final position for queue sync. Replay opens a fresh stream in its own gesture.
+      if (this.decoded.current && this.track) {
+        this.cued = {
+          replay: true,
+          track: this.track,
+          at: old.audio.ended ? 0 : this.position,
+          transcoded: this.decoded.transcoded(this.track)
+        };
+      } else old.audio.pause();
+      this.releaseBuffers();
       if (this.state !== 'error') this.state = 'idle';
       this.callbacks.onadvance?.(null);
       return;
     }
+    this.cued = null;
     const buffered = !!this.decoded.current;
     if (buffered && fade) this.decoded.current = undefined;
     this.show(next);
     const voice = scheduled?.voice ?? (buffered ? this.decoded.cached(next) : undefined);
     if (voice) {
-      if (scheduled?.fade) this.seams.overlap(old, level, scheduled.fade, true, true);
+      if (scheduled?.fade) this.seams.overlap(old, level, scheduled.fade, true);
       this.#use(voice, !!scheduled);
       this.seam = scheduled?.seam ?? null;
       this.callbacks.onadvance?.(next);
@@ -157,10 +184,12 @@ export class AudioEngine extends Transport {
     }
     this.element();
     if (this.elements.promote(next, fade > 0)) {
-      if (fade) this.seams.overlap(old, level, fade, buffered);
       this.state = 'loading';
       this.level();
-      if (fade) this.graph.set(this.elements.current.gain!, 0);
+      if (fade) {
+        this.graph.set(this.elements.current.gain!, 0);
+        this.seams.overlap(old, level, fade, buffered, () => this.level());
+      }
       this.start();
     } else {
       if (buffered && fade) release(old);

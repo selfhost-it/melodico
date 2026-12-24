@@ -5,15 +5,18 @@
 set -euo pipefail
 port=${1:?usage: tests/server.sh PORT}
 root=$(cd "$(dirname "$0")/../.." && pwd)
+# The standalone Chromium profile uses the release binaries on the same fixtures.
+bin=$root/target/debug
+if [[ ${E2E_RELEASE:-} == 1 ]]; then bin=$root/target/release; fi
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 # Playwright stops the server with SIGTERM to its process group (playwright.config.ts): melodico stops, then
 # the EXIT trap runs.
 trap 'exit 143' TERM INT
 if [[ ${SCREENSHOTS:-} == 1 ]]; then
-  bash "$root/web/tests/artwork/library.sh" "$dir/music"
+  bash "$root/web/tests/artwork/library.sh" "$dir/music" "$dir/books"
 else
-  "$root/target/debug/synthlib" --profile edge --out "$dir/music" >/dev/null
+  "$bin/synthlib" --profile edge --out "$dir/music" >/dev/null
   # A tone of 60 s for the player (tests/player.spec.ts): the tracks of the edge profile last 1 to 3 s.
   mkdir "$dir/music/Player"
   ffmpeg -nostdin -loglevel error -f lavfi -i sine=frequency=440:duration=60 -metadata title=Lungo \
@@ -28,12 +31,12 @@ else
   }
   tone 1 Prima atrim=end_sample=352800
   tone 2 Seconda atrim=start_sample=352800,asetpts=PTS-STARTPTS
+  "$bin/synthlib" --profile audiobooks --out "$dir/books" >/dev/null
+  # Extend the last chapter for near-end completion and long skips. Keep the early file boundaries.
+  last="$dir/books/The Open Road/02.mp3"
+  ffmpeg -nostdin -loglevel error -stream_loop 149 -i "$last" -c copy "$dir/long.mp3"
+  mv "$dir/long.mp3" "$last"
 fi
-"$root/target/debug/synthlib" --profile audiobooks --out "$dir/books" >/dev/null
-# Extend the last chapter for near-end completion and long skips. Keep the early file boundaries.
-last="$dir/books/The Open Road/02.mp3"
-ffmpeg -nostdin -loglevel error -stream_loop 149 -i "$last" -c copy "$dir/long.mp3"
-mv "$dir/long.mp3" "$last"
 printf '%s' "$E2E_PASSWORD" >"$dir/admin-password"
 # Only the variables below configure the server: none of the environment, such as the key of an AI provider.
 for name in "${!MELODICO_@}"; do
@@ -53,7 +56,7 @@ MELODICO_RADIO_BROWSER__SERVERS='["http://127.0.0.1:9/"]' \
   MELODICO_LISTEN="127.0.0.1:$port" \
   MELODICO_INITIAL_ADMIN__USERNAME="$E2E_USERNAME" \
   MELODICO_INITIAL_ADMIN__PASSWORD_FILE="$dir/admin-password" \
-  "$root/target/debug/melodico" serve &
+  "$bin/melodico" serve &
 server=$!
 trap 'kill "$server" 2>/dev/null; wait "$server"; exit 143' TERM INT
 # The radio catalog (tests/radio.sql), once melodico has made the database; the radio tests wait for it.
@@ -62,5 +65,16 @@ sqlite3 -cmd '.timeout 30000' "$dir/data/melodico.db" <"$(dirname "$0")/radio.sq
 if [[ ${SCREENSHOTS:-} == 1 ]]; then
   sqlite3 -cmd '.timeout 30000' "$dir/data/melodico.db" \
     "INSERT INTO radio_history(user_id, station, started_at) VALUES (1, 'e2e-roma-jazz', unixepoch() - 3600)"
+fi
+# Only the manual audiobook profile adds metadata-only titles after the initial scan.
+if [[ ${E2E_BOOKS:-} == 24 || ${E2E_BOOKS:-} == 4000 ]]; then
+  db="$dir/data/melodico.db"
+  scan="SELECT EXISTS(SELECT 1 FROM jobs WHERE kind='scan' AND state='done')"
+  until [[ $(sqlite3 -cmd '.timeout 30000' "$db" "$scan") == 1 ]]; do
+    kill -0 "$server"
+    sleep 0.2
+  done
+  printf '%s\n' "$server" >"$root/target/books-$port.pid"
+  sqlite3 -bail -cmd '.timeout 30000' -cmd ".parameter set @books $E2E_BOOKS" "$db" <"$root/web/profile/books.sql"
 fi
 wait "$server"

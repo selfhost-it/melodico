@@ -1,5 +1,5 @@
 import { createQuery } from '@tanstack/svelte-query';
-import { api, ApiError, keys, queryClient } from '../api';
+import { api, ApiError, body, type JsonAnswer, keys, queryClient } from '../api';
 import type { components } from '../api/schema';
 import { toast } from '../components/toast.svelte';
 import { m } from '../paraglide/messages';
@@ -32,9 +32,6 @@ export const functionNames: Record<AiFunctionName, () => string> = {
 
 const aiKey = ['admin-ai'];
 
-/** The body of an answer: the client throws on every answer that is not ok (api/client.ts). */
-const body = <T>(answer: { data?: T }) => answer.data as T;
-
 /** The AI settings, for an admin. */
 export const aiQuery = () =>
   createQuery(() => ({
@@ -61,7 +58,7 @@ export const modelsQuery = (provider: () => AiProviderName | null, image: () => 
  * Sends a change and shows the settings that come back; a failure gets a toast. `features.ai` and
  * `features.ai_cover` of the server info may change with it.
  */
-async function change(request: Promise<{ data?: AiSettings }>): Promise<void> {
+async function change(request: Promise<JsonAnswer<AiSettings>>): Promise<void> {
   try {
     queryClient.setQueryData(aiKey, body(await request));
     toast(m.settings_saved());
@@ -107,15 +104,4 @@ export function aiErrorMessage(error: unknown): string | null {
   return error instanceof ApiError && Object.hasOwn(errors, error.code)
     ? errors[error.code]()
     : null;
-}
-
-/**
- * Whether `me` may use the AI features: a provider configured with its costs accepted (`features` of
- * the server info) and the permission "Usare le funzioni AI".
- */
-export function aiAllowed(
-  me: { permissions: string[] } | undefined,
-  features: { ai: boolean } | null | undefined
-): boolean {
-  return !!features?.ai && !!me?.permissions.includes('use_ai');
 }

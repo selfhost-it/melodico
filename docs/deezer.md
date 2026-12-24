@@ -53,6 +53,12 @@ The models (`deezer::models`) keep only the fields melodico uses; Deezer sends m
 
 ## Search
 
+The album dialog shares its search field and result messages with the
+[Open Library](openlibrary.md) book dialog. The field receives focus on opening.
+Enter starts a new search even if the previous one is still running. A late reply
+cannot replace the newer results or overwrite words typed while waiting. Use the
+arrow keys to select a result and Enter to review it.
+
 Step 1 of the import: `POST /api/albums/{id}/deezer/search` with `{"q": "..."}` finds the album
 `id` of the library on Deezer. It needs `edit_metadata` and the music library
 ([permissions](permissions.md)).

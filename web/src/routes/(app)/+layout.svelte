@@ -4,6 +4,7 @@
   import { page, updated } from '$app/state';
   import { Dialog } from 'bits-ui';
   import { onDestroy, untrack } from 'svelte';
+  import { watchChanges } from '../../lib/actions/userdata.svelte';
   import { BookPreferences } from '../../lib/audiobooks/book-prefs';
   import { appBook } from '../../lib/audiobooks/player.svelte';
   import { toast } from '../../lib/components/toast.svelte';
@@ -93,6 +94,9 @@
 
   // The desktop sidebar and the drawer share the choice, even with browser storage disabled.
   const userId = $derived(me.data?.id);
+  $effect(() => {
+    if (userId !== undefined) return watchChanges();
+  });
   let openGroups = $derived(userId === undefined ? undefined : loadOpenGroups(userId));
   let drawer = $state(false);
   let topbarHeight = $state(0);

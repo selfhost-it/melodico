@@ -1,8 +1,13 @@
 import type { Prefs } from '../shell/session';
-import type { Track } from './engine.svelte';
+import type { PlayerState, Track } from './engine.svelte';
 
 export type Playback = { gain: Prefs['replay_gain']; gapless: boolean; crossfade: number };
 export const OFF: Playback = { gain: 'off', gapless: false, crossfade: 0 };
+
+/** Playback remains active while waiting for audio, even when the position stands still. */
+export function isPlaybackActive(state: PlayerState): boolean {
+  return state === 'playing' || state === 'loading' || state === 'buffering';
+}
 
 export function playbackOf(prefs?: Prefs): Playback {
   if (!prefs) return OFF;

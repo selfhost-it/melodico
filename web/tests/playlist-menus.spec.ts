@@ -123,3 +123,36 @@ test('the selection makes a playlist with its tracks, or adds them to one', asyn
   await expect(page.getByText(/^\d+ tracks? added to Evening$/)).toBeVisible();
   expect((await trackIds(page, manual)).length).toBe(made?.track_count);
 });
+
+test('the selection waits for the initial account response before reading playlists', async ({
+  page,
+  browserName
+}) => {
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let checks = 0;
+  let lists = 0;
+  page.on('request', (req) => {
+    const { pathname } = new URL(req.url());
+    if (pathname === '/api/auth/me') checks++;
+    if (pathname === '/api/playlists') lists++;
+  });
+  await page.route('**/api/auth/me', async (route) => {
+    started.resolve();
+    await release.promise;
+    await route.continue();
+  });
+  const selection = page.getByRole('region', { name: 'selection' });
+  try {
+    await open(page, browserName);
+    await started.promise;
+    await expect(selection).toBeVisible();
+    expect(lists).toBe(0);
+  } finally {
+    release.resolve();
+  }
+  await selection.getByRole('button', { name: 'Add to playlist' }).click();
+  await expect(page.getByRole('menuitem', { name: /^Evening/ })).toBeVisible();
+  expect(checks).toBe(1);
+  expect(lists).toBe(1);
+});

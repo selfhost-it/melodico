@@ -1,6 +1,8 @@
 import { api, queryClient } from '../api';
+import { userData } from '../api/events.svelte';
 import { ApiError } from '../api/errors';
-import { invalidations, patchAlbumList, patchTrackLists } from '../api/queries';
+import { patchAlbumList, patchTrackLists, type UserDataChange } from '../api/queries';
+import { refreshLibrary, scheduleTracks } from '../api/track-refresh';
 import { toast } from '../components/toast.svelte';
 import { m } from '../paraglide/messages';
 
@@ -14,17 +16,44 @@ type Field = 'rating' | 'favorite' | 'disabled';
  * goes once the reloaded data carries it, or if the server refuses it: the screen then shows what
  * the server holds, never an older change that may have failed too.
  */
-const pending: Record<string, unknown> = $state({});
-/** The latest change of each key: an older answer leaves a newer change alone. */
-const latest: Record<string, number> = {};
+type Edit = { mine: number; value: unknown; echoed: boolean; reconcile?: boolean };
+const pending: Record<string, Edit> = $state({});
 let changes = 0;
+let session = 0;
 
 const keyOf = (kind: Kind, id: number, field: Field) => `${kind}:${id}:${field}`;
 
+/** Once the stream confirms a write, later events take precedence over a delayed PUT response. */
+export function watchChanges() {
+  // Events lost in a stream gap can include both our echo and a newer write.
+  // Stop masking the server snapshot while a delayed reply is outstanding.
+  userData.resync = () => {
+    for (const key of Object.keys(pending)) {
+      if (key.startsWith('track:')) pending[key].reconcile = true;
+    }
+  };
+  userData.track = (change) => {
+    for (const field of ['rating', 'favorite', 'disabled'] as const) {
+      if (!(field in change)) continue;
+      const edit = pending[keyOf('track', change.id, field)];
+      if (edit && (edit.echoed || edit.value === change[field])) {
+        edit.echoed = true;
+        edit.value = change[field];
+      }
+    }
+  };
+  return () => {
+    userData.track = undefined;
+    userData.resync = undefined;
+    session++;
+    for (const key of Object.keys(pending)) delete pending[key];
+  };
+}
+
 /** The value to show: the pending change of the user, else `server`. */
 export function shown<T>(kind: Kind, id: number, field: Field, server: T): T {
-  const key = keyOf(kind, id, field);
-  return key in pending ? (pending[key] as T) : server;
+  const edit = pending[keyOf(kind, id, field)];
+  return edit && !edit.reconcile ? (edit.value as T) : server;
 }
 
 /**
@@ -42,28 +71,33 @@ async function send(
 ) {
   const key = keyOf(kind, id, field);
   const mine = ++changes;
-  latest[key] = mine;
-  pending[key] = value;
+  const started = session;
+  pending[key] = { mine, value, echoed: false };
   try {
     await request();
   } catch (e) {
-    if (latest[key] === mine) delete pending[key];
+    if (started !== session) return null;
+    if (pending[key]?.mine === mine) delete pending[key];
     if (!(e instanceof ApiError && e.status === 403)) toast(m.action_failed());
     return null;
   }
-  if (latest[key] === mine) {
-    patchTrackLists(queryClient, { kind, id, [field]: value });
-    patchAlbumList(queryClient, { kind, id, [field]: value });
+  if (started !== session) return null;
+  if (pending[key]?.mine === mine && !pending[key].echoed) {
+    // The PUT may have committed on either side of the resync snapshot. Only a
+    // read started after confirmation can order these writes without an echo.
+    if (pending[key].reconcile) void scheduleTracks(queryClient);
+    else {
+      patchTrackLists(queryClient, { kind, id, [field]: value });
+      patchAlbumList(queryClient, { kind, id, [field]: value });
+    }
   }
   return mine;
 }
 
 /** Reloads the data, then leaves each change saved to it, unless a newer one came since. */
-async function settle(saved: [key: string, mine: number][]) {
-  await Promise.all(
-    invalidations['userdata.changed'].map((queryKey) => queryClient.invalidateQueries({ queryKey }))
-  );
-  for (const [key, mine] of saved) if (latest[key] === mine) delete pending[key];
+async function settle(saved: [key: string, mine: number][], change: UserDataChange) {
+  await refreshLibrary(queryClient, change);
+  for (const [key, mine] of saved) if (pending[key]?.mine === mine) delete pending[key];
 }
 
 /** Shows `value` at once and sends it (see `send`). True when the server took it. */
@@ -77,7 +111,7 @@ export async function change(
   const key = keyOf(kind, id, field);
   const mine = await send(kind, id, field, value, request);
   if (mine === null) return false;
-  await settle([[key, mine]]);
+  await settle([[key, mine]], { kind, id, [field]: value });
   return true;
 }
 
@@ -136,6 +170,6 @@ export async function disableAll(ids: readonly number[]): Promise<void> {
     sent[i] === null ? [] : [[key, sent[i]] as [string, number]]
   );
   if (!saved.length) return;
-  await settle(saved);
+  await settle(saved, { kind: 'track', disabled: true });
   toast(m.tracks_disabled_count({ count: saved.length }));
 }

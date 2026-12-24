@@ -227,3 +227,124 @@ async fn the_deezer_cover_the_import_chose_wins() {
     .unwrap();
     assert_eq!(files, ("A/front.webp".to_owned(), hash));
 }
+
+async fn scan_folders(lib: &Lib, folders: &[&str]) -> melodico_scanner::Report {
+    let scope = melodico_scanner::Scope::partial(folders.iter().map(|s| (*s).into()));
+    melodico_scanner::scan_with(&lib.db, &lib.events, &lib.root, &scope, None, &())
+        .await
+        .unwrap()
+}
+
+async fn saved(lib: &Lib) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT json_array(id, cover_source, cover_ref, cover_hash, dominant_color,
+                           json_extract(file_values, '$.cover_stamp'))
+         FROM albums ORDER BY id",
+    )
+    .fetch_all(lib.db.read())
+    .await
+    .unwrap()
+}
+
+/// Force a fresh choice on a full scan of the same files, including the image and color.
+async fn check_full(lib: &Lib) {
+    let partial = saved(lib).await;
+    lib.exec("UPDATE albums SET file_values = json_remove(file_values, '$.cover_stamp')")
+        .await;
+    lib.scan().await;
+    assert_eq!(saved(lib).await, partial);
+}
+
+#[tokio::test]
+async fn a_disc_edit_and_an_album_rename_update_the_parent_cover() {
+    let lib = Lib::new().await;
+    track(&lib, "A/CD1/01.flac", Some("#a02020"));
+    track(&lib, "A/CD2/01.flac", None);
+    track(&lib, "AB/01.flac", None);
+    lib.scan().await;
+
+    // The album itself is outside the walk. Its second disc was touched.
+    let hash = image(&lib, "A/cover.jpg", "#20a020");
+    lib.retag("A/CD2/01.flac", &tags("Changed", "Pittori", "Quadri"));
+    assert_eq!(scan_folders(&lib, &["A/CD2"]).await.changed, 1);
+    assert_eq!(cover(&lib, "A").await.2, Some(hash));
+    check_full(&lib).await;
+
+    lib.rename("A", "B");
+    assert_eq!(scan_folders(&lib, &["A", "B"]).await.moved, 2);
+    assert_eq!(cover(&lib, "B").await.1.as_deref(), Some("B/cover.jpg"));
+    check_full(&lib).await;
+
+    let hash = image(&lib, "B/front.png", "#2020a0");
+    fs::remove_file(lib.path("B/cover.jpg")).unwrap();
+    scan_folders(&lib, &["B"]).await;
+    assert_eq!(cover(&lib, "B").await.2, Some(hash));
+    check_full(&lib).await;
+
+    fs::remove_file(lib.path("B/front.png")).unwrap();
+    scan_folders(&lib, &["B"]).await;
+    let back = cover(&lib, "B").await;
+    assert_eq!(back.0, "embedded");
+    assert_eq!(back.2, Some(embedded(&lib, "B/CD1/01.flac")));
+    check_full(&lib).await;
+}
+
+struct Cancel;
+
+impl melodico_scanner::progress::Observer for Cancel {
+    fn report(&self, _: melodico_core::jobs::Progress) {}
+
+    fn cancelled(&self) -> bool {
+        true
+    }
+}
+
+#[tokio::test]
+async fn a_cancelled_partial_cover_update_resumes_only_in_its_folder() {
+    let lib = Lib::new().await;
+    track(&lib, "A/01.flac", None);
+    track(&lib, "AB/01.flac", None);
+    lib.scan().await;
+    let hash = image(&lib, "A/front.png", "#20a020");
+    image(&lib, "AB/front.png", "#2020a0");
+    let scope = melodico_scanner::Scope::partial(["A".into()]);
+    let complete = covers::update(
+        &lib.db,
+        &lib.root,
+        &scope,
+        &std::collections::BTreeSet::new(),
+        &Cancel,
+    )
+    .await
+    .unwrap();
+    assert!(!complete);
+    let unstamped =
+        "SELECT COUNT(*) FROM albums WHERE json_extract(file_values, '$.cover_stamp') IS NULL";
+    assert_eq!(lib.count(unstamped).await, 1);
+    scan_folders(&lib, &["A"]).await;
+    assert_eq!(cover(&lib, "A").await.2, Some(hash));
+    assert_eq!(lib.count(unstamped).await, 0);
+    assert_eq!(cover(&lib, "AB").await.0, "none");
+}
+
+#[tokio::test]
+async fn an_unreadable_subfolder_keeps_its_tracks_and_recovers_its_cover() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let lib = Lib::new().await;
+    track(&lib, "A/01.flac", None);
+    track(&lib, "B/01.flac", None);
+    let hash = image(&lib, "A/cover.jpg", "#20a020");
+    lib.scan().await;
+    let dir = lib.path("A");
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o000)).unwrap();
+    let readable = fs::read_dir(&dir).is_ok();
+    let report = scan_folders(&lib, &["A"]).await;
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    if !readable {
+        assert_eq!((report.failed, report.missing), (1, 0));
+    }
+    scan_folders(&lib, &["A"]).await;
+    assert_eq!(cover(&lib, "A").await.2, Some(hash));
+    check_full(&lib).await;
+}

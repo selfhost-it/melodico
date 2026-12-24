@@ -1,5 +1,8 @@
 //! Stable identities for the names in audiobook tags.
 
+mod similar;
+pub use similar::{AudiobookSimilarAuthor, similar};
+
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 

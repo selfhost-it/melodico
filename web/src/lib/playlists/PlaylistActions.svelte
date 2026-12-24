@@ -30,6 +30,7 @@
     changeCover
   }: { playlist: Playlist; me: Me | undefined; changeCover?: () => void } = $props();
 
+  const editable = $derived(playlist.mine && can(me).contribute);
   const manual = $derived(playlist.kind === 'manual');
   const canShare = $derived(!!me?.permissions.includes('share_playlists'));
   const available = $derived(tracksIn(playlist.tracks));
@@ -62,7 +63,7 @@
   const menu = $derived.by(() => {
     const items: MenuItem[] = [];
     if (changeCover) items.push({ label: m.cover_change(), icon: 'image', onSelect: changeCover });
-    if (playlist.mine)
+    if (editable)
       items.push(
         { label: m.playlist_rename(), icon: 'edit', onSelect: () => (editing = true) },
         { label: m.playlist_delete(), icon: 'trash', onSelect: () => (deleting = true) }
@@ -84,9 +85,9 @@
   <Button size="lg" icon="shuffle" disabled={!available.length} onclick={() => play(true)}>
     {m.playlist_shuffle()}
   </Button>
-  {#if playlist.mine && manual}
+  {#if editable && manual}
     <Button size="lg" icon="plus" onclick={() => (adding = true)}>{m.playlist_add_tracks()}</Button>
-  {:else if playlist.mine}
+  {:else if editable}
     <a
       class="btn btn-secondary btn-lg"
       href={resolve('/(app)/playlists/[id]/rules', { id: String(playlist.id) })}
@@ -94,7 +95,7 @@
       <Icon name="edit" size={18} />{m.smart_edit_rules()}
     </a>
   {/if}
-  {#if playlist.mine && canShare}
+  {#if editable && canShare}
     <Button size="lg" icon="share" aria-pressed={playlist.shared} onclick={() => void share()}>
       {m.playlist_share()}
     </Button>
@@ -107,7 +108,7 @@
   {/if}
 </div>
 
-{#if playlist.mine}
+{#if editable}
   {#if manual}<AddTracks bind:open={adding} {playlist} />{/if}
   <EditDialog bind:open={editing} {playlist} />
   <DeleteDialog bind:open={deleting} {playlist} />

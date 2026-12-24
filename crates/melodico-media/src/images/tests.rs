@@ -244,6 +244,7 @@ fn past_its_ceiling_the_cache_drops_the_images_used_least_recently() {
     let dir = tempfile::tempdir().unwrap();
     // Not an image of the cache: the logos of the radio, and a file being written.
     fs::create_dir(dir.path().join("radio")).unwrap();
+    fs::write(dir.path().join("radio/logo.png"), [0; 200]).unwrap();
     fs::write(dir.path().join(".b.1.1"), [0; 50]).unwrap();
     let cache = Cache::new(dir.path().to_path_buf(), 100);
     assert_eq!(cache.size(), 0);
@@ -258,15 +259,33 @@ fn past_its_ceiling_the_cache_drops_the_images_used_least_recently() {
     };
     cache.store("a", &[1; 40]);
     cache.store("b", &[2; 40]);
-    age("a", 60);
     age("b", 30);
-    // Reading `a` makes it the most recent.
-    assert_eq!(cache.read("a").unwrap(), [1; 40]);
+    // Each read makes `a` the most recent, even across a restart.
+    let modified = || {
+        fs::metadata(dir.path().join("a"))
+            .unwrap()
+            .modified()
+            .unwrap()
+    };
+    for seconds in [100, 60] {
+        age("a", seconds);
+        let before = modified();
+        assert_eq!(cache.read("a").unwrap(), [1; 40]);
+        assert!(modified() > before);
+    }
+    drop(cache);
+    let cache = Cache::new(dir.path().to_path_buf(), 100);
+    assert_eq!(cache.size(), 80);
     cache.store("c", &[3; 40]);
     assert_eq!(cache.size(), 80);
     assert!(!dir.path().join("b").exists());
     assert!(dir.path().join("a").exists() && dir.path().join("c").exists());
     assert_eq!(cache.read("b"), None);
+    assert_eq!(
+        fs::read(dir.path().join("radio/logo.png")).unwrap(),
+        [0; 200]
+    );
+    assert_eq!(fs::read(dir.path().join(".b.1.1")).unwrap(), [0; 50]);
     // The images already there count.
     assert_eq!(Cache::new(dir.path().to_path_buf(), 100).size(), 80);
 }

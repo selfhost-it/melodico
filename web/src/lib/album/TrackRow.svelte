@@ -9,8 +9,9 @@
   import Icon from '../components/Icon.svelte';
   import { formatClock, formatNumber, formatRelative } from '../i18n/format';
   import { m } from '../paraglide/messages';
-  import { meQuery } from '../shell/session';
-  import { qualityOf, type AlbumColumn } from './tracks';
+  import type { Me } from '../shell/session';
+  import TrackQuality from './TrackQuality.svelte';
+  import type { AlbumColumn } from './tracks';
 
   type Track = components['schemas']['Track'];
 
@@ -22,6 +23,7 @@
    */
   let {
     track,
+    me,
     columns,
     stacked = false,
     current,
@@ -29,6 +31,7 @@
     onplay
   }: {
     track: Track;
+    me: Me | undefined;
     columns: AlbumColumn[];
     /** "Il tuo voto" under the title, where the table is too narrow for its column (a phone). */
     stacked?: boolean;
@@ -37,8 +40,7 @@
     onplay: () => void;
   } = $props();
 
-  const me = meQuery();
-  const quality = $derived(qualityOf(track.quality, track.file_size));
+  const actions = $derived(menu({ kind: 'track', track }, me));
   const artists = $derived(track.artists.map((a) => a.name).join(', '));
   const guests = $derived(track.guests.map((a) => a.name).join(', '));
   const playLabel = $derived(
@@ -50,86 +52,80 @@
   );
 </script>
 
+{#snippet playControl()}
+  <div class="lead">
+    <span class="number num" aria-hidden="true">
+      {#if current}
+        <span class="eq" class:paused={!playing}><span></span><span></span><span></span></span>
+      {:else}
+        {track.number}
+      {/if}
+    </span>
+    <button
+      type="button"
+      class="play"
+      aria-label={playLabel}
+      aria-disabled={track.disabled}
+      onclick={() => !track.disabled && onplay()}
+    >
+      <Icon name={current && playing ? 'pause' : 'play'} size={18} />
+    </button>
+  </div>
+{/snippet}
+
+{#snippet rating()}
+  <div class="rating">
+    <Rating kind="track" id={track.id} title={track.title} rating={track.rating} size={20} />
+  </div>
+{/snippet}
+
+{#snippet titleCell()}
+  <div class="title">
+    <span class="name">
+      <span class="text">{track.title}</span>
+      {#if track.disabled}
+        <span class="badge"><Icon name="disable" size={12} />{m.album_track_off()}</span>
+      {/if}
+    </span>
+    {#if track.artists[0]}
+      <a class="artists" href={resolve('/(app)/artists/[id]', { id: String(track.artists[0].id) })}>
+        {guests ? m.tracks_with_guests({ artists, guests }) : artists}
+      </a>
+    {/if}
+    {#if stacked}{@render rating()}{/if}
+  </div>
+{/snippet}
+
+{#snippet rowActions()}
+  <div class="actions">
+    <Favorite kind="track" id={track.id} title={track.title} favorite={track.favorite} />
+    <DropdownMenu label={m.action_more({ title: track.title })} {...actions} />
+  </div>
+{/snippet}
+
 <li class="row" class:off={track.disabled} class:current>
-  <ContextMenu {...menu({ kind: 'track', track }, me.data)}>
+  <ContextMenu {...actions}>
     <div class="cells">
-      <div class="lead">
-        <span class="number num" aria-hidden="true">
-          {#if current}
-            <span class="eq" class:paused={!playing}><span></span><span></span><span></span></span>
-          {:else}
-            {track.number}
-          {/if}
-        </span>
-        <button
-          type="button"
-          class="play"
-          aria-label={playLabel}
-          aria-disabled={track.disabled}
-          onclick={() => !track.disabled && onplay()}
-        >
-          <Icon name={current && playing ? 'pause' : 'play'} size={18} />
-        </button>
-      </div>
-      <div class="title">
-        <span class="name">
-          <span class="text">{track.title}</span>
-          {#if track.disabled}
-            <span class="badge"><Icon name="disable" size={12} />{m.album_track_off()}</span>
-          {/if}
-        </span>
-        {#if track.artists[0]}
-          <a
-            class="artists"
-            href={resolve('/(app)/artists/[id]', { id: String(track.artists[0].id) })}
-          >
-            {guests ? m.tracks_with_guests({ artists, guests }) : artists}
-          </a>
-        {/if}
-        {#if stacked}
-          <div class="rating">
-            <Rating
-              kind="track"
-              id={track.id}
-              title={track.title}
-              rating={track.rating}
-              size={20}
-            />
-          </div>
-        {/if}
-      </div>
-      {#if columns.includes('rating')}
-        <div class="rating">
-          <Rating kind="track" id={track.id} title={track.title} rating={track.rating} size={20} />
-        </div>
-      {/if}
-      {#if columns.includes('plays')}<span class="plays num">{formatNumber(track.plays)}</span>{/if}
-      {#if columns.includes('last_played')}
-        <span class="last">
-          {track.last_played_at
-            ? formatRelative(new Date(track.last_played_at * 1000))
-            : m.album_never()}
-        </span>
-      {/if}
-      {#if columns.includes('duration')}
-        <span class="duration num">{formatClock(track.duration_ms / 1000)}</span>
-      {/if}
-      {#if columns.includes('quality')}
-        <span class="quality" title={quality.title}>
-          <span class="format">
-            <span class="codec" class:hires={track.quality.hires}>{quality.codec}</span>
-            {#if quality.depth}<span class="depth num">{quality.depth}</span>{/if}
+      {@render playControl()}
+      {@render titleCell()}
+      {#each columns as column (column)}
+        {#if column === 'rating'}
+          {@render rating()}
+        {:else if column === 'plays'}
+          <span class="plays num">{formatNumber(track.plays)}</span>
+        {:else if column === 'last_played'}
+          <span class="last">
+            {track.last_played_at
+              ? formatRelative(new Date(track.last_played_at * 1000))
+              : m.album_never()}
           </span>
-          <span class="detail num">{quality.detail}</span>
-        </span>
-      {/if}
-      <div class="actions">
-        <Favorite kind="track" id={track.id} title={track.title} favorite={track.favorite} />
-        <DropdownMenu
-          label={m.action_more({ title: track.title })}
-          {...menu({ kind: 'track', track }, me.data)}
-        />
-      </div>
+        {:else if column === 'duration'}
+          <span class="duration num">{formatClock(track.duration_ms / 1000)}</span>
+        {:else if column === 'quality'}
+          <TrackQuality {track} />
+        {/if}
+      {/each}
+      {@render rowActions()}
     </div>
   </ContextMenu>
 </li>
@@ -312,46 +308,6 @@
     min-height: 40px;
   }
 
-  .quality {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  .format {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .codec {
-    padding: 1px 5px;
-    border: 1px solid var(--white-24);
-    border-radius: 5px;
-    font-size: 0.625rem;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    color: var(--text-3);
-  }
-
-  .codec.hires {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
-
-  .depth {
-    font-size: var(--font-size-sm);
-    font-weight: 600;
-    color: var(--text-2);
-  }
-
-  .detail {
-    font-size: var(--font-size-xs);
-    color: var(--text-subtle);
-    white-space: nowrap;
-  }
-
   .actions {
     display: flex;
     justify-content: flex-end;
@@ -359,7 +315,7 @@
   }
 
   /* The album page: a disabled track stays in grey, its menu as bright as ever. */
-  .off .cells > :not(.actions),
+  .off .cells > :global(:not(.actions)),
   .off .actions > :global(:first-child) {
     opacity: 0.4;
     filter: grayscale(1);

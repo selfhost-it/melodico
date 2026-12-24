@@ -82,7 +82,12 @@ async fn the_owner_makes_changes_and_deletes_a_playlist() {
         .await
         .unwrap();
     assert_eq!(songs(&app, &giulia, &id).await, ["tr-1", "tr-1", "tr-2"]);
-    let query = format!("playlistId={id}&songIndexToRemove=2&songIndexToRemove=0");
+    let query =
+        format!("playlistId={id}&songIndexToRemove=2&songIndexToRemove=0&songIndexToRemove=2");
+    let failed = format!("{query}&name=Never&songIdToAdd=tr-2&songIdToAdd=tr-4");
+    assert_eq!(code(&app, &giulia, "updatePlaylist", &failed).await, 70);
+    assert_eq!(songs(&app, &giulia, &id).await, ["tr-1", "tr-1", "tr-2"]);
+    assert_eq!(listed(&app, &giulia, &id).await.unwrap()["name"], "Strada");
     ok(&app, &giulia, "updatePlaylist", &query).await;
     sqlx::query("UPDATE tracks SET missing_since = NULL WHERE id = 3")
         .execute(app.db.write())
@@ -157,6 +162,10 @@ async fn others_see_a_shared_playlist_read_only_and_each_change_needs_its_permis
     }
     for (method, query) in [
         ("updatePlaylist", format!("playlistId={shared}&name=Mine")),
+        (
+            "updatePlaylist",
+            format!("playlistId={shared}&songIndexToRemove=0"),
+        ),
         (
             "updatePlaylist",
             format!("playlistId={shared}&songIdToAdd=tr-2"),

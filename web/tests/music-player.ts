@@ -9,6 +9,8 @@ import { trackId } from './library';
 // Firefox needs a real-time output clock even on machines without a sound card.
 // Each worker has its own null sink, accessible only inside its private directory.
 export const test = base.extend({
+  // The player tests keep Web Audio in WebKit too (withoutWebAudio, fixtures.ts).
+  webkitWebAudio: true,
   launchOptions: [
     async ({ launchOptions, browserName }, use) => {
       if (browserName !== 'firefox') return use(launchOptions);

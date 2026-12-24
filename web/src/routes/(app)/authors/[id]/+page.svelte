@@ -4,9 +4,9 @@
   import { createQuery } from '@tanstack/svelte-query';
   import { tick } from 'svelte';
   import { ApiError } from '../../../../lib/api';
-  import { booksKey, catalogue } from '../../../../lib/audiobooks/api';
+  import { bookSelection } from '../../../../lib/audiobooks/api';
   import { duration } from '../../../../lib/audiobooks/format';
-  import { authorQuery, authorsQuery } from '../../../../lib/authors/api';
+  import { authorQuery, similarQuery } from '../../../../lib/authors/api';
   import { authorStats, narrators, otherBooks, seriesGroups } from '../../../../lib/authors/author';
   import { toAuthors } from '../../../../lib/authors/authors';
   import AuthorHero from '../../../../lib/authors/AuthorHero.svelte';
@@ -29,20 +29,19 @@
   const allowed = $derived(me.data?.libraries.includes('audiobooks') ?? false);
   const enabled = () => valid && allowed;
   const detail = authorQuery(() => id, enabled);
-  const entries = authorsQuery(enabled);
-  const catalogueQuery = createQuery(() => ({
-    queryKey: [...booksKey, 'catalogue'],
-    queryFn: ({ signal }) => catalogue(signal),
-    enabled: enabled()
-  }));
-  const all = $derived(toAuthors(entries.data ?? [], catalogueQuery.data ?? []));
-  const entry = $derived(all.find((a) => a.id === id));
+  const similar = similarQuery(() => id, enabled);
+  const books = createQuery(() => bookSelection({ author: id }, enabled()));
+  const entry = $derived(detail.data && toAuthors([detail.data], books.data ?? [])[0]);
   const author = $derived(entry && detail.data && { ...entry, ...detail.data });
   const missing = $derived(
     !valid ||
       (detail.error instanceof ApiError && detail.error.status === 404) ||
-      (!!entries.data && !!catalogueQuery.data && !entry && !!detail.data)
+      (!!books.data && !entry && !!detail.data)
   );
+  // Track each query's status on the first render, whichever response arrives first.
+  const queries = [detail, similar, books];
+  const loading = $derived(queries.map((query) => query.isPending).some(Boolean));
+  const error = $derived(queries.map((query) => query.isError).some(Boolean));
   const groups = $derived(seriesGroups(author?.books ?? []));
   const others = $derived(otherBooks(author?.books ?? []));
   const stats = $derived.by(() => {
@@ -65,7 +64,7 @@
   let focusHeading = $state(false);
   afterNavigate(({ type }) => (focusHeading = type !== 'enter'));
   $effect(() => {
-    if (!author || !focusHeading) return;
+    if (!author || !focusHeading || loading || error) return;
     focusHeading = false;
     void tick().then(() => {
       if (document.activeElement === document.body)
@@ -91,12 +90,12 @@
   </Page>
 {:else}
   <PageState
-    loading={detail.isPending || entries.isPending || catalogueQuery.isPending}
-    error={detail.isError || entries.isError || catalogueQuery.isError}
+    {loading}
+    {error}
     onretry={() => {
       void detail.refetch();
-      void entries.refetch();
-      void catalogueQuery.refetch();
+      void similar.refetch();
+      void books.refetch();
     }}
   >
     {#if author}
@@ -117,7 +116,7 @@
             books={others}
           />
         {/if}
-        <SimilarAuthors {author} {all} />
+        <SimilarAuthors {author} matches={similar.data ?? []} />
       </div>
     {/if}
   </PageState>

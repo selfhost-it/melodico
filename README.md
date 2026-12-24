@@ -17,7 +17,7 @@
   <a href="#documentation">Documentation</a>
 </p>
 
-![The album library with genre filters, artwork and Undertow paused in the player](docs/screenshots/albums.png)
+![Home with the mix of the day, the listening rhythm, an audiobook to resume and the last radio station](docs/screenshots/home.png)
 
 Point melodico at your music folder. Each folder with music becomes one album, even if the tracks
 have different artists. Disc folders stay together. You can rename a file or move it and keep its
@@ -28,30 +28,34 @@ One Rust binary serves the web app and both APIs, with SQLite for storage. It ru
 
 ## Features
 
-- **Library.** Browse folders or search across albums, artists, tracks and playlists. Filter by genre,
-  rate tracks, save favorites and skip songs you disable. Each listener has their own history.
-- **Playback.** Play originals with near-gapless transitions, use keyboard shortcuts and pick up your
-  saved queue on another device. [FFmpeg](docs/streaming.md) can transcode to MP3 at 320 kbps or
-  Opus at 128 kbps. Download individual tracks in their original format or an entire album as a ZIP.
-- **Home and mixes.** Resume an album, see your listening patterns and rediscover music you own.
-  Daily mixes draw on your five-star tracks, unplayed albums and artists you listen to.
-  Your server calculates them locally.
+- **Library.** Browse albums, artists and tracks, or search across them and your playlists. Filter by
+  genre, rate tracks, save favorites and skip songs you disable. Each listener has their own history.
+- **Playback.** Play your original files. In the browser, most tracks follow each other without a gap,
+  ReplayGain tags even out the volume, and a crossfade between albums is optional. Use keyboard shortcuts
+  and pick up your saved queue on another device. [FFmpeg](docs/streaming.md) can transcode to MP3 at
+  320 or 128 kbps or to Opus at 128 kbps. Download individual tracks in their original format or an
+  entire album as a ZIP.
+- **Home and mixes.** Resume your audiobook or the last radio station, see when and how much you
+  listen, and rediscover music you own. Daily mixes draw on your five-star tracks, unplayed albums and
+  artists you listen to. Your server calculates them locally.
 - **Playlists.** Arrange tracks by hand, share a playlist with other listeners or save your own copy.
   A [smart playlist](docs/smart-playlists.md) can find, for example, jazz tracks rated four stars or
   higher that you haven't played in 90 days. It updates each time you open it.
 - **Audiobooks.** Add a [separate folder](docs/configuration.md#audiobooks_dir) for chaptered M4B
-  files and books split across files. Browse by author, series or narrator, change speed, bookmark
-  passages with notes and resume on another device. Your music queue stays intact.
+  files and books split across files. Browse by author or series, change speed, bookmark passages
+  with notes and resume on another device. Your music queue stays intact.
 - **Internet radio.** Explore the [Radio Browser](https://www.radio-browser.info/) catalog on a world
   map, search by city or station, add your own streams and save favorites. Stations see your
   server's IP address when you listen.
 - **Metadata and artwork.** Compare an album with [Deezer](docs/deezer.md), match untagged files
   by name and duration, and review the matches before importing. You can undo the import and go
-  back to the original tags and artwork. *melodico is not affiliated with Deezer.*
+  back to the original tags and artwork. For audiobooks, import synopses, covers and author
+  biographies from [Open Library](docs/openlibrary.md). *melodico is not affiliated with Deezer or
+  Open Library.*
 
-| Home and daily mixes | Album and track ratings | Radio map |
+| Album library | Album and track ratings | Radio map |
 | --- | --- | --- |
-| [![Home with artist radio and a saved album](docs/screenshots/home.png)](docs/screenshots/home.png) | [![Neon Tide with track ratings and audio quality](docs/screenshots/album.png)](docs/screenshots/album.png) | [![Radio stations grouped by continent](docs/screenshots/radio.png)](docs/screenshots/radio.png) |
+| [![The album library with genre filters, artwork and Undertow paused in the player](docs/screenshots/albums.png)](docs/screenshots/albums.png) | [![Neon Tide with track ratings and audio quality](docs/screenshots/album.png)](docs/screenshots/album.png) | [![Radio stations grouped by continent and a favorite station](docs/screenshots/radio.png)](docs/screenshots/radio.png) |
 
 These views show the web app with a fictional library. Select an image to see it full size.
 
@@ -62,8 +66,9 @@ These views show the web app with a fictional library. Select an image to see it
   Substreamer, Symfonium and Feishin.
 - Sign in with a password or [OpenID Connect](docs/deployment/authentik.md). Choose which libraries
   each person can access and set [permissions and streaming quality](docs/permissions.md).
-- The server takes nightly [database snapshots](docs/backup.md). Back up your master key and media
-  separately. Admins can [export user data](docs/export.md) as compressed JSON.
+- The server takes nightly [database snapshots](docs/backup.md), and an admin can restore the latest
+  one from Settings. The snapshots hold only the database: the backup guide lists the master key and
+  the other files to copy. Admins can [export user data](docs/export.md) as compressed JSON.
 - There is **no telemetry**. The [privacy guide](docs/privacy.md) lists external connections,
   including scheduled radio catalog updates.
 - **Optional AI covers.** Upload playlist artwork, use a collage of album covers or generate a cover
@@ -92,14 +97,14 @@ docker compose ps
 ```
 
 1. Wait until `docker compose ps` shows `healthy`, then run
-   `docker compose logs melodico | grep 'Setup code'` to get your one-time code.
+   `docker compose logs melodico | grep 'Setup code' | tail -1` to get your one-time code.
 2. Open <http://localhost:4747> on the server, or `http://<server>:4747` on your local network.
 3. Enter the setup code from the log, check the music folder and create the first administrator.
-   melodico scans the folder and opens your library.
+   The last step shows the first scan. Choose **Open the library** to start listening.
 
-Compose mounts your music read-only and stores the database, artwork and backups in `deploy/data/`.
-The default port serves plain HTTP on all interfaces. Set up [HTTPS with a reverse proxy](docs/deployment/reverse-proxy.md)
-before exposing it to the internet. The [Docker guide](docs/deployment/docker.md) covers audiobook
+Compose mounts your music read-only and stores the database, the master key, artwork and backups in
+`deploy/data/`. The default port serves plain HTTP on all interfaces. Set up
+[HTTPS with a reverse proxy](docs/deployment/reverse-proxy.md) before exposing it to the internet. The [Docker guide](docs/deployment/docker.md) covers audiobook
 mounts, settings in `melodico.env` and running without a clone.
 
 ## Quick start from source
@@ -127,13 +132,18 @@ Add `melodico.url = "github:selfhost-it/melodico";` to your flake inputs and inc
   services.melodico = {
     enable = true;
     musicDir = "/srv/music";
+    # A group that can read the music.
     extraGroups = [ "music" ];
+    # The HTTPS address of the reverse proxy in front of melodico.
     settings.public_url = "https://music.example.org";
   };
+  users.groups.music = { };
 }
 ```
 
-The [NixOS guide](docs/deployment/nixos.md) includes a complete flake, service options and secrets.
+After `nixos-rebuild switch`, run `journalctl -u melodico | grep 'Setup code' | tail -1` to get the
+one-time code. The [NixOS guide](docs/deployment/nixos.md) includes a complete flake, the settings
+behind a reverse proxy, service options and secrets.
 
 ## Documentation
 

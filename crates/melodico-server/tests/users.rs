@@ -6,34 +6,17 @@ mod common;
 use std::time::Instant;
 
 use common::TestApp;
+use common::http::send;
 use common::library::load;
 use melodico_core::now_playing::{Entry, State};
 use reqwest::Method;
 use serde_json::{Value, json};
 
-/// `method path` from a page of the app with the cookies of `client`, and `body` as JSON.
-async fn send(
-    app: &TestApp,
-    client: &reqwest::Client,
-    method: Method,
-    path: &str,
-    body: Option<Value>,
-) -> reqwest::Response {
-    let request = client
-        .request(method, app.url(path))
-        .header("sec-fetch-site", "same-origin");
-    let request = match body {
-        Some(body) => request.json(&body),
-        None => request,
-    };
-    request.send().await.unwrap()
-}
-
 /// The status and the error code of a request.
 async fn outcome(response: reqwest::Response) -> (u16, Option<String>) {
     let status = response.status().as_u16();
-    let body: Option<Value> = response.json().await.ok();
-    let code = body.and_then(|b| b["error"]["code"].as_str().map(str::to_owned));
+    let body: Value = response.json().await.unwrap();
+    let code = body["error"]["code"].as_str().map(str::to_owned);
     (status, code)
 }
 

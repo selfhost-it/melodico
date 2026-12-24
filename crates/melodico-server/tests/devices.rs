@@ -3,35 +3,21 @@
 mod common;
 
 use common::TestApp;
+use common::http::send;
 use melodico_server::Site;
 use reqwest::Method;
 use serde_json::{Value, json};
 
 const FIREFOX: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0";
 
-/// `method path` from a page of the app with the cookies of `client`.
-async fn send(
-    app: &TestApp,
-    client: &reqwest::Client,
-    method: Method,
-    path: &str,
-) -> reqwest::Response {
-    client
-        .request(method, app.url(path))
-        .header("sec-fetch-site", "same-origin")
-        .send()
-        .await
-        .unwrap()
-}
-
 async fn devices(app: &TestApp, client: &reqwest::Client, path: &str) -> Vec<Value> {
-    let response = send(app, client, Method::GET, path).await;
+    let response = send(app, client, Method::GET, path, None).await;
     assert_eq!(response.status(), 200, "{path}");
     response.json().await.unwrap()
 }
 
 async fn me(app: &TestApp, client: &reqwest::Client) -> u16 {
-    send(app, client, Method::GET, "/api/auth/me")
+    send(app, client, Method::GET, "/api/auth/me", None)
         .await
         .status()
         .as_u16()
@@ -69,12 +55,16 @@ async fn a_user_sees_and_ends_their_sessions() {
 
     let path = format!("/api/me/sessions/{}", firefox["id"].as_str().unwrap());
     assert_eq!(
-        send(&app, &laptop, Method::DELETE, &path).await.status(),
+        send(&app, &laptop, Method::DELETE, &path, None)
+            .await
+            .status(),
         204
     );
     assert_eq!(me(&app, &phone).await, 401);
     assert_eq!(
-        send(&app, &laptop, Method::DELETE, &path).await.status(),
+        send(&app, &laptop, Method::DELETE, &path, None)
+            .await
+            .status(),
         404
     );
 
@@ -83,6 +73,7 @@ async fn a_user_sees_and_ends_their_sessions() {
         &laptop,
         Method::POST,
         "/api/me/sessions/revoke-others",
+        None,
     )
     .await;
     let ended: Value = ended.json().await.unwrap();
@@ -101,7 +92,9 @@ async fn a_user_neither_sees_nor_ends_the_sessions_of_others() {
     let theirs = devices(&app, &marco, "/api/me/sessions").await;
     let path = format!("/api/me/sessions/{}", theirs[0]["id"].as_str().unwrap());
     assert_eq!(
-        send(&app, &giulia, Method::DELETE, &path).await.status(),
+        send(&app, &giulia, Method::DELETE, &path, None)
+            .await
+            .status(),
         404
     );
     assert_eq!(me(&app, &marco).await, 200);
@@ -117,10 +110,15 @@ async fn a_user_neither_sees_nor_ends_the_sessions_of_others() {
         ),
     ] {
         assert_eq!(
-            send(&app, &giulia, method.clone(), &path).await.status(),
+            send(&app, &giulia, method.clone(), &path, None)
+                .await
+                .status(),
             403
         );
-        assert_eq!(send(&app, &app.client, method, &path).await.status(), 401);
+        assert_eq!(
+            send(&app, &app.client, method, &path, None).await.status(),
+            401
+        );
     }
     for path in ["/api/me/sessions", "/api/me/sessions/revoke-others"] {
         let method = if path.ends_with("others") {
@@ -128,7 +126,10 @@ async fn a_user_neither_sees_nor_ends_the_sessions_of_others() {
         } else {
             Method::GET
         };
-        assert_eq!(send(&app, &app.client, method, path).await.status(), 401);
+        assert_eq!(
+            send(&app, &app.client, method, path, None).await.status(),
+            401
+        );
     }
     app.stop().await;
 }
@@ -149,6 +150,7 @@ async fn an_admin_signs_a_user_out_of_every_device_at_once() {
         &admin,
         Method::POST,
         &format!("/api/admin/users/{marco_id}/logout-all"),
+        None,
     )
     .await;
     assert_eq!(response.status(), 200);
@@ -164,10 +166,18 @@ async fn an_admin_signs_a_user_out_of_every_device_at_once() {
         &admin,
         Method::POST,
         "/api/admin/users/999/logout-all",
+        None,
     )
     .await;
     assert_eq!(missing.status(), 404);
-    let missing = send(&app, &admin, Method::GET, "/api/admin/users/999/sessions").await;
+    let missing = send(
+        &app,
+        &admin,
+        Method::GET,
+        "/api/admin/users/999/sessions",
+        None,
+    )
+    .await;
     assert_eq!(missing.status(), 404);
     app.stop().await;
 }
@@ -179,16 +189,10 @@ async fn an_admin_ends_one_device_of_a_user() {
     let (_, giulia) = app.user("giulia", "user").await;
     let (marco_id, laptop) = app.user("marco", "user").await;
     let phone = app.session(marco_id, Some(FIREFOX), None).await;
-    let key: Value = laptop
-        .post(app.url("/api/me/app-keys"))
-        .header("sec-fetch-site", "same-origin")
-        .json(&json!({ "name": "Symfonium" }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let body = json!({ "name": "Symfonium" });
+    let (status, key) =
+        common::http::send_json(&app, &laptop, Method::POST, "/api/me/app-keys", Some(body)).await;
+    assert_eq!(status, 201);
     let list = devices(
         &app,
         &admin,
@@ -204,25 +208,39 @@ async fn an_admin_ends_one_device_of_a_user() {
     let revoke = format!("/api/admin/users/{marco_id}/app-keys/{}", key["id"]);
 
     for path in [&end, &revoke] {
-        let response = send(&app, &giulia, Method::DELETE, path).await;
+        let response = send(&app, &giulia, Method::DELETE, path, None).await;
         assert_eq!(response.status(), 403, "{path}");
     }
     let elsewhere = format!("/api/admin/users/{admin_id}/sessions/{session}");
-    let response = send(&app, &admin, Method::DELETE, &elsewhere).await;
+    let response = send(&app, &admin, Method::DELETE, &elsewhere, None).await;
     assert_eq!(response.status(), 404, "a session of another user");
     assert_eq!(me(&app, &phone).await, 200);
 
-    assert_eq!(send(&app, &admin, Method::DELETE, &end).await.status(), 204);
+    assert_eq!(
+        send(&app, &admin, Method::DELETE, &end, None)
+            .await
+            .status(),
+        204
+    );
     assert_eq!(me(&app, &phone).await, 401);
     assert_eq!(me(&app, &laptop).await, 200, "the other device stays");
-    assert_eq!(send(&app, &admin, Method::DELETE, &end).await.status(), 404);
+    assert_eq!(
+        send(&app, &admin, Method::DELETE, &end, None)
+            .await
+            .status(),
+        404
+    );
 
     assert_eq!(
-        send(&app, &admin, Method::DELETE, &revoke).await.status(),
+        send(&app, &admin, Method::DELETE, &revoke, None)
+            .await
+            .status(),
         204
     );
     assert_eq!(
-        send(&app, &admin, Method::DELETE, &revoke).await.status(),
+        send(&app, &admin, Method::DELETE, &revoke, None)
+            .await
+            .status(),
         404
     );
     let list = devices(

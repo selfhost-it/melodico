@@ -1,18 +1,24 @@
 import type { Locator, Page, Route } from '@playwright/test';
 import { expect, signIn } from './fixtures';
 import { albumId } from './library';
+import { fakeArtwork, providerInfo } from './provider-fake';
 
 // A fake Deezer for the tests of "Metadati da Deezer": the browser answers the requests of the app to
 // the server with recorded answers, so nothing leaves the machine.
 
 /** Turns Deezer on or off in the server info the app reads. */
 export async function deezerOn(page: Page, on: boolean): Promise<void> {
-  await page.route('**/api/server/info', async (route) => {
-    const response = await route.fetch();
-    const json = (await response.json()) as { features?: Record<string, boolean> | null };
-    const features = json.features && { ...json.features, deezer: on };
-    await route.fulfill({ response, json: { ...json, features } });
+  await providerInfo(page, 'deezer', on);
+}
+
+export async function fakeArtistPictures(page: Page) {
+  const chosen: unknown[] = [];
+  await page.route('**/api/deezer/artists/*/picture?**', fakeArtwork);
+  await page.route('**/api/artists/*/image', (route) => {
+    chosen.push(route.request().postDataJSON());
+    return route.fulfill({ status: 204 });
   });
+  return chosen;
 }
 
 const result = (id: number, title: string, score: number, same: number, tracks: number) => ({
@@ -39,10 +45,7 @@ export const found = [
 export async function fakeDeezer(page: Page, ...answers: (unknown[] | 502)[]): Promise<string[]> {
   const asked: string[] = [];
   await deezerOn(page, true);
-  // The icon of the app stands for the cover of the first result.
-  await page.route('**/api/deezer/albums/*/cover?**', (route) =>
-    route.fulfill({ contentType: 'image/png', path: 'static/icon-192.png' })
-  );
+  await page.route('**/api/deezer/albums/*/cover?**', fakeArtwork);
   await page.route('**/api/albums/*/deezer/search', async (route: Route) => {
     const q = (route.request().postDataJSON() as { q?: string }).q ?? '';
     asked.push(q);

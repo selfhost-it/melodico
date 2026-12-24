@@ -1,6 +1,6 @@
 import { newUser } from './accounts';
 import { makePlaylist, headers, covers, mosaic, openPanel, png } from './cover-helpers';
-import { checkA11y, expect, serverInfo, test } from './fixtures';
+import { checkA11y, expect, serverInfo, signIn, test } from './fixtures';
 
 test.use({ locale: 'it-IT' });
 
@@ -152,6 +152,8 @@ for (const admin of [false, true]) {
     await dialog.getByRole('button', { name: 'Usa questa copertina' }).click();
     await expect(dialog).toBeHidden();
     expect((await covers(page, id)).cover_id).toBeTruthy();
+    // A live update may still be reading the panel when Playwright disposes the context.
+    await page.unrouteAll({ behavior: 'wait' });
   });
 }
 
@@ -170,4 +172,63 @@ test('only admins can edit a cover on a playlist shared by another user', async 
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Chiudi' }).click();
   await expect(page.getByRole('button', { name: 'Cambia copertina' })).toBeFocused();
+});
+
+test.describe('cover costs in English', () => {
+  test.use({ locale: 'en-US' });
+
+  test('text AI alone cannot enable image generation', async ({ page }) => {
+    await newUser(page, 'cover-costs', 'admin');
+    const features = { ai: true, ai_cover: true, radio: false, deezer: false };
+    await serverInfo(page, { features });
+    const id = await makePlaylist(page);
+    const change = page.getByRole('button', { name: 'Change cover' });
+    const dialog = page.getByRole('dialog', { name: 'Playlist cover' });
+    const ai = dialog.getByRole('radio', { name: /Generated with AI/ });
+    await page.goto(`/playlists/${id}`);
+    await change.click();
+    await ai.click();
+    const note = dialog.getByRole('note');
+    await expect(note).toContainText('Every “Generate” costs money.');
+    await expect(note).toContainText('The cost goes to the holder of the API key');
+    await checkA11y(page);
+
+    features.ai_cover = false;
+    await page.reload();
+    await change.click();
+    await expect(ai).toBeDisabled();
+    await expect(ai).toHaveAccessibleDescription(/No provider for images/);
+    await expect(note).toHaveCount(0);
+    await checkA11y(page);
+    await dialog.getByRole('link', { name: /Turn it on in Settings/ }).click();
+    const costs = page.getByRole('note', { name: 'AI features can cost money' });
+    await expect(costs).toContainText('The provider bills the holder of the API key');
+    await checkA11y(page);
+  });
+});
+
+test('revoking AI access closes the editor while keeping uploads available', async ({
+  page,
+  request
+}) => {
+  await newUser(page, 'cover-rights', 'admin');
+  const me = await (await page.request.get('/api/auth/me')).json();
+  await serverInfo(page, { features: { ai: true, ai_cover: true, radio: false, deezer: false } });
+  const connected = page.waitForResponse('**/api/events');
+  const dialog = await openPanel(page, await makePlaylist(page));
+  await connected;
+  const ai = dialog.getByRole('radio', { name: /Generata con l’AI/ });
+  await ai.click();
+  const description = dialog.getByRole('textbox');
+  await description.fill('Una strada');
+  await signIn({ request });
+  const changed = await request.patch('/api/admin/users/' + me.id, {
+    headers,
+    data: { role: 'user' }
+  });
+  expect(changed.status()).toBe(204);
+  await expect(ai).toBeDisabled();
+  await expect(description).toHaveCount(0);
+  await expect(dialog.getByRole('radio', { name: 'Carica un’immagine' })).toBeEnabled();
+  await checkA11y(page);
 });

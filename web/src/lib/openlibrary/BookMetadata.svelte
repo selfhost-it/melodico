@@ -2,11 +2,12 @@
   import { tick } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import { api, ApiError } from '../api';
-  import { booksKey, getBook } from '../audiobooks/api';
+  import { bookDetail } from '../audiobooks/api';
   import Button from '../components/Button.svelte';
   import DialogSteps from '../components/DialogSteps.svelte';
   import Dialog from '../components/Dialog.svelte';
-  import Icon from '../components/Icon.svelte';
+  import MetadataSearch from '../components/MetadataSearch.svelte';
+  import MetadataStatus from '../components/MetadataStatus.svelte';
   import ServiceOffline from '../components/ServiceOffline.svelte';
   import { toast } from '../components/toast.svelte';
   import { m } from '../paraglide/messages';
@@ -35,11 +36,7 @@
   let calls = 0;
   let plot: HTMLElement | undefined;
   let returnFocus = $state<HTMLElement>();
-  const detail = createQuery(() => ({
-    queryKey: [...booksKey, id],
-    queryFn: ({ signal }) => getBook(id, signal),
-    enabled: open
-  }));
+  const detail = createQuery(() => bookDetail(id, open));
   const previous = $derived(detail.data?.import);
   const found = $derived(results?.results[picked]);
   const more = $derived(results && results.page * 10 < results.total && results.page < 50);
@@ -174,30 +171,20 @@
         </Button>
       </div>
     {/if}
-    <form
-      class="search"
-      onsubmit={(event) => {
-        event.preventDefault();
-        if (!importing) void search(query);
-      }}
-    >
-      <label class="field" data-focus-ring>
-        <Icon name="search" size={18} />
-        <span class="visually-hidden">{m.openlibrary_query()}</span>
-        <input
-          type="search"
-          bind:value={query}
-          bind:this={field}
-          placeholder={m.openlibrary_query_placeholder()}
-          maxlength={200}
-        />
-      </label>
-      <Button type="submit" variant="primary" disabled={importing}>{m.openlibrary_search()}</Button>
-    </form>
+    <MetadataSearch
+      bind:field
+      bind:query
+      label={m.openlibrary_query()}
+      placeholder={m.openlibrary_query_placeholder()}
+      submit={m.openlibrary_search()}
+      disabled={importing}
+      onsearch={search}
+    />
     {#if results?.results.length}
-      <p class="count" role="status">
-        {m.openlibrary_results_count({ count: results.total, query: results.query })}
-      </p>
+      <MetadataStatus
+        role="status"
+        message={m.openlibrary_results_count({ count: results.total, query: results.query })}
+      />
       <Works
         bind:this={works}
         results={results.results}
@@ -215,11 +202,11 @@
         </Button>
       {/if}
     {:else if results}
-      <div class="empty" role="status">
-        <Icon name="search" size={22} />
-        <p class="strong">{m.openlibrary_empty()}</p>
-        <p>{m.openlibrary_empty_hint()}</p>
-      </div>
+      <MetadataStatus
+        role="status"
+        message={m.openlibrary_empty()}
+        hint={m.openlibrary_empty_hint()}
+      />
     {/if}
     {#if busy}<Loading label={m.openlibrary_searching()} />{/if}
     {#if detail.isError}<p role="alert">{m.error_generic()}</p>{/if}
@@ -265,70 +252,6 @@
     margin: 0;
   }
 
-  .search {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
-
-  .field {
-    flex: 1;
-    /* The field narrows on a phone: "Cerca" stays inside the dialog. */
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    height: 48px;
-    padding: 0 14px;
-    border: 1px solid var(--white-18);
-    border-radius: 12px;
-    background: var(--surface-field);
-    color: var(--text-muted);
-  }
-
-  .field:focus-within {
-    outline: 2px solid var(--focus);
-    outline-offset: 2px;
-  }
-
-  input {
-    flex: 1;
-    min-width: 0;
-    border: 0;
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    font-size: var(--font-size-base);
-    outline: none;
-  }
-
-  .count {
-    color: var(--text-muted);
-    font-size: var(--font-size-xs);
-    font-weight: 600;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-  }
-
-  .strong {
-    color: var(--text);
-    font-size: var(--font-size-base);
-    font-weight: 600;
-  }
-
-  .empty {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-2);
-    padding: 40px 20px;
-    border: 1px dashed var(--white-16);
-    border-radius: 16px;
-    color: var(--text-muted);
-    font-size: var(--font-size-md);
-    text-align: center;
-  }
-
   .notice {
     flex: 1;
     color: var(--text-subtle);
@@ -340,9 +263,6 @@
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 12px;
-    overflow-wrap: anywhere;
-  }
-  .count {
     overflow-wrap: anywhere;
   }
   .notice {

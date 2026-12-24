@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use sqlx::FromRow;
+use sqlx::{FromRow, SqliteConnection};
 
 use super::{iso, present_artist};
 use crate::db::Db;
@@ -161,12 +161,41 @@ fn json(ids: &[i64]) -> String {
 
 /// The songs `ids` that are present, in that order, as `user` sees them.
 pub async fn songs(db: &Db, user: i64, ids: &[i64]) -> Result<Vec<Song>, Error> {
+    let mut conn = db.read().acquire().await?;
+    songs_on(&mut conn, user, ids).await
+}
+
+/// Deliver present songs in order, one batch at a time. When the page spans
+/// several batches, keep the same snapshot of tracks and credits throughout.
+pub async fn song_batches(
+    db: &Db,
+    user: i64,
+    ids: &[i64],
+    mut consume: impl FnMut(Vec<Song>),
+) -> Result<(), Error> {
+    const BATCH: usize = 512;
+    if ids.is_empty() {
+        consume(Vec::new());
+    } else if ids.len() <= BATCH {
+        consume(songs(db, user, ids).await?);
+    } else {
+        let _permit = db.large_read_permit().await;
+        let mut tx = db.read().begin().await?;
+        for chunk in ids.chunks(BATCH) {
+            consume(songs_on(&mut tx, user, chunk).await?);
+        }
+        tx.commit().await?;
+    }
+    Ok(())
+}
+
+async fn songs_on(conn: &mut SqliteConnection, user: i64, ids: &[i64]) -> Result<Vec<Song>, Error> {
     let mut songs: Vec<Song> = sqlx::query_as(SONGS)
         .bind(json(ids))
         .bind(user)
-        .fetch_all(db.read())
+        .fetch_all(&mut *conn)
         .await?;
-    let credits = credits(db, ids).await?;
+    let credits = credits(conn, ids).await?;
     // A song may come more than once, as in a playlist.
     for song in &mut songs {
         let found = credits.get(&song.id).cloned().unwrap_or_default();

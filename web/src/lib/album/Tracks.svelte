@@ -16,6 +16,7 @@
     albumLayout,
     DEFAULT_COLUMNS,
     nextSort,
+    preserveRatingFocus,
     sortTracks,
     type AlbumColumn,
     type Sort
@@ -51,6 +52,7 @@
       .map((column) => ({ column, label: labels[column]() }))
   );
   // The columns that fit the width of the table; on a phone the stars go under the title.
+  let table: HTMLDivElement;
   let width = $state(0);
   let titleHeight = $state(0);
   let titleBar = $state<HTMLDivElement>();
@@ -77,6 +79,12 @@
   const columns = $derived(layout.columns);
   const widths = $derived(columns.map((c) => ALBUM_COLUMNS[c]));
 
+  function resize(next: number) {
+    const stacked = layout.stacked;
+    width = next;
+    if (stacked !== layout.stacked) void preserveRatingFocus(table);
+  }
+
   /**
    * A track as the user sees it now, with the rating and the disabled state not yet confirmed; a track
    * without a number takes its place on the disc, whatever the sort.
@@ -102,7 +110,7 @@
       .filter((g) => g.tracks.length);
   });
   const list = $derived(groups.flatMap((g) => g.tracks));
-  const playing = $derived(['playing', 'loading', 'buffering'].includes(player.engine.state));
+  const playing = $derived(player.playing);
 
   /** Plays the list as shown from `track`; on the current track, pauses or resumes it. */
   function playFrom(track: Track) {
@@ -149,7 +157,8 @@
   </div>
   <div
     class="table"
-    bind:clientWidth={width}
+    bind:this={table}
+    bind:clientWidth={null, resize}
     style:--covered="calc(var(--topbar-height) + {titleHeight}px)"
     style:--album-columns={['56px', 'minmax(0, 1fr)', ...widths, '96px'].join(' ')}
   >
@@ -172,21 +181,21 @@
       >
         {m.album_col_title()}<Icon name={arrow('title')} size={14} />
       </button>
-      {#if columns.includes('rating')}<span>{m.album_your_rating()}</span>{/if}
-      {#if columns.includes('plays')}<span class="end">{m.album_col_plays()}</span>{/if}
-      {#if columns.includes('last_played')}
-        <button
-          type="button"
-          class="sort"
-          aria-label={next[nextSort(sort, 'last')]()}
-          aria-pressed={sort.startsWith('last')}
-          onclick={() => (sort = nextSort(sort, 'last'))}
-        >
-          {m.album_col_last()}<Icon name={arrow('last')} size={14} />
-        </button>
-      {/if}
-      {#if columns.includes('duration')}<span class="end">{m.album_col_duration()}</span>{/if}
-      {#if columns.includes('quality')}<span>{m.album_col_quality()}</span>{/if}
+      {#each columns as column (column)}
+        {#if column === 'last_played'}
+          <button
+            type="button"
+            class="sort"
+            aria-label={next[nextSort(sort, 'last')]()}
+            aria-pressed={sort.startsWith('last')}
+            onclick={() => (sort = nextSort(sort, 'last'))}
+          >
+            {labels[column]()}<Icon name={arrow('last')} size={14} />
+          </button>
+        {:else}
+          <span class:end={column === 'plays' || column === 'duration'}>{labels[column]()}</span>
+        {/if}
+      {/each}
       <span class="pick"><Columns shown={chosen} {choices} /></span>
     </div>
     {#each groups as group (group.disc)}
@@ -195,6 +204,7 @@
         {#each group.tracks as track (track.id)}
           <TrackRow
             {track}
+            me={me.data}
             {columns}
             stacked={layout.stacked}
             current={player.queue.current?.id === track.id}

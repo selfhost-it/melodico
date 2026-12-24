@@ -53,6 +53,8 @@ test('books alone: resume an internal chapter, pause, search and filter', async 
   await speed.click();
   await page.getByRole('option', { name: '2×', exact: true }).click();
   await expect(speed).toHaveAccessibleName('Velocità di lettura 2×');
+  // The label changes before the menu leaves the DOM. Until then the panel ignores Escape.
+  await expect(page.locator('.menu')).toHaveCount(0);
   await panel.getByRole('button', { name: 'Riduci il player' }).press('Escape');
   await expect(opener).toBeFocused();
   await checkA11y(page);

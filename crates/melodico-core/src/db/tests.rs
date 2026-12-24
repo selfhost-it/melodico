@@ -36,6 +36,22 @@ async fn every_connection_gets_the_pragmas() {
 }
 
 #[tokio::test]
+async fn only_multi_batch_searches_count_against_the_long_read_limit() {
+    let (_dir, db) = temp_db().await;
+    let limit = db.large_reads.available_permits();
+    assert!(limit > 0 && limit < db.read().options().get_max_connections() as usize);
+    for (count, held) in [(20, 0), (513, 1)] {
+        let ids = vec![1; count];
+        crate::catalog::song_batches(&db, 1, &ids, |_| {
+            assert_eq!(db.large_reads.available_permits(), limit - held);
+        })
+        .await
+        .unwrap();
+        assert_eq!(db.large_reads.available_permits(), limit);
+    }
+}
+
+#[tokio::test]
 async fn the_read_pool_cannot_write() {
     let (_dir, db) = temp_db().await;
     sqlx::query("CREATE TABLE t (x INTEGER)")

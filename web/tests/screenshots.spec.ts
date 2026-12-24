@@ -1,11 +1,13 @@
 import type { Page } from '@playwright/test';
 import { checkA11y, expect, serverInfo, signIn, test } from './fixtures';
+import { progress } from './home-books';
 import { albumId } from './library';
 import { catalog } from './radio';
 
 // With the web app and debug binaries built, regenerate docs/screenshots on a fresh demo library:
 //   SCREENSHOTS=1 pnpm --dir web test:e2e screenshots --project chromium
-test.use({ locale: 'en-US', viewport: { width: 1440, height: 1090 }, reducedMotion: 'reduce' });
+// Every view has the same size, so the images line up in the README.
+test.use({ locale: 'en-US', viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
 
 const headers = { 'sec-fetch-site': 'same-origin' };
 
@@ -53,7 +55,8 @@ test('screenshots of the README', async ({ page, browserName }) => {
       data: { rating: [5, 4, 5, 3][i % 4] }
     });
     expect(rating.status()).toBe(204);
-    for (const days of [1, 2, 4, 6, 8, 12]) {
+    // Home counts "Your week" from Monday: a run early in the week shows fewer days.
+    for (const days of [0, 1, 2, 4, 6, 8, 12]) {
       const play = await page.request.post('/api/plays', {
         headers,
         data: {
@@ -87,13 +90,34 @@ test('screenshots of the README', async ({ page, browserName }) => {
     }
   });
   expect(playlist.status()).toBe(201);
+  // Every view shows the collage of the playlist in the sidebar: wait until the server has made it.
+  await expect
+    .poll(async () => {
+      const playlists = (await (await page.request.get('/api/playlists')).json()) as {
+        name: string;
+        cover_hash?: string | null;
+      }[];
+      return playlists.find((p) => p.name === 'Late night')?.cover_hash;
+    })
+    .toBeTruthy();
+  // The scan at start reads the audiobooks after the music.
+  await expect
+    .poll(async () => {
+      const { items } = (await (await page.request.get('/api/audiobooks')).json()) as {
+        items: { title: string }[];
+      };
+      return items.some((book) => book.title === 'The Keeper');
+    })
+    .toBe(true);
+  // The audiobook to resume on Home, a little over a third of the way in.
+  await progress(page, 'The Keeper', 9_900_000);
 
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Sofia');
   await expect(page.getByText('Roma Jazz').first()).toBeVisible();
+  await expect(page.getByText('The Keeper').first()).toBeVisible();
   await shoot(page, 'home');
 
-  await page.setViewportSize({ width: 1440, height: 948 });
   await page.goto('/albums');
   await expect(page.getByRole('link', { name: 'Afterglow Tapes' }).first()).toBeVisible();
   await expect(page.locator('main img[src*="/api/images/album/"]')).toHaveCount(16);
@@ -103,7 +127,6 @@ test('screenshots of the README', async ({ page, browserName }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Neon Tide' })).toBeVisible();
   await shoot(page, 'album');
 
-  await page.setViewportSize({ width: 1440, height: 1160 });
   await page.goto('/radio');
   await expect(page.getByRole('button', { name: /^Europe: 4/ })).toBeVisible();
   await shoot(page, 'radio');

@@ -69,6 +69,7 @@ describe('connectEvents', () => {
     last().onopen?.();
     last().emit('library.changed');
     expect(stale([...keys.albums, 1])).toBe(true);
+    vi.runOnlyPendingTimers();
     expect(stale([...keys.tracks, { sort: 'title' }])).toBe(true);
     expect(stale(keys.playlists)).toBe(false);
     last().emit('playlist.changed');
@@ -88,13 +89,13 @@ describe('connectEvents', () => {
 
   it('reloads everything, the signed-in user among it, on rights.changed', () => {
     last().onopen?.();
-    client.setQueryData(keys.me, 'data');
+    client.setQueryData(keys.me, { id: 1, libraries: ['music'] });
     last().emit('rights.changed');
     expect(stale(keys.me)).toBe(true);
-    expect(stale(keys.playlists)).toBe(true);
+    expect(client.getQueryData(keys.playlists)).toBeUndefined();
   });
 
-  it('connects again with backoff, then reloads everything', () => {
+  it('connects again with backoff, then reloads everything', async () => {
     last().onopen?.();
     const delays: number[] = [];
     for (let i = 0; i < 7; i++) {
@@ -114,6 +115,7 @@ describe('connectEvents', () => {
     expect(stale(keys.playlists)).toBe(false);
     last().onopen?.();
     expect(connection.online).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
     expect(stale(keys.playlists)).toBe(true);
     // Once connected, the next failure waits the first delay again.
     last().onerror?.();
@@ -202,6 +204,19 @@ describe('connectEvents', () => {
     expect(lost).not.toHaveBeenCalled();
   });
 
+  it('drops scheduled track reloads and ignores events from a stopped session', () => {
+    const key = [...keys.trackList, { sort: 'title' }];
+    const data = { pages: [{ items: [{ id: 1 }] }], pageParams: [undefined] };
+    client.setQueryData(key, data);
+    last().emit('library.changed');
+    stop();
+    last().emit('userdata.changed', { kind: 'track', id: 1, rating: 5 });
+    last().emit('rights.changed');
+    vi.runOnlyPendingTimers();
+    expect(client.getQueryData(key)).toBe(data);
+    expect(stale(key)).toBe(false);
+  });
+
   it('stops: closes the stream and does not connect again', () => {
     last().onopen?.();
     stop();
@@ -275,3 +290,89 @@ it('tells the queue of a track disabled or enabled again', () => {
     [4, false]
   ]);
 });
+
+it.each([
+  { event: 'job.finished', suffix: ['catalogue'] },
+  { event: 'library.changed', suffix: ['catalogue', 'related_to=7'] },
+  { event: 'userdata.changed', suffix: ['catalogue', 'author_id=1'] }
+])(
+  'replaces an initial book read on $event even when the total is unchanged',
+  async ({ event, suffix }) => {
+    const old = Promise.withResolvers<number[]>();
+    const load = vi.fn().mockReturnValueOnce(old.promise).mockResolvedValue([2, 3]);
+    const queryKey = [...keys.audiobooks, ...suffix];
+    const view = new QueryObserver(client, {
+      queryKey,
+      queryFn: ({ signal }) => load(signal)
+    });
+    const unsubscribe = view.subscribe(() => {});
+    try {
+      last().onopen?.();
+      last().emit(event, { kind: 'scan', state: 'done' });
+      old.resolve([1, 3]);
+      await vi.waitFor(() => expect(view.getCurrentResult().data).toEqual([2, 3]));
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(load.mock.calls[0][0].aborted).toBe(true);
+    } finally {
+      unsubscribe();
+    }
+  }
+);
+
+it.each([
+  { event: 'rights.changed', libraries: ['music'] },
+  { event: 'rights.changed', libraries: ['audiobooks'] },
+  { event: 'reconnect', libraries: ['music'] },
+  { event: 'reconnect', libraries: ['audiobooks'] },
+  { event: 'rights.changed', libraries: ['audiobooks', 'music'] },
+  { event: 'rights.changed', libraries: [] }
+])(
+  'checks each library before repeating active reads after $event ($libraries)',
+  async ({ event, libraries }) => {
+    const who = Promise.withResolvers<{ id: number; libraries: string[] }>();
+    client.setQueryData(keys.me, { id: 1, libraries: ['music', 'audiobooks'] });
+    const me = new QueryObserver(client, {
+      queryKey: keys.me,
+      queryFn: () => who.promise,
+      staleTime: Infinity
+    });
+    const old = Promise.withResolvers<number[]>();
+    const load = vi.fn().mockReturnValueOnce(old.promise).mockResolvedValue([2]);
+    const key = [...keys.audiobooks, 'resume', 'home'];
+    const home = new QueryObserver(client, {
+      queryKey: key,
+      queryFn: ({ signal }) => load(signal)
+    });
+    const music = vi.fn(async () => 'new');
+    const tracks = new QueryObserver(client, {
+      queryKey: keys.playlists,
+      queryFn: music,
+      staleTime: Infinity
+    });
+    const cached = [...keys.audiobooks, 'catalogue'];
+    client.setQueryData(cached, [1]);
+    const stop = [me, home, tracks].map((view) => view.subscribe(() => {}));
+    try {
+      last().onopen?.();
+      if (event === 'reconnect') {
+        last().onerror?.();
+        vi.advanceTimersByTime(FIRST_DELAY);
+        last().onopen?.();
+      } else last().emit(event);
+      old.resolve([1]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(load.mock.calls[0][0].aborted).toBe(true);
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(music).not.toHaveBeenCalled();
+      who.resolve({ id: 1, libraries });
+      await vi.advanceTimersByTimeAsync(0);
+      const allowed = libraries.includes('audiobooks');
+      expect(load).toHaveBeenCalledTimes(allowed ? 2 : 1);
+      expect(music).toHaveBeenCalledTimes(libraries.includes('music') ? 1 : 0);
+      expect(client.getQueryData(key)).toEqual(allowed ? [2] : undefined);
+      if (!allowed) expect(client.getQueryData(cached)).toBeUndefined();
+    } finally {
+      for (const unsubscribe of stop) unsubscribe();
+    }
+  }
+);

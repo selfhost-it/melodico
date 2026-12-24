@@ -56,6 +56,10 @@ first), the `cover_hash` of its album (null without a cover), `quality` (`codec`
 user's `rating`, `favorite`, `disabled`, `plays` and `last_played_at`. An unknown album, or one
 without present tracks, is `404 not_found`.
 
+On the album page the column headings and rows follow the same list of visible columns.
+When the rating column no longer fits, the stars move below the track title and artists.
+Listen-only users see no rating controls at either width.
+
 ## Artists
 
 `GET /api/artists`: the main artists of at least one album; an artist who is only a guest is not
@@ -114,6 +118,14 @@ Filters: `genre` (a genre of the track), `year_from`, `year_to`, `min_rating` (1
 rated track), `favorites=true`, `unplayed=true` (never played by the user), `disabled=true`
 (disabled by the user), `quality` (`hires`, `lossless` or `lossy`), `folder` (the tracks below this
 folder of the music folder, as `path` of `GET /api/folders`: "Riproduci" of the Folders card).
+
+`GET /api/tracks/count` returns just `{ total }` for the same filters and signed-in user.
+It requires the Music library. It ignores sort, order, cursor and limit. Like a normal
+page, it counts each present track once, including a match on a secondary genre.
+The Tracks page uses it for the visible counts that the current list, library summary
+and genre totals cannot supply. The Favorites figure in the header always covers
+the whole library. A favorite, rating or disabled change updates the affected counts
+without moving a row in the open table.
 
 `GET /api/tracks/{id}/stream`: the original file of the track, with ranges for seeking
 ([streaming.md](streaming.md)).
@@ -266,13 +278,10 @@ from the intervening time. Monthly statistics and other sections always use curr
 Every user signed in may ask. Without the music library every part but `last_radio` is empty;
 without the radio library `last_radio` is null ([permissions.md](permissions.md)).
 
-For accounts with Audiobooks, Home sends three requests in parallel.
-
-- `GET /api/audiobooks?status=in_progress&sort=recent&limit=7`
-- `GET /api/audiobooks?status=not_started&sort=added&limit=7`
-- `GET /api/audiobooks?status=finished&sort=recent&limit=7`
-
-Home takes the first seven distinct books in that order. The resume row shows the book playing
+For accounts with Audiobooks, Home requests `GET /api/audiobooks?sort=home&limit=7`.
+The first seven books come from one snapshot. Unfinished listens come first in recent
+order, followed by new books in added order and finished listens in recent order.
+The resume row shows the book playing
 or the most recent book in progress. It gives the chapter number (saved index plus one),
 percentage and remaining time at the chosen speed. During playback these values follow the
 player's clock. The web app refreshes the list after saving progress. Book progress can move
@@ -316,8 +325,15 @@ can play and resume books. Missing books return 404. The music queue stays indep
 
 - `GET /api/audiobooks` returns `items` and `total`. Filter with `status` (not_started, in_progress,
   finished), `q` (title, authors, narrators, series or genre) and `narrator` (exact name).
-  Sort by `title` (default), `author`, `added`, `duration` or `recent` (last progress update first).
-  Use `offset` and `limit` (1 to 200, default 50). To resume, ask for
+  `author_id` selects books crediting a stable author ID in any position. `related_to` takes
+  a book ID and returns books in its exact nonempty series or crediting its first author,
+  including the source itself if either applies. Each book appears once. A missing source
+  matches nothing. Both filters narrow the other query parameters.
+  Sort by `title` (default), `author`, `added`, `duration`, `recent` (last progress update first)
+  or `home` (the [Home](#home) listening groups).
+  The final tie-breaker is ascending book ID. The count and page share a database snapshot and filters,
+  including literal, case-insensitive Unicode search. Use `offset` and `limit` (1 to 200, default 50).
+  To resume, ask for
   `?status=in_progress&sort=recent&limit=1`. Each card includes `author_ids`, the stable IDs in
   the same order as the names in `authors`. Both arrays are empty for an uncredited book.
 - `GET /api/audiobooks/{id}` returns the same card as `book`, its ordered `files` and `chapters`,
@@ -377,8 +393,14 @@ least one present book. Each has an integer `id`, a display `name`, the original
 an optional `sort_name` and an `image` (the portrait's SHA-256 or null). ASCII case variants
 share an ID. All author routes require a session (401 `unauthorized`) and access to Audiobooks
 (403 `forbidden_library`).
-An unknown author or one without a present book returns 404 `not_found`.
+An unknown author or one without a present book returns 404 `not_found` on detail routes.
 
+- `GET /api/audiobooks/authors/{id}/similar` returns an array in author ID order, empty
+  for an unknown author or no matches. Each other author sharing a nonempty genre has
+  an `id`, display `name`, `sort_name`, `image` and `count` of distinct books in those genres.
+  The `titles` of all their available books include only `title`, `series`, `series_index` and
+  `year`. The app uses those fields to choose the first title for the portrait in the
+  listener's language, including books outside the shared genres.
 - `GET /api/audiobooks/authors/{id}` adds the local plain-text biography `bio` (null if unavailable)
   and `linked`, which indicates whether the library has a catalog record for this author.
 - `GET /api/audiobooks/authors/{id}/metadata` reads that saved record without contacting
@@ -416,7 +438,14 @@ A bookmark belongs to one user and book. It leaves the resume position unchanged
 ## Audiobook library
 
 The web app shows Audiobooks for accounts with that library enabled, independently of Music.
-The page reads the catalogue in groups of 200. Its summary counts all books, chapters, hours
+The page reads the catalogue in groups of 200. When the last view using a pending query
+closes or the account changes, the app cancels the current request and discards the partial
+result. A scan or library update also restarts an active first read. Each request uses
+a separate read transaction. If a page reports a new total or repeats a book ID, the app
+restarts once from the first page before reporting an inconsistent read. These checks
+also apply to selections. Only complete results enter the cache.
+
+The catalogue summary counts all books, chapters, hours
 and distinct authors. As you scroll, the heading keeps those totals and the active filter in view.
 Search titles, authors, narrators and series, or filter by listening status or series. Filter counts
 always cover the full library. Series groups volumes by series and number.
@@ -444,6 +473,14 @@ totals count every book once.
 On Authors, Ctrl+K (⌘K on Mac) focuses the search field. It matches the display name, the original
 tag name or any book title, ignoring case and accents. The genre filter and search narrow the
 results together. Summary counts always cover the library. Leaving the page clears the search.
+
+A single author page reads that author's books and the shared genre counts on entry.
+Progress saved on another device sends no event. Reloading these books keeps the play
+button and statistics current. A book page reads related titles for its series and
+first author. It can reuse a complete catalogue cached for less than 30 seconds unless
+an event has invalidated it. It looks up the source book there by ID so a recent scan
+can change the series or credits. Selections have separate cache keys and cannot
+replace the complete list.
 
 ### Book details and folders
 

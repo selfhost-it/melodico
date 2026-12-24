@@ -66,6 +66,7 @@ it('labels previews and history, including the active image', () => {
 });
 it('explains missing permission before a missing image provider', () => {
   expect(availability(false, false)).toBe('permission');
+  expect(availability(false, true)).toBe('permission');
   expect(availability(true, false)).toBe('provider');
   expect(availability(true, true)).toBe('available');
 });

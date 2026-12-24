@@ -1,4 +1,4 @@
-import { QueryClient, type InfiniteData, type QueryKey } from '@tanstack/svelte-query';
+import { QueryClient, type InfiniteData, type Query, type QueryKey } from '@tanstack/svelte-query';
 import { ApiError } from './errors';
 import type { components } from './schema';
 
@@ -37,6 +37,11 @@ export const keys = {
   /** The Radio page: the catalog, the favorites and the personal stations. */
   radio: ['radio']
 } as const satisfies Record<string, QueryKey>;
+
+/** TanStack otherwise reuses a pending first read and clears the invalidation on success. */
+export function cancelInitialBooks(client: QueryClient, queryKey: QueryKey = keys.audiobooks) {
+  void client.cancelQueries({ queryKey, predicate: (query) => query.state.data === undefined });
+}
 
 const library = [
   keys.albums,
@@ -82,6 +87,12 @@ export type UserDataChange = {
 };
 
 const fields = ['rating', 'favorite', 'disabled'] as const;
+type Track = { id: number } & Pick<UserDataChange, (typeof fields)[number]>;
+type TrackPages = InfiniteData<{ items: Track[] }>;
+
+// A fetch (including fetchNextPage) resolves with its own snapshot of all the pages.
+// Reapply only changes received during that fetch, including changes to incoming rows.
+const pending = new WeakMap<Query, Map<number, Track>>();
 
 /**
  * Writes a change of the user data of a track into the loaded pages of `keys.trackList`. A reload
@@ -91,19 +102,35 @@ const fields = ['rating', 'favorite', 'disabled'] as const;
 export function patchTrackLists(client: QueryClient, change: UserDataChange): void {
   const { kind, id } = change;
   if (kind !== 'track' || id === undefined) return;
-  const patch = Object.fromEntries(fields.filter((f) => f in change).map((f) => [f, change[f]]));
-  client.setQueriesData<InfiniteData<{ items: { id: number }[] }>>(
-    { queryKey: keys.trackList },
-    (data) =>
-      data && {
-        ...data,
-        pages: data.pages.map((page) =>
-          page.items.some((t) => t.id === id)
-            ? { ...page, items: page.items.map((t) => (t.id === id ? { ...t, ...patch } : t)) }
-            : page
-        )
-      }
-  );
+  for (const query of client.getQueryCache().findAll({ queryKey: keys.trackList })) {
+    if (query.state.fetchStatus !== 'idle') {
+      const changes = pending.get(query) ?? new Map<number, Track>();
+      changes.set(id, { ...changes.get(id), ...change, id });
+      pending.set(query, changes);
+    }
+    patchTrack(client, query.queryKey, { ...change, id });
+  }
+}
+
+function patchTrack(client: QueryClient, key: QueryKey, change: Track) {
+  const { id } = change;
+  const changed = fields.filter((field) => field in change);
+  client.setQueryData<TrackPages>(key, (data) => {
+    if (!data) return;
+    for (const [p, page] of data.pages.entries()) {
+      const i = page.items.findIndex((t) => t.id === id);
+      if (i < 0) continue;
+      const track = page.items[i];
+      // The write and its SSE echo may both arrive. Skip a second notification.
+      if (changed.every((field) => track[field] === change[field])) return;
+      const patch = Object.fromEntries(changed.map((field) => [field, change[field]]));
+      const items = page.items.slice();
+      items[i] = { ...track, ...patch };
+      const pages = data.pages.slice();
+      pages[p] = { ...page, items };
+      return { ...data, pages };
+    }
+  });
 }
 
 type AlbumPages = InfiniteData<{ items: { id: number; favorite: boolean }[] }>;
@@ -175,6 +202,23 @@ export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       retry: (failures, error) => !(error instanceof ApiError && error.status < 500) && failures < 2
+    }
+  }
+});
+
+queryClient.getQueryCache().subscribe((event) => {
+  const { query } = event;
+  if (query.queryKey[0] !== keys.trackList[0]) return;
+  if (event.type === 'removed') {
+    // A fetch callback can outlive cache eviction. Release the payload only when unobserved.
+    pending.delete(query);
+    if (query.getObserversCount() === 0) query.reset();
+  } else if (event.type === 'updated' && query.state.fetchStatus === 'idle') {
+    const changes = pending.get(query);
+    if (!changes) return;
+    pending.delete(query);
+    if (event.action.type === 'success' && !event.action.manual) {
+      for (const change of changes.values()) patchTrack(queryClient, query.queryKey, change);
     }
   }
 });

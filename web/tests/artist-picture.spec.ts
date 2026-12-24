@@ -1,4 +1,4 @@
-import { deezerOn } from './deezer-fake';
+import { fakeArtistPictures, deezerOn } from './deezer-fake';
 import { checkA11y, expect, signIn, test } from './fixtures';
 
 // "Cerca artista" by keyboard only, as the admin of the test server
@@ -18,15 +18,7 @@ test('an artist without a picture takes the one chosen on Deezer', async ({ page
     asked.push(q);
     await route.fulfill({ json: { query: q || 'Lena Varo', results: q ? found.slice(1) : found } });
   });
-  // The icon of the app stands for the pictures.
-  await page.route('**/api/deezer/artists/*/picture?**', (route) =>
-    route.fulfill({ contentType: 'image/png', path: 'static/icon-192.png' })
-  );
-  const chosen: unknown[] = [];
-  await page.route('**/api/artists/*/image', (route) => {
-    chosen.push(route.request().postDataJSON());
-    return route.fulfill({ status: 204 });
-  });
+  const chosen = await fakeArtistPictures(page);
   await signIn(page);
   // The cards: the view of the admin's preferences may be the list.
   await page.goto('/artists?view=grid');

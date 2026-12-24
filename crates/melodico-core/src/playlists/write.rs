@@ -65,7 +65,7 @@ pub async fn create_with(
     .execute(&mut *tx)
     .await?
     .last_insert_rowid();
-    tracks::insert(&mut tx, id, 0, songs).await?;
+    tracks::populate(&mut tx, id, songs).await?;
     search::sync(&mut tx).await?;
     tx.commit().await?;
     Ok(id)
@@ -108,7 +108,7 @@ pub async fn update_with(
         .await?;
     }
     if !positions.is_empty() || !songs.is_empty() {
-        tracks::splice(&mut tx, user, id, positions, songs).await?;
+        tracks::splice(&mut tx, &before, id, positions, songs).await?;
     }
     sqlx::query!(
         "UPDATE playlists SET name = coalesce(?, name), description = coalesce(?, description),

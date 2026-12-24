@@ -139,6 +139,12 @@ fn author_routes() -> Vec<Route> {
             edit,
             authors::image::remove,
         ),
+        route(
+            M::GET,
+            "/audiobooks/authors/{id}/similar",
+            books,
+            authors::similar,
+        ),
         route(M::GET, "/audiobooks/authors/{id}", books, authors::detail),
         route(M::PATCH, "/audiobooks/authors/{id}", edit, authors::edit),
     ]

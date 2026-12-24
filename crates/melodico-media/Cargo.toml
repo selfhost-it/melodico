@@ -25,7 +25,7 @@ httpdate = "1.0.3"
 # The local time of the files of a ZIP.
 jiff = "1.1.0"
 image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
-melodico-core = { version = "0.1.0-rc.15", path = "../melodico-core" }
+melodico-core = { version = "0.1.0-rc.16", path = "../melodico-core" }
 # rustls with ring: reqwest's default provider, aws-lc, has a license that cargo deny refuses.
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12", "logging"] }
@@ -36,6 +36,6 @@ url = "2.5.9"
 
 [dev-dependencies]
 axum = "0.8.9"
-synthlib = { version = "0.1.0-rc.15", path = "../../tools/synthlib" }
+synthlib = { version = "0.1.0-rc.16", path = "../../tools/synthlib" }
 tempfile = "3"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "net", "time"] }

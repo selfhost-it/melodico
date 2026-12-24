@@ -188,5 +188,177 @@ async fn a_playlist_holds_at_most_10000_tracks() {
         .await,
         Err(Error::Invalid(_))
     ));
+    let edit = Edit::default();
+    let remove = [9999, 0, 0];
+    assert_eq!(
+        update_with(&db, 1, id, &edit, &remove, &[1, 1, 1]).await,
+        Err(Error::Invalid("a playlist holds at most 10000 tracks"))
+    );
     assert_eq!(order(&db, 1, id).await.len(), 10_000, "nothing changed");
+    update_with(&db, 1, id, &edit, &remove, &[1, 1])
+        .await
+        .unwrap();
+    let expected = [vec![2; 9998], vec![1; 2]].concat();
+    assert_eq!(order(&db, 1, id).await, expected);
+}
+
+/// Compare a single deletion and a batch against the same full playlist.
+#[tokio::test]
+#[ignore = "manual timing on an idle machine"]
+async fn time_playlist_removals() {
+    let (dir, db) = library().await;
+    let id = create(&db, 1, "Mix", "").await.unwrap();
+    let wal = dir.path().join("melodico.db-wal");
+    let changes = || sqlx::query_scalar::<_, i64>("SELECT total_changes()").fetch_one(db.write());
+    let full = [1, 2].repeat(5000);
+    for (case, positions) in [
+        ("one", vec![0]),
+        ("ends", vec![0, MAX_TRACKS - 1]),
+        ("middle", vec![0, MAX_TRACKS / 2 - 1]),
+        ("first100", (0..100).collect()),
+        ("sparse100", (0..MAX_TRACKS).step_by(100).collect()),
+        ("alternate", (0..MAX_TRACKS).step_by(2).collect()),
+        ("all", (0..MAX_TRACKS).collect()),
+    ] {
+        for run in 0..=5 {
+            replace(&db, 1, id, &full).await.unwrap();
+            let mut expected = entries(&db, id).await;
+            expected.retain(|row| positions.binary_search(&row.1).is_err());
+            for (i, row) in (0..).zip(&mut expected) {
+                row.1 = i;
+            }
+            sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+                .execute(db.write())
+                .await
+                .unwrap();
+            assert_eq!(wal.metadata().unwrap().len(), 0);
+            let before = changes().await.unwrap();
+            let start = std::time::Instant::now();
+            update_with(&db, 1, id, &Edit::default(), &positions, &[])
+                .await
+                .unwrap();
+            let ms = start.elapsed().as_secs_f64() * 1000.0;
+            let writes = changes().await.unwrap() - before;
+            let bytes = wal.metadata().unwrap().len();
+            println!("{case} run={run} {ms:.3} ms {writes} changes {bytes} WAL bytes");
+            assert_eq!(writes, MAX_TRACKS + 1, "one change per entry plus metadata");
+            assert_eq!(entries(&db, id).await, expected);
+        }
+    }
+}
+
+async fn entries(db: &Db, id: i64) -> Vec<(i64, i64, i64, i64)> {
+    sqlx::query_as(
+        "SELECT id, position, track_id, added_at FROM playlist_tracks
+         WHERE playlist_id = ? ORDER BY position",
+    )
+    .bind(id)
+    .fetch_all(db.read())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn removing_positions_keeps_every_other_entry_in_order() {
+    let (_dir, db) = library().await;
+    let other = playlist(&db, &[1, 2, 1]).await;
+    let unchanged = entries(&db, other).await;
+    let id = create(&db, 1, "Mix", "").await.unwrap();
+    for remove in [
+        &[][..],
+        &[2, 2],
+        &[5, 0, 5],
+        &[4, 2, 3, 2],
+        &[1, 4],
+        &[2, 0, 4, 2],
+        &[3, 5, 1],
+        &[4, 5],
+        &[0, 1, 2, 3, 4, 5],
+    ] {
+        // Deliberately different row and playlist orders, duplicates, missing and gone tracks.
+        sqlx::query("DELETE FROM playlist_tracks WHERE playlist_id = ?")
+            .bind(id)
+            .execute(db.write())
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO playlist_tracks(playlist_id, position, track_id, added_at)
+             VALUES (?1,3,1,13), (?1,2,2,12), (?1,1,3,11),
+                    (?1,0,1,10), (?1,5,1,15), (?1,4,99,14)",
+        )
+        .bind(id)
+        .execute(db.write())
+        .await
+        .unwrap();
+        let mut expected = entries(&db, id).await;
+        expected.retain(|row| !remove.contains(&row.1));
+        for (i, row) in (0..).zip(&mut expected) {
+            row.1 = i;
+        }
+        update_with(&db, 1, id, &Edit::default(), remove, &[])
+            .await
+            .unwrap();
+        assert_eq!(entries(&db, id).await, expected, "{remove:?}");
+        assert_eq!(entries(&db, other).await, unchanged);
+    }
+}
+
+#[tokio::test]
+async fn a_failed_splice_rolls_back_even_after_the_removals() {
+    let (_dir, db) = library().await;
+    let id = playlist(&db, &[1, 2, 1, 2]).await;
+    let original = entries(&db, id).await;
+    let edit = Edit {
+        name: Some("New".into()),
+        ..Edit::default()
+    };
+    for bad in [-1, 4] {
+        assert_eq!(
+            update_with(&db, 1, id, &edit, &[2, bad, 0], &[3]).await,
+            Err(Error::Invalid(
+                "positions go from 0 to the length of the playlist - 1"
+            ))
+        );
+    }
+    let remove = [2, 0, 2];
+    assert_eq!(
+        update_with(&db, 1, id, &edit, &remove, &[1, 3]).await,
+        Err(Error::NotFound)
+    );
+    sqlx::query(
+        "CREATE TRIGGER refuse BEFORE INSERT ON playlist_tracks
+         WHEN new.track_id = 2 BEGIN SELECT raise(ABORT, 'refused'); END",
+    )
+    .execute(db.write())
+    .await
+    .unwrap();
+    assert!(matches!(
+        update_with(&db, 1, id, &edit, &remove, &[1, 2]).await,
+        Err(Error::Internal(_))
+    ));
+    assert_eq!(entries(&db, id).await, original);
+    assert_eq!(show(&db, 1, id).await.unwrap().summary.name, "Test");
+}
+
+#[tokio::test]
+async fn consecutive_batches_append_after_the_current_last_entry() {
+    let (_dir, db) = library().await;
+    let id = crate::playlists::create_with(&db, 1, "Mix", "", &[1, 2])
+        .await
+        .unwrap();
+    add(&db, 1, id, &[1, 1], None).await.unwrap();
+    add(&db, 1, id, &[2, 1], Some(4)).await.unwrap();
+    update_with(&db, 1, id, &Edit::default(), &[], &[2, 2])
+        .await
+        .unwrap();
+    assert_eq!(order(&db, 1, id).await, [1, 2, 1, 1, 2, 1, 2, 2]);
+    assert_eq!(
+        add(&db, 1, id, &[3], Some(9)).await,
+        Err(Error::Invalid(
+            "the position goes from 0 to the length of the playlist"
+        ))
+    );
+    replace(&db, 1, id, &[2, 1]).await.unwrap();
+    add(&db, 1, id, &[2, 2], None).await.unwrap();
+    assert_eq!(order(&db, 1, id).await, [2, 1, 2, 2]);
 }

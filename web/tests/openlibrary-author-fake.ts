@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { components } from '../src/lib/api/schema';
+import { providerInfo } from './provider-fake';
 
 type Schema = components['schemas'];
 const profile = '**/api/audiobooks/authors/1';
@@ -20,18 +21,7 @@ export async function fakeAuthor(page: Page, enabled = true, secure = false) {
     image: null as string | null,
     linked: false
   };
-  await page.route('**/api/server/info', async (route) => {
-    const response = await route.fetch();
-    const json = await response.json();
-    await route.fulfill({
-      response,
-      json: {
-        ...json,
-        secure_context: secure,
-        features: { ...json.features, openlibrary: enabled }
-      }
-    });
-  });
+  await providerInfo(page, 'openlibrary', enabled, secure);
   await page.route('**/api/audiobooks/authors', (route) =>
     route.fulfill({ json: { items: [author] } })
   );

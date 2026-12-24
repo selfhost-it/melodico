@@ -226,3 +226,114 @@ it.each([3, 4])('finishing book %i cancels only a pending resume of the same boo
   expect(player.detail?.book.id).toBe(id === 3 ? undefined : 3);
   expect(fetch.mock.calls[1][0]).toBe('/api/audiobooks/' + id + '/progress');
 });
+
+it('uses HTTP keepalive for both normal and immediate saves but updates the cache only normally', async () => {
+  vi.stubGlobal('Audio', FakeAudio);
+  const detail = fakeBook();
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ ...detail.book.progress, position_ms: 1000 }))
+    .mockResolvedValueOnce(Response.json({ ...detail.book.progress, position_ms: 2000 }));
+  vi.stubGlobal('fetch', fetch);
+  queryClient.setQueryData([...booksKey, 3], detail);
+  const player = appBook();
+  player.play(detail, 0);
+  const media = player.audio as unknown as FakeAudio;
+  media.emit('playing');
+  for (const immediate of [false, true]) {
+    media.at(immediate ? 2 : 1);
+    player.flush(immediate);
+    await player.settled();
+    expect(fetch.mock.lastCall?.[1]).toMatchObject({ method: 'PUT', keepalive: true });
+    expect(queryClient.getQueryData([...booksKey, 3])).toMatchObject({
+      book: { progress: { position_ms: 1000 } }
+    });
+  }
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it('keeps a late PUT and queued seeks attached to their book across a switch', async () => {
+  vi.stubGlobal('Audio', FakeAudio);
+  const late = Promise.withResolvers<Response>();
+  const fetch = vi
+    .fn()
+    .mockReturnValueOnce(late.promise)
+    .mockImplementation(() => Promise.resolve(Response.json({ position_ms: 0 })));
+  vi.stubGlobal('fetch', fetch);
+  const player = appBook();
+  player.play(fakeBook(), 0);
+  const first = player.audio as unknown as FakeAudio;
+  first.emit('playing');
+  first.at(1);
+  player.flush();
+  await Promise.resolve();
+  player.pause();
+  player.seek(5000);
+  const other = fakeBook();
+  other.book.id = 4;
+  player.play(other, 0);
+  const second = player.audio as unknown as FakeAudio;
+  second.emit('playing');
+  second.at(2);
+  first.at(12);
+  player.pause();
+  expect(fetch).toHaveBeenCalledOnce();
+  late.resolve(Response.json({ position_ms: 1000 }));
+  await player.settled();
+  expect(fetch.mock.calls.map(([url, init]) => [url, JSON.parse(init.body).position_ms])).toEqual([
+    ['/api/audiobooks/3/progress', 1000],
+    ['/api/audiobooks/3/progress', 5000],
+    ['/api/audiobooks/4/progress', 2000]
+  ]);
+  expect(player.position).toBe(2000);
+});
+
+it('disconnects page, audio and timer callbacks even during a deferred seek', async () => {
+  vi.useFakeTimers();
+  const page = new EventTarget();
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'hidden' });
+  vi.stubGlobal('document', doc);
+  vi.stubGlobal('addEventListener', page.addEventListener.bind(page));
+  vi.stubGlobal('removeEventListener', page.removeEventListener.bind(page));
+  vi.stubGlobal('Audio', FakeAudio);
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { headers: { 'X-Melodico-Stream': 'original' } }))
+      .mockResolvedValueOnce(Response.json({ position_ms: 1000 }))
+  );
+  const music = { playing: false, pause: vi.fn(), engine: { volume: 1, muted: false } };
+  const start = vi.fn();
+  const radio = { stop: vi.fn(), expanded: false, onstart: start };
+  const player = appBook();
+  const disconnect = connectBook(music, radio);
+  player.play(fakeBook(), 0);
+  const media = player.audio as unknown as FakeAudio;
+  media.emit('playing');
+  expect(vi.getTimerCount()).toBe(1);
+  media.readyState = 0;
+  player.seek(1000);
+  await Promise.resolve();
+  const previous = media.src;
+  disconnect();
+  await player.settled();
+  const flush = vi.spyOn(player, 'flush');
+  try {
+    page.dispatchEvent(new Event('pagehide'));
+    doc.dispatchEvent(new Event('visibilitychange'));
+    media.src = previous;
+    media.emit('loadedmetadata');
+    expect(media.currentTime).toBe(0);
+    media.emit('playing');
+    media.at(4);
+    media.emit('ended');
+    expect(flush).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(player.position).toBe(0);
+    expect(radio.onstart).toBe(start);
+    expect(player.onstart).toBeUndefined();
+  } finally {
+    flush.mockRestore();
+  }
+});

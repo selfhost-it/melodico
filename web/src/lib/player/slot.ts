@@ -25,7 +25,11 @@ export function slot(audio: HTMLAudioElement): Slot {
  * Moves `audio` to `seconds` of its source. Before the metadata a browser can drop the move (WebKit
  * does, and the track starts at 0): it waits for them, unless the source changes first.
  */
-export function moveTo(audio: HTMLAudioElement | BufferAudio, seconds: number): void {
+export function moveTo(
+  audio: HTMLAudioElement | BufferAudio,
+  seconds: number,
+  signal?: AbortSignal
+): void {
   // HTMLMediaElement.HAVE_METADATA
   if (audio.readyState >= 1) {
     audio.currentTime = seconds;
@@ -35,7 +39,7 @@ export function moveTo(audio: HTMLAudioElement | BufferAudio, seconds: number): 
   const move = () => {
     if (audio.src === src) audio.currentTime = seconds;
   };
-  audio.addEventListener('loadedmetadata', move, { once: true });
+  audio.addEventListener('loadedmetadata', move, { once: true, signal });
 }
 
 /** Empties `slot`, so its download stops. */

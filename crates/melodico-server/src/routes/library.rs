@@ -72,6 +72,7 @@ pub(super) fn routes() -> Vec<Route> {
             images::deezer_artist,
         ),
         route(M::GET, "/tracks", listen, tracks::list),
+        route(M::GET, "/tracks/count", listen, tracks::count),
         // A track plays as long as the listener wants: no API timeout.
         route(M::GET, "/tracks/{id}/stream", listen, stream::stream).stream(),
         route(M::GET, "/tracks/{id}/download", save, download::track).stream(),

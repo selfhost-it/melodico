@@ -8,7 +8,11 @@
     author,
     size = 256,
     featured = false
-  }: { author: Author; size?: 64 | 128 | 256 | 512; featured?: boolean } = $props();
+  }: {
+    author: Pick<Author, 'id' | 'name' | 'image'> & { first: { title: string } };
+    size?: 64 | 128 | 256 | 512;
+    featured?: boolean;
+  } = $props();
 
   const colors = $derived(palette(author.first.title));
   const src = $derived(author.image && authorImage(author.id, size, author.image));

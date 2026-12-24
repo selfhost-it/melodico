@@ -11,7 +11,6 @@ import {
   mixText,
   peakHour,
   playlistShelf,
-  shelfBooks,
   peakText,
   weekdays,
   welcome,
@@ -169,12 +168,4 @@ it('features one playlist and reserves space for the other mixes and creation', 
   expect(lists([], false)).toMatchObject({ createLarge: false, createLast: false });
   const full = lists([1, 2, 3, 4, 5, 6, 7, 8]);
   expect(full.others.length + full.mixes.length + Number(full.createLast)).toBe(6);
-});
-
-it('shows up to seven distinct books, unfinished first and finished last', () => {
-  const books = (...ids: number[]) => ids.map((id) => ({ id }));
-  expect(shelfBooks(books(4, 2), books(1, 3, 7), books(4, 6, 5, 8))).toEqual(
-    books(4, 2, 1, 3, 7, 6, 5)
-  );
-  expect(shelfBooks([], books(1), books(2))).toEqual(books(1, 2));
 });

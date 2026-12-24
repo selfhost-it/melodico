@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { applyEvent, userData } from '../api/events.svelte';
 import { ApiError } from '../api/errors';
 import { invalidations } from '../api/queries';
-import { change, disableAll, rate, setFavorite, shown } from './userdata.svelte';
+import { change, watchChanges, disableAll, rate, setFavorite, shown } from './userdata.svelte';
 
-const { invalidate, patch, put, remove, toast } = vi.hoisted(() => ({
+const { cancel, invalidate, patch, put, remove, toast } = vi.hoisted(() => ({
+  cancel: vi.fn(),
   invalidate: vi.fn(),
   patch: vi.fn(),
   put: vi.fn(),
@@ -12,7 +14,19 @@ const { invalidate, patch, put, remove, toast } = vi.hoisted(() => ({
 }));
 vi.mock('../api', () => ({
   api: { PUT: put, DELETE: remove },
-  queryClient: { invalidateQueries: invalidate, setQueriesData: patch }
+  queryClient: {
+    invalidateQueries: invalidate,
+    cancelQueries: cancel,
+    getQueryState: ([root]: readonly string[]) =>
+      root === 'me'
+        ? { status: 'success', data: { libraries: ['music', 'audiobooks'] } }
+        : undefined,
+    getQueryCache: () => ({
+      findAll: () => [{ queryKey: ['track-list'], state: { fetchStatus: 'idle' } }]
+    }),
+    setQueryData: patch,
+    setQueriesData: patch
+  }
 }));
 vi.mock('../components/toast.svelte', () => ({ toast }));
 
@@ -24,6 +38,7 @@ function later() {
 }
 
 beforeEach(() => {
+  cancel.mockReset();
   invalidate.mockReset().mockResolvedValue(undefined);
   patch.mockReset();
   put.mockReset().mockResolvedValue({});
@@ -31,6 +46,43 @@ beforeEach(() => {
 });
 
 describe('change', () => {
+  it('discards the pending value and previous reply across sessions', async () => {
+    const { send, settle } = later();
+    const stop = watchChanges();
+    const done = change('track', 1, 'favorite', true, send);
+    stop();
+    expect(shown('track', 1, 'favorite', false)).toBe(false);
+    settle.ok();
+    expect(await done).toBe(false);
+    expect(patch).not.toHaveBeenCalled();
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
+  it('preserves the next event after a local echo when the PUT finishes later', async () => {
+    const stop = watchChanges();
+    const { send, settle } = later();
+    const done = change('track', 1, 'rating', 2, send);
+    applyEvent('userdata.changed', { kind: 'track', id: 1, rating: 2 });
+    applyEvent('userdata.changed', { kind: 'track', id: 1, rating: 5 });
+    expect(shown('track', 1, 'rating', 3)).toBe(5);
+    settle.ok();
+    expect(await done).toBe(true);
+    expect(patch).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it('leaves a track snapshot visible and never patches a delayed reply across a gap', async () => {
+    const stop = watchChanges();
+    const { send, settle } = later();
+    const done = change('track', 1, 'rating', 2, send);
+    userData.resync?.();
+    expect(shown('track', 1, 'rating', 5)).toBe(5);
+    settle.ok();
+    expect(await done).toBe(true);
+    expect(patch).not.toHaveBeenCalled();
+    stop();
+  });
+
   it('shows the change at once and leaves it to the reloaded data once saved', async () => {
     const { send, settle } = later();
     const done = change('track', 1, 'favorite', true, send);
@@ -40,7 +92,7 @@ describe('change', () => {
     // The playlists show the favorites, ratings and disabled tracks of their tracks too.
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['playlists'] });
     // The tracks page takes the change in place, and does not reload its pages.
-    expect(patch).toHaveBeenCalledWith({ queryKey: ['track-list'] }, expect.any(Function));
+    expect(patch).toHaveBeenCalledWith(['track-list'], expect.any(Function));
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['track-list'] });
     expect(shown('track', 1, 'favorite', false)).toBe(false);
     expect(toast).not.toHaveBeenCalled();
@@ -132,6 +184,7 @@ it('updates audiobook favorites independently and rolls back a refusal', async (
   expect(shown('audiobook', 5, 'favorite', false)).toBe(true);
   expect(await added).toBe(true);
   expect(put).toHaveBeenCalledWith('/api/audiobooks/{id}/favorite', options);
+  expect(cancel).toHaveBeenCalledBefore(invalidate);
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ['library', 'audiobooks'] });
   expect(patch).not.toHaveBeenCalled();
   remove.mockRejectedValueOnce(new Error('offline'));

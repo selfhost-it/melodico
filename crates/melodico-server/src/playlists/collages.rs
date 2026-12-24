@@ -1,14 +1,16 @@
 //! The collage of each playlist: made again in the background once its tracks stop
-//! changing for [`QUIET`], from the covers of its first albums, and saved in
+//! changing for one second, from the covers of its first albums, and saved in
 //! `data_dir/playlists/covers`. Every collage is checked at start and after each scan, which can
-//! change the covers or the available tracks; a collage whose album covers did not change since the
-//! worker last made it is not made again. Files no playlist uses go after each round. See
-//! docs/playlists.md.
+//! change the covers or the available tracks. The worker reuses a collage when the last render
+//! had no read errors and the inputs have not changed. Files no playlist uses go after each round.
+//! See docs/playlists.md.
+
+mod pending;
 
 use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::{Duration, SystemTime};
 
 use melodico_core::db::Db;
@@ -18,25 +20,26 @@ use melodico_media::images::playlist;
 use melodico_scanner::covers;
 use serde_json::json;
 use tokio::sync::broadcast::{self, error::RecvError};
-use tokio::sync::mpsc;
-use tokio::time::{Instant, timeout_at};
 use tokio_util::sync::CancellationToken;
 
 use crate::images::{COVERS_DIR, read_cover};
 
-/// How long the tracks of a playlist stay unchanged before its collage is made.
-const QUIET: Duration = Duration::from_secs(1);
-/// The longest wait for a collage while changes go on.
-const MOST: Duration = Duration::from_secs(10);
+use pending::Pending;
+
 /// A file younger than this is never removed: an upload may be about to use it.
 const GRACE: Duration = Duration::from_mins(10);
 
 /// Asks for collages. Clones share the worker.
 #[derive(Clone)]
-pub struct Collages(mpsc::UnboundedSender<i64>);
+pub struct Collages(Weak<Pending>);
 
 /// The collages the worker made, by playlist: the hash of its album covers and the collage.
 type Made = HashMap<i64, (String, Option<CoverFile>)>;
+
+struct Rendered {
+    cover: Option<CoverFile>,
+    complete: bool,
+}
 
 /// What the worker needs.
 struct Worker {
@@ -56,19 +59,19 @@ impl Collages {
         music_dir: Option<PathBuf>,
         stopping: CancellationToken,
     ) -> Self {
-        let (tx, rx) = mpsc::unbounded_channel();
-        let collages = Self(tx);
+        let pending = Arc::new(Pending::default());
+        let collages = Self(Arc::downgrade(&pending));
         let scans = events.subscribe();
         tokio::spawn(collages.clone().follow(db.clone(), scans, stopping.clone()));
-        let worker = Arc::new(Worker {
+        let worker = Worker {
             db,
             events,
             music_dir,
             data_dir: data_dir.to_path_buf(),
-        });
+        };
         tokio::spawn(async move {
             tokio::select! {
-                () = run(worker, rx) => {}
+                () = run(worker, pending) => {}
                 () = stopping.cancelled() => {}
             }
         });
@@ -79,7 +82,9 @@ impl Collages {
     /// again soon, and unused files go.
     pub fn schedule(&self, id: i64) {
         // The worker is gone only when the server stops.
-        let _ = self.0.send(id);
+        if let Some(pending) = self.0.upgrade() {
+            pending.schedule(id);
+        }
     }
 
     /// Asks for every collage: at start, for those missing or stale after an upgrade or a stop,
@@ -121,16 +126,11 @@ fn scan_ended(event: &Event) -> bool {
             .is_ok_and(|data| data["kind"] == melodico_scanner::KIND)
 }
 
-async fn run(worker: Arc<Worker>, mut rx: mpsc::UnboundedReceiver<i64>) {
+async fn run(worker: Worker, pending: Arc<Pending>) {
     let mut made = Made::new();
     worker.sweep().await;
-    while let Some(first) = rx.recv().await {
-        let mut ids = BTreeSet::from([first]);
-        let most = Instant::now() + MOST;
-        while let Ok(Some(id)) = timeout_at((Instant::now() + QUIET).min(most), rx.recv()).await {
-            ids.insert(id);
-        }
-        for id in ids {
+    loop {
+        for id in pending.next().await {
             if let Err(e) = worker.make(id, &mut made).await {
                 tracing::warn!(playlist = id, error = %e, "cannot make the collage of a playlist");
             }
@@ -158,8 +158,13 @@ impl Worker {
         let cover = match same {
             Some(cover) if self.kept(cover.as_ref()).await => cover,
             _ => {
-                let cover = self.render(albums).await?;
-                made.insert(id, (key, cover.clone()));
+                let Rendered { cover, complete } = self.render(albums).await?;
+                if complete {
+                    made.insert(id, (key, cover.clone()));
+                } else {
+                    // A skipped source can return with the same hash before the next scan.
+                    made.remove(&id);
+                }
                 cover
             }
         };
@@ -185,30 +190,31 @@ impl Worker {
         tokio::fs::try_exists(path).await.unwrap_or(false)
     }
 
-    /// Reads the first four covers of `albums` that can be read and saves their collage.
-    async fn render(&self, albums: Vec<AlbumCover>) -> Result<Option<CoverFile>, String> {
+    /// Reads covers on demand, skipping missing or changed sources, and saves the collage.
+    async fn render(&self, albums: Vec<AlbumCover>) -> Result<Rendered, String> {
         let (music_dir, data_dir) = (self.music_dir.clone(), self.data_dir.clone());
         tokio::task::spawn_blocking(move || {
-            // The first four covers that can be read.
-            let images: Vec<Vec<u8>> = albums
-                .iter()
-                .filter_map(|a| {
-                    let read = read_cover(
-                        music_dir.as_deref(),
-                        &data_dir,
-                        &a.source,
-                        &a.reference,
-                        &a.hash,
-                    );
-                    read.inspect_err(|e| tracing::debug!(cover = %a.reference, error = %e, "collage: a cover cannot be read"))
-                        .ok()
+            let mut complete = true;
+            let images = albums.iter().filter_map(|a| {
+                let read = read_cover(
+                    music_dir.as_deref(),
+                    &data_dir,
+                    &a.source,
+                    &a.reference,
+                    &a.hash,
+                );
+                read.inspect_err(|e| {
+                    complete = false;
+                    tracing::debug!(cover = %a.reference, error = %e, "collage: a cover cannot be read");
                 })
-                .take(4)
-                .collect();
-            let Some(jpeg) = playlist::collage(&images).map_err(|e| e.to_string())? else {
-                return Ok(None);
-            };
-            save(&data_dir.join(COVERS_DIR), &jpeg).map(Some).map_err(|e| e.to_string())
+                .ok()
+            });
+            let cover = playlist::collage(images)
+                .map_err(|e| e.to_string())?
+                .map(|jpeg| save(&data_dir.join(COVERS_DIR), &jpeg))
+                .transpose()
+                .map_err(|e| e.to_string())?;
+            Ok(Rendered { cover, complete })
         })
         .await
         .map_err(|e| e.to_string())?

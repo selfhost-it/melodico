@@ -28,6 +28,10 @@ export class Elements {
     this.#quality = quality;
   }
 
+  get preferredQuality() {
+    return this.#quality();
+  }
+
   /** Keep HEAD, seeks and retries on one quality, even if the preference changes. */
   selectQuality(): boolean {
     const quality = this.#quality();
@@ -65,9 +69,18 @@ export class Elements {
     slot.audio.src = streamUrl(track.id, this.#support, offset, this.#currentQuality) + start;
   }
 
+  /** HAVE_FUTURE_DATA is the first state that can start playback. */
+  get canFade() {
+    return this.spare.audio.readyState >= 3 && !this.spare.audio.error;
+  }
+
+  preloaded(track: Track): boolean {
+    return this.spare.track?.id === track.id && this.#preloadQuality === this.#quality();
+  }
+
   preload(track: Track): void {
+    if (this.preloaded(track)) return;
     const spare = this.spare;
-    if (spare.track?.id === track.id && this.#preloadQuality === this.#quality()) return;
     Object.assign(spare, { track, offset: 0, retried: false, kind: undefined });
     spare.audio.preload = 'auto';
     this.#preloadQuality = this.#quality();
@@ -85,18 +98,21 @@ export class Elements {
     return ready;
   }
 
-  /**
-   * Whether `slot` holds a transcode, which has no ranges: `X-Melodico-Stream` of a HEAD request, asked
-   * once per track. Without an answer, a transcode is the stream of unknown length (no ranges).
-   */
-  async transcoded(slot: Voice): Promise<boolean> {
+  /** A rejected HEAD is a network failure. A refused or untyped response
+   * returns null. Only a usable answer stays cached for this quality. */
+  async streamKind(slot: Voice) {
     const url = streamUrl(slot.track!.id, this.#support, 0, this.#currentQuality);
-    const kind = (slot.kind ??= this.#fetch(url, { method: 'HEAD' })
-      .then((answer) => answer.headers.get('X-Melodico-Stream'))
-      .catch(() => null));
-    const answer = await kind;
-    if (answer) return answer !== 'original';
-    if (slot.kind === kind) slot.kind = undefined;
-    return slot.audio.duration === Infinity;
+    const kind = (slot.kind ??= this.#fetch(url, { method: 'HEAD' }).then((answer) =>
+      answer.ok ? answer.headers.get('X-Melodico-Stream') : null
+    ));
+    const answer = await kind.catch(() => undefined);
+    if (!answer && slot.kind === kind) slot.kind = undefined;
+    return answer;
+  }
+
+  /** An open stream of unknown length has no ranges. */
+  async transcoded(slot: Voice): Promise<boolean> {
+    const answer = await this.streamKind(slot);
+    return answer ? answer !== 'original' : slot.audio.duration === Infinity;
   }
 }

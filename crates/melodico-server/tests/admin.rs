@@ -6,30 +6,16 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use common::TestApp;
+use common::http::send;
 use reqwest::Method;
 use serde_json::Value;
 
-/// `method path` from a page of the app, with the cookies of `client`.
-async fn send(
-    app: &TestApp,
-    client: &reqwest::Client,
-    method: Method,
-    path: &str,
-) -> reqwest::Response {
-    client
-        .request(method, app.url(path))
-        .header("sec-fetch-site", "same-origin")
-        .send()
-        .await
-        .unwrap()
-}
-
 /// Checks that only an admin may `method path`; the client of an admin.
 async fn only_admins(app: &TestApp, method: Method, path: &str) -> reqwest::Client {
-    let anonymous = send(app, &app.client, method.clone(), path).await;
+    let anonymous = send(app, &app.client, method.clone(), path, None).await;
     assert_eq!(anonymous.status(), 401, "{method} {path}");
     let (_, user) = app.user(&format!("user-{method}-{path}"), "user").await;
-    let user = send(app, &user, method.clone(), path).await;
+    let user = send(app, &user, method.clone(), path, None).await;
     assert_eq!(user.status(), 403, "{method} {path}");
     let error: Value = user.json().await.unwrap();
     assert_eq!(error["error"]["code"], "forbidden");
@@ -38,7 +24,7 @@ async fn only_admins(app: &TestApp, method: Method, path: &str) -> reqwest::Clie
 
 /// Starts the job of `path` as `admin` and returns its id.
 async fn start(app: &TestApp, admin: &reqwest::Client, path: &str) -> i64 {
-    let response = send(app, admin, Method::POST, path).await;
+    let response = send(app, admin, Method::POST, path, None).await;
     assert_eq!(response.status(), 202, "{path}");
     let started: Value = response.json().await.unwrap();
     started["job_id"].as_i64().unwrap()
@@ -80,13 +66,13 @@ async fn only_an_admin_exports_and_downloads_the_data() {
     let app = TestApp::start().await;
     let admin = only_admins(&app, Method::POST, "/api/admin/export").await;
     only_admins(&app, Method::GET, "/api/admin/export").await;
-    let none = send(&app, &admin, Method::GET, "/api/admin/export").await;
+    let none = send(&app, &admin, Method::GET, "/api/admin/export", None).await;
     assert_eq!(none.status(), 404);
 
     start(&app, &admin, "/api/admin/export").await;
     let start = Instant::now();
     let download = loop {
-        let response = send(&app, &admin, Method::GET, "/api/admin/export").await;
+        let response = send(&app, &admin, Method::GET, "/api/admin/export", None).await;
         if response.status() == 200 {
             break response;
         }
@@ -135,7 +121,7 @@ async fn only_an_admin_sees_the_update_of_the_radio_catalog_running() {
         assert_eq!(response.status(), 200);
         response.json::<Value>().await.unwrap()
     };
-    let idle = state(send(&app, &admin, Method::GET, path).await).await;
+    let idle = state(send(&app, &admin, Method::GET, path, None).await).await;
     assert_eq!(idle, serde_json::json!({ "running": null }));
     // The weekly update, halfway: a page opened now shows it before its next `job.progress`.
     sqlx::query(
@@ -147,7 +133,7 @@ async fn only_an_admin_sees_the_update_of_the_radio_catalog_running() {
     .execute(app.db.write())
     .await
     .unwrap();
-    let running = state(send(&app, &admin, Method::GET, path).await).await;
+    let running = state(send(&app, &admin, Method::GET, path, None).await).await;
     assert_eq!(
         running,
         serde_json::json!({ "running": { "id": 1008, "percent": 40, "counters": { "stations": 20000 } } })
@@ -160,7 +146,7 @@ async fn only_an_admin_confirms_the_removal_of_missing_tracks() {
     let app = TestApp::start().await;
     let path = "/api/admin/library/confirm-removal";
     let admin = only_admins(&app, Method::POST, path).await;
-    let response = send(&app, &admin, Method::POST, path).await;
+    let response = send(&app, &admin, Method::POST, path, None).await;
     assert_eq!(response.status(), 204);
     let value: String =
         sqlx::query_scalar("SELECT value FROM settings WHERE key = 'scan.confirm_removal'")
@@ -180,7 +166,10 @@ async fn audiobook_removal_confirmation_has_its_own_scope() {
     .await;
     let path = "/api/admin/audiobooks/confirm-removal";
     let admin = only_admins(&app, Method::POST, path).await;
-    assert_eq!(send(&app, &admin, Method::POST, path).await.status(), 204);
+    assert_eq!(
+        send(&app, &admin, Method::POST, path, None).await.status(),
+        204
+    );
     let keys = sqlx::query_scalar::<_, String>(
         "SELECT key FROM settings WHERE key IN ('scan.confirm_removal', 'scan.confirm_audiobook_removal')",
     )

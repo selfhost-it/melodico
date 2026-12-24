@@ -14,10 +14,12 @@ use rayon::prelude::*;
 use rayon::{ThreadPool, ThreadPoolBuilder};
 use sqlx::SqliteConnection;
 
-use super::{Cover, choose, folder_image};
+use super::{Cover, choose, folder_image, image_rank};
+use crate::folders;
 use crate::progress::Observer;
 use crate::scan::{ScanError, blocking, blocking_in};
 use crate::scope::Scope;
+use crate::write::dir_of;
 
 /// Albums whose cover is chosen between two checks of the observer.
 const CHUNK: usize = 64;
@@ -27,6 +29,56 @@ struct Album {
     dir: String,
     /// The [`stamp`] of the folder image when the cover was last chosen; none if never.
     stamp: Option<String>,
+}
+
+/// A removed image reaches the watcher as a possible deleted folder. Check the exact parent
+/// album too, without extending the walk or selecting other albums below that parent.
+/// Retrying a cancelled disc scan needs the same check even when no track changes again.
+fn cover_parent(path: &str) -> Option<&str> {
+    let name = folders::name(path);
+    (image_rank(name).is_some() || folders::disc(name).is_some()).then(|| dir_of(path))
+}
+
+/// IN selects each album once even when the folder and touched IDs overlap.
+async fn select_albums(
+    db: &Db,
+    scope: &Scope,
+    touched: &BTreeSet<i64>,
+) -> sqlx::Result<Vec<Album>> {
+    let (Scope::Partial(paths), Some(folders)) = (scope, scope.folders_json()) else {
+        return sqlx::query_as!(
+            Album,
+            r#"SELECT a.id AS "id!", f.path AS dir,
+                  json_extract(a.file_values, '$.cover_stamp') AS "stamp?: String"
+           FROM albums a JOIN folders f ON f.id = a.folder_id"#
+        )
+        .fetch_all(db.read())
+        .await;
+    };
+    let parents: Vec<_> = paths.iter().filter_map(|path| cover_parent(path)).collect();
+    let parents = serde_json::to_string(&parents).expect("folder names serialize");
+    let ids = serde_json::to_string(touched).expect("album IDs serialize");
+    sqlx::query_as!(
+        Album,
+        r#"SELECT a.id AS "id!", f.path AS dir,
+                  json_extract(a.file_values, '$.cover_stamp') AS "stamp?: String"
+           FROM albums a JOIN folders f ON f.id = a.folder_id
+           WHERE a.id IN (
+               SELECT al.id FROM json_each(?) AS d CROSS JOIN folders AS dir
+               CROSS JOIN albums AS al ON al.folder_id = dir.id
+               WHERE dir.path = d.value OR (dir.path >= d.value || '/' AND dir.path < d.value || '0')
+               UNION ALL
+               SELECT owner.id FROM json_each(?) AS p
+               CROSS JOIN folders AS parent ON parent.path = p.value
+               CROSS JOIN albums AS owner ON owner.folder_id = parent.id
+               UNION ALL SELECT value FROM json_each(?)
+           )"#,
+        folders,
+        parents,
+        ids
+    )
+    .fetch_all(db.read())
+    .await
 }
 
 /// Chooses again the cover of the albums in `touched` and of those in `scope` whose folder image
@@ -40,15 +92,7 @@ pub async fn update(
     touched: &BTreeSet<i64>,
     observer: &dyn Observer,
 ) -> Result<bool, ScanError> {
-    let mut albums = sqlx::query_as!(
-        Album,
-        r#"SELECT a.id AS "id!", f.path AS dir,
-                  json_extract(a.file_values, '$.cover_stamp') AS "stamp?: String"
-           FROM albums a JOIN folders f ON f.id = a.folder_id"#
-    )
-    .fetch_all(db.read())
-    .await?;
-    albums.retain(|album| touched.contains(&album.id) || scope.contains(&album.dir));
+    let albums = select_albums(db, scope, touched).await?;
     let root = root.to_path_buf();
     let touched = touched.clone();
     // (album, the stamp of its folder image now)
@@ -202,3 +246,6 @@ async fn save(db: &mut SqliteConnection, id: i64, cover: &Cover) -> sqlx::Result
     .await?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

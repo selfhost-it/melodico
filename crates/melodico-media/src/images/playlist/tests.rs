@@ -72,12 +72,12 @@ fn assert_color(bytes: &[u8], x: u32, y: u32, want: [u8; 3]) {
 
 #[test]
 fn without_albums_there_is_no_collage() {
-    assert!(collage(&[]).unwrap().is_none());
+    assert!(collage(Vec::<Vec<u8>>::new()).unwrap().is_none());
 }
 
 #[test]
 fn one_album_fills_the_cover() {
-    let cover = collage(&[plain(RED)]).unwrap().unwrap();
+    let cover = collage([plain(RED)]).unwrap().unwrap();
     for (x, y) in [(10, 10), (1000, 1000)] {
         assert_color(&cover, x, y, RED);
     }
@@ -85,7 +85,7 @@ fn one_album_fills_the_cover() {
 
 #[test]
 fn fewer_than_four_albums_give_the_cover_of_the_first() {
-    let cover = collage(&[plain(RED), plain(GREEN), plain(BLUE)])
+    let cover = collage([plain(RED), plain(GREEN), plain(BLUE)])
         .unwrap()
         .unwrap();
     for (x, y) in [(10, 10), (1000, 10), (10, 1000), (1000, 1000)] {
@@ -115,7 +115,7 @@ fn a_collage_takes_the_central_square_of_each_cover() {
     });
     let mut png = Cursor::new(Vec::new());
     wide.write_to(&mut png, ImageFormat::Png).unwrap();
-    let cover = collage(&[png.into_inner()]).unwrap().unwrap();
+    let cover = collage([png.into_inner()]).unwrap().unwrap();
     for (x, y) in [(20, 512), (1000, 512)] {
         assert_color(&cover, x, y, GREEN);
     }
@@ -188,4 +188,76 @@ fn a_generated_image_becomes_a_square_jpeg_within_its_sides() {
     let broken = &png[..png.len() / 2];
     assert!(generated(broken).is_err());
     assert!(matches!(generated(b"not an image"), Err(Error::Invalid(_))));
+}
+
+#[test]
+fn the_single_cover_fallback_reads_only_the_first_when_a_grid_is_impossible() {
+    let expected = collage([plain(RED)]).unwrap().unwrap();
+    for count in [2, 3] {
+        let covers = (0..count).map(|index| {
+            assert_eq!(index, 0);
+            plain(RED)
+        });
+        assert_eq!(collage(covers).unwrap().unwrap(), expected);
+    }
+}
+
+#[test]
+fn only_errors_in_the_final_layout_count_in_album_order() {
+    let bad = b"bad".to_vec();
+    let first = b"\x89PNG\r\n\x1a\n".to_vec();
+    // With an unknown length, the second tile may be attempted before discovering
+    // the fallback. Its error matters only if there are four readable files.
+    let few = [plain(RED), bad.clone(), plain(BLUE)];
+    let mut available = few.iter();
+    let fallback = collage(std::iter::from_fn(|| available.next()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(fallback, collage(&few[..1]).unwrap().unwrap());
+    let last = [plain(RED), bad.clone(), plain(BLUE), plain(YELLOW)];
+    let error = |covers: &[Vec<u8>]| collage(covers).unwrap_err().to_string();
+    assert_eq!(error(&last), error(std::slice::from_ref(&bad)));
+    let both = [first.clone(), bad, plain(BLUE), plain(YELLOW)];
+    assert_ne!(error(&both), error(&last));
+    assert_eq!(error(&both), error(&[first]));
+}
+
+#[test]
+fn four_readable_files_are_enough_even_with_more_candidates() {
+    let mut reads = 0;
+    let covers = [RED, GREEN, BLUE, YELLOW, WHITE].into_iter().map(|color| {
+        reads += 1;
+        plain(color)
+    });
+    let _ = collage(covers).unwrap().unwrap();
+    assert_eq!(reads, 4);
+}
+
+#[test]
+fn a_skipped_source_can_rule_out_the_grid_before_the_next_tile() {
+    use std::cell::Cell;
+
+    struct Cover<'a>(&'a [u8], &'a Cell<usize>);
+
+    impl AsRef<[u8]> for Cover<'_> {
+        fn as_ref(&self) -> &[u8] {
+            self.1.set(self.1.get() + 1);
+            self.0
+        }
+    }
+
+    let first = plain(RED);
+    let expected = collage([&first]).unwrap();
+    for missing in [1, 2] {
+        let mut reads = 0;
+        let decodes = Cell::new(0);
+        let covers = (0..4).filter_map(|index| {
+            reads += 1;
+            (index != missing).then_some(Cover(&first, &decodes))
+        });
+        assert_eq!(collage(covers).unwrap(), expected);
+        // After the missing file, the next successful read reveals the shortfall.
+        // Skip decoding it and leave any remaining candidates unread.
+        assert_eq!((reads, decodes.get()), (missing + 2, missing));
+    }
 }

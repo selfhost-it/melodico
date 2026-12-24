@@ -10,7 +10,7 @@ mod lists;
 mod search;
 
 pub use browse::{album_song_ids, artist_album_ids, last_modified, main_artist_ids};
-pub use items::{Album, Artist, Song, albums, artists, songs};
+pub use items::{Album, Artist, Song, albums, artists, song_batches, songs};
 pub use lists::{
     AlbumList, Seed, album_list, genre_songs, random_songs, similar_artists, similar_songs,
     starred, top_songs,

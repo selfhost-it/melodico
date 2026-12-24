@@ -47,6 +47,14 @@ export function keyMove(event: Keys, index: number, length: number): number | un
 export const tracksIn = <T>(entries: { track?: T | null }[]): T[] =>
   entries.flatMap((e) => (e.track ? [e.track] : []));
 
+/** The queue skips missing rows and keeps repeated tracks in their original positions. */
+export function queueIndex(entries: { track?: unknown }[], index: number): number | undefined {
+  if (!entries[index]?.track) return undefined;
+  let start = 0;
+  for (let i = 0; i < index; i++) if (entries[i].track) start++;
+  return start;
+}
+
 /** A copy of `list` with the item at `from` moved to `to`. */
 export function moved<T>(list: T[], from: number, to: number): T[] {
   const copy = list.slice();

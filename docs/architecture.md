@@ -306,6 +306,13 @@ before the provider is contacted. The clients, their structured output and their
 - API tests use the harness in `crates/melodico-server/tests/common`: `TestApp::start()` runs the app on a
   random port with a temporary data directory and a reqwest client that keeps cookies; `stop()` shuts it
   down as SIGTERM does and removes its files. Each test file declares `mod common;`.
+  For same-origin requests, `common::http::send` takes the app, client, method, path and optional JSON
+  body. It returns the raw response. `send_json` returns the status and parsed JSON, with `(204, null)`
+  for no content. Malformed JSON fails the test. Use `same_origin` to build a binary upload and use the
+  client directly when testing origin headers.
+- The REST and Subsonic stream tests include `tests/common/marker.rs` directly. Both seek to a
+  one-second tone at 60 s in a synthetic 540 s FLAC. The helper samples at least 100,000 bytes of MP3
+  and checks with ffprobe that silence starts at 1 s (±0.5 s). Each test checks its own protocol.
 - Rust: `cargo fmt --check`, `cargo clippy -- -D warnings`, tests, `cargo deny`,
   `cargo sqlx prepare --check`. Web: lint, `svelte-check`, Vitest, Playwright with axe on Chromium, Firefox
   and WebKit.

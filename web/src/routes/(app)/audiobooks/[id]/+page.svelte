@@ -1,7 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { createQuery } from '@tanstack/svelte-query';
-  import { booksKey, getBook } from '../../../../lib/audiobooks/api';
+  import { bookDetail } from '../../../../lib/audiobooks/api';
   import Detail from '../../../../lib/audiobooks/Detail.svelte';
   import { m } from '../../../../lib/paraglide/messages';
   import Page from '../../../../lib/shell/Page.svelte';
@@ -10,11 +10,7 @@
   const id = $derived(Number(page.params.id));
   const me = meQuery();
   const allowed = $derived(me.data?.libraries.includes('audiobooks') ?? false);
-  const book = createQuery(() => ({
-    queryKey: [...booksKey, id],
-    queryFn: () => getBook(id),
-    enabled: allowed && Number.isSafeInteger(id) && id > 0
-  }));
+  const book = createQuery(() => bookDetail(id, allowed && Number.isSafeInteger(id) && id > 0));
 </script>
 
 {#if allowed && !book.isError && book.data}

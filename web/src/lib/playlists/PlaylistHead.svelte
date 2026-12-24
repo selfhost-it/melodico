@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { can } from '../actions/actions';
   import Icon from '../components/Icon.svelte';
   import Badge from '../components/Badge.svelte';
   import Cover from '../components/Cover.svelte';
@@ -17,12 +16,10 @@
    * playlist it is, its name, description, tracks and length, and the actions; a smart playlist adds
    * its rules.
    */
-  let { playlist, me }: { playlist: Playlist; me: Me | undefined } = $props();
+  let { playlist, me, editable }: { playlist: Playlist; me: Me | undefined; editable: boolean } =
+    $props();
 
   const server = serverQuery();
-  const editable = $derived(
-    can(me).contribute && (playlist.mine || (playlist.shared && me?.role === 'admin'))
-  );
   let art = $state<HTMLButtonElement>();
   let open = $state(false);
   function changeCover() {
@@ -33,7 +30,7 @@
 <svelte:head><title>{m.page_title({ page: playlist.name })}</title></svelte:head>
 
 <section class="head">
-  {#if editable}
+  {#if editable && me}
     <button
       class="art"
       type="button"
@@ -44,7 +41,7 @@
       <Cover src={playlistCoverUrl(playlist, 512)} seed={playlist.name} />
       <span class="cover-menu"><Icon name="image" /></span>
     </button>
-    {#key playlist.id}
+    {#key `${me.id}:${playlist.id}`}
       <CoverDialog
         bind:open
         {playlist}

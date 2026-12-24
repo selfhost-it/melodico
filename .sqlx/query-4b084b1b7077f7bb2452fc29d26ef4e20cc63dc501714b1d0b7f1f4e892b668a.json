@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO playlist_tracks (playlist_id, position, track_id)\n             SELECT ?1, ?2 + key, value FROM json_each(?3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "4b084b1b7077f7bb2452fc29d26ef4e20cc63dc501714b1d0b7f1f4e892b668a"
+}

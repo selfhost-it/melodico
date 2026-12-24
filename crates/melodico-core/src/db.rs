@@ -16,6 +16,7 @@ use sqlx::sqlite::{
     SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous,
 };
 use sqlx::{Sqlite, Transaction};
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 pub use checkpoint::CHECKPOINT_PERIOD;
 
@@ -50,6 +51,7 @@ pub(crate) async fn check_snapshot(conn: &mut sqlx::SqliteConnection) -> sqlx::R
 #[derive(Clone, Debug)]
 pub struct Db {
     read: SqlitePool,
+    large_reads: Arc<Semaphore>,
     write: SqlitePool,
     /// Calls of `write()`, to tell when the database is idle.
     writes: Arc<AtomicU64>,
@@ -99,6 +101,7 @@ impl Db {
             .map_err(failed)?;
         Ok(Self {
             read,
+            large_reads: Arc::new(Semaphore::new((READERS / 2) as usize)),
             write,
             writes: Arc::default(),
         })
@@ -107,6 +110,12 @@ impl Db {
     /// The read-only connections. In WAL mode the writer never blocks them.
     pub fn read(&self) -> &SqlitePool {
         &self.read
+    }
+
+    /// Acquire before starting a multi-batch read transaction. Leave at
+    /// least one reader available to other requests during long searches.
+    pub(crate) async fn large_read_permit(&self) -> SemaphorePermit<'_> {
+        self.large_reads.acquire().await.expect("never closed")
     }
 
     /// The single writer connection: every write to the database goes through it.

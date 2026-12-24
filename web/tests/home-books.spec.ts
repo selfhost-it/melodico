@@ -202,17 +202,14 @@ test('with no progress a phone shows the first book below the list without motio
 
 test('an empty audiobook library has neither a shelf nor a resume row', async ({ page }) => {
   await newUser(page, 'books-empty');
-  const statuses = new Set<string>();
+  const lists: string[] = [];
   await page.route(/\/api\/audiobooks\?/, (route) => {
-    const params = new URL(route.request().url()).searchParams;
-    statuses.add(params.get('status') + ':' + params.get('sort') + ':' + params.get('limit'));
+    lists.push(new URL(route.request().url()).search);
     return route.fulfill({ json: { items: [], total: 0 } });
   });
   await page.goto('/');
   await expect(page.getByRole('region', { name: 'Le tue playlist' })).toBeVisible();
-  await expect
-    .poll(() => [...statuses].sort())
-    .toEqual(['finished:recent:7', 'in_progress:recent:7', 'not_started:added:7']);
+  await expect.poll(() => lists).toEqual(['?sort=home&limit=7']);
   await expect(page.getByRole('region', { name: 'Audiolibri', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Riprendi audiolibro' })).toHaveCount(0);
   await checkA11y(page);

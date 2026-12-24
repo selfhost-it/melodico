@@ -4,36 +4,20 @@
 mod common;
 
 use common::TestApp;
+use common::http::send;
 use reqwest::Method;
 use serde_json::{Value, json};
 
 const PASSWORD: &str = "correct horse battery";
 
-/// `method path` from a page of the app with the cookies of `client`, and `body` as JSON.
-async fn send(
-    app: &TestApp,
-    client: &reqwest::Client,
-    method: Method,
-    path: &str,
-    body: Value,
-) -> reqwest::Response {
-    client
-        .request(method, app.url(path))
-        .header("sec-fetch-site", "same-origin")
-        .json(&body)
-        .send()
-        .await
-        .unwrap()
-}
-
 async fn create(app: &TestApp, admin: &reqwest::Client, body: Value) -> reqwest::Response {
-    send(app, admin, Method::POST, "/api/admin/users", body).await
+    send(app, admin, Method::POST, "/api/admin/users", Some(body)).await
 }
 
 /// The status and the error code of a request.
 async fn outcome(response: reqwest::Response) -> (u16, String) {
     let status = response.status().as_u16();
-    let body: Value = response.json().await.unwrap_or_default();
+    let body: Value = response.json().await.unwrap();
     let code = body["error"]["code"].as_str().unwrap_or_default();
     (status, code.to_owned())
 }
@@ -47,12 +31,7 @@ fn find<'a>(list: &'a Value, username: &str) -> Option<&'a Value> {
 }
 
 async fn list(app: &TestApp, admin: &reqwest::Client) -> Value {
-    let response = admin
-        .get(app.url("/api/admin/users"))
-        .header("sec-fetch-site", "same-origin")
-        .send()
-        .await
-        .unwrap();
+    let response = send(app, admin, Method::GET, "/api/admin/users", None).await;
     assert_eq!(response.status(), 200);
     response.json().await.unwrap()
 }
@@ -102,7 +81,14 @@ async fn the_new_user_signs_in_with_the_password_and_has_the_rights() {
     assert_eq!(marta["local_password"], true);
 
     let login = json!({ "username": "marta", "password": PASSWORD });
-    let signed_in = send(&app, &app.client, Method::POST, "/api/auth/login", login).await;
+    let signed_in = send(
+        &app,
+        &app.client,
+        Method::POST,
+        "/api/auth/login",
+        Some(login),
+    )
+    .await;
     assert_eq!(signed_in.status(), 200);
     app.stop().await;
 }

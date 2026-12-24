@@ -33,6 +33,8 @@ The public repository is [github.com/selfhost-it/melodico](https://github.com/se
 holds one commit per version, tagged `vX.Y.Z` or `vX.Y.Z-rc.N`. A tag that was pushed is never moved or
 deleted: a fix ships as a new version. The image goes to two registries, the same manifest with the same tags:
 Docker Hub, `docker.io/slfhst/melodico`, the one the guides use; and GHCR, `ghcr.io/selfhost-it/melodico`.
+The Linux archives of the Release run on x86_64 and aarch64 with glibc 2.35 or later: Debian 12, Ubuntu 22.04,
+Raspberry Pi OS bookworm and newer. With an older glibc, such as RHEL 9, or with musl, such as Alpine, use the image.
 
 ### Secrets of the repository
 
@@ -84,7 +86,7 @@ action and no secret besides `GITHUB_TOKEN`, `DOCKER_HUB_USR` and `DOCKER_HUB_PW
 | --- | --- |
 | Version and web app | Checks that the tag is the version of `Cargo.toml` and has a section in `CHANGELOG.md`, builds `web/` once |
 | Tests | `cargo nextest run --workspace` on `ubuntu-24.04` and on the ARM runner `ubuntu-24.04-arm`; nextest, `ffmpeg`, `wavpack` and `mac` come from the nixpkgs of `flake.lock` |
-| Binary | `cargo build --release` natively on both runners; `melodico-<version>-<x86_64\|aarch64>-linux.tar.gz` with the binary, `LICENSE`, `README.md` and the examples of `deploy/` (configuration, environment file, systemd unit) |
+| Binary | `tools/release-ci build`: `cargo build --release` natively on both runners, in an `ubuntu:22.04` container, so that the binary needs glibc 2.35 at most; the job fails if it needs more. Then `melodico-<version>-<x86_64\|aarch64>-linux.tar.gz` with the binary, `LICENSE`, `README.md` and the examples of `deploy/` (configuration, environment file, systemd unit) |
 | Image | The [Dockerfile](../Dockerfile) built natively for `linux/amd64` and `linux/arm64`, each pushed to GHCR by digest, untagged |
 | Image tags | After the tests: one multi-arch manifest `ghcr.io/selfhost-it/melodico:<version>`, which also moves `:latest`, release candidates included; a stable version also moves `:<major>.<minor>`. Then the same manifest, copied as it is (no new build), to `docker.io/slfhst/melodico` with the same tags; each tag checked for the digest of GHCR, `linux/amd64` and `linux/arm64` |
 | Pull and run | `docker pull` and `melodico --version` of the new tag on amd64 and arm64, from GHCR and from Docker Hub without login |

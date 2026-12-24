@@ -1,11 +1,11 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { m } from '../paraglide/messages';
-  import { similarAuthors } from './author';
+  import { similarAuthors, type Match } from './author';
   import type { Author } from './authors';
   import AuthorPortrait from './AuthorPortrait.svelte';
-  let { author, all }: { author: Author; all: Author[] } = $props();
-  const others = $derived(similarAuthors(author, all));
+  let { author, matches }: { author: Author; matches: Match[] } = $props();
+  const others = $derived(similarAuthors(matches));
 </script>
 
 {#if others.length}

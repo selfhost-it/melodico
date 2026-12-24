@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT pt.position FROM playlist_tracks AS pt\n         JOIN playlists AS p ON p.id = pt.playlist_id\n         JOIN tracks AS t ON t.id = pt.track_id\n         WHERE pt.playlist_id = ? AND p.owner_id = ? AND p.kind = 'manual'\n               AND t.missing_since IS NULL\n         ORDER BY pt.position",
+  "describe": {
+    "columns": [
+      {
+        "name": "position",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "playlist_tracks",
+            "name": "position"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "567b9a465089aec82c80083835d17ef6065b1cb6e89c5669aac4a056b91a9dbe"
+}

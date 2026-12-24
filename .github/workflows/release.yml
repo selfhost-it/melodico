@@ -1,7 +1,8 @@
 # The release of melodico (docs/release.md). A tag vX.Y.Z or vX.Y.Z-rc.N builds and publishes,
 # with GITHUB_TOKEN and, for Docker Hub, the secrets DOCKER_HUB_USR and DOCKER_HUB_PWD:
 # - the tests, natively on x86_64 and on aarch64 (a real ARM runner);
-# - the binaries for x86_64 and aarch64 Linux, in tar.gz archives with SHA256SUMS;
+# - the binaries for x86_64 and aarch64 Linux, built in an ubuntu:22.04 container so that they need glibc 2.35
+#   at most, in tar.gz archives with SHA256SUMS;
 # - the image ghcr.io/<owner>/melodico for linux/amd64 and linux/arm64: each architecture builds natively and
 #   pushes by digest, then one manifest gets the tags <version> and latest, and for a stable version also
 #   <major.minor>. Nothing is tagged before the tests pass;
@@ -140,10 +141,8 @@ jobs:
           ARCH: ${{ matrix.arch }}
           VERSION: ${{ needs.web.outputs.version }}
         run: |
-          # The toolchain of rust-toolchain.toml.
-          rustup toolchain install
-          cargo build --release --locked -p melodico-server
-          target/release/melodico --version | grep -F "melodico $VERSION ("
+          # In an ubuntu:22.04 container, so that the binary needs glibc 2.35 at most (docs/release.md).
+          tools/release-ci build "$VERSION"
           tools/release-ci package "$VERSION" "$ARCH" target/release/melodico dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

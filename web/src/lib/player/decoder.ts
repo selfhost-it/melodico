@@ -57,22 +57,8 @@ export class Decoder {
             }
             entry.stream = response.headers.get('X-Melodico-Stream');
             entry.duration = Number(response.headers.get('X-Melodico-Duration'));
-            const chunks: Uint8Array<ArrayBuffer>[] = [];
-            let size = 0;
-            const reader = response.body.getReader();
-            while (true) {
-              const { done, value } = await reader.read();
-              if (done) break;
-              size += value.length;
-              if (size > MAX_BYTES) {
-                entry.abort.abort();
-                return null;
-              }
-              chunks.push(value);
-            }
-            if (entry.abort.signal.aborted) return null;
-            const bytes = await new Blob(chunks).arrayBuffer();
-            chunks.length = 0;
+            const bytes = await readEncoded(response.body, entry.abort);
+            if (!bytes || entry.abort.signal.aborted) return null;
             const info = mp3Info(new Uint8Array(bytes));
             const buffer = await this.context.decodeAudioData(bytes);
             entry.trim = trimOf(info, entry, buffer.duration);
@@ -87,4 +73,35 @@ export class Decoder {
     this.#tail = entry.promise.then(() => {});
     return entry.promise;
   }
+}
+
+/** Count streamed bytes even for missing or incorrect length headers. The
+ * request queue must also advance when cancellation interrupts a stalled read. */
+async function readEncoded(body: ReadableStream<Uint8Array<ArrayBuffer>>, abort: AbortController) {
+  const reader = body.getReader();
+  const cancel = () => void reader.cancel().catch(() => {});
+  if (abort.signal.aborted) cancel();
+  else abort.signal.addEventListener('abort', cancel, { once: true });
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0;
+  try {
+    while (!abort.signal.aborted) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > MAX_BYTES) {
+        abort.abort();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    abort.signal.removeEventListener('abort', cancel);
+    reader.releaseLock();
+  }
+  if (abort.signal.aborted) return null;
+  // No references to the original chunks while the browser copies to a contiguous buffer.
+  const blob = new Blob(chunks);
+  chunks.length = 0;
+  return blob.arrayBuffer();
 }

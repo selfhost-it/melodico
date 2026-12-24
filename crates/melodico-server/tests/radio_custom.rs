@@ -8,6 +8,7 @@ use axum::Router;
 use axum::http::header::CONTENT_TYPE;
 use axum::routing::get;
 use common::TestApp;
+use common::http::send_json as send;
 use melodico_media::outbound::Outbound;
 use melodico_media::radio::Streams;
 use melodico_providers::radio_browser::Clicks;
@@ -63,26 +64,6 @@ async fn start() -> (TestApp, u16) {
     .await
     .unwrap();
     (app, address.port())
-}
-
-/// Sends `method` to `path` with `body` as a page of the app: status and JSON body (null if none).
-async fn send(
-    app: &TestApp,
-    client: &Client,
-    method: Method,
-    path: &str,
-    body: Option<Value>,
-) -> (u16, Value) {
-    let mut request = client
-        .request(method, app.url(path))
-        .header("sec-fetch-site", "same-origin");
-    if let Some(body) = body {
-        request = request.json(&body);
-    }
-    let response = request.send().await.unwrap();
-    let status = response.status().as_u16();
-    let text = response.text().await.unwrap();
-    (status, serde_json::from_str(&text).unwrap_or(Value::Null))
 }
 
 async fn status_of_stream(app: &TestApp, client: &Client, id: &str) -> u16 {

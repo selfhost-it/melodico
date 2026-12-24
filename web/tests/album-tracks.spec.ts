@@ -186,6 +186,49 @@ test('every track names its own artist, in a compilation too', async ({ page, br
   await expect(page.getByRole('heading', { level: 1, name: 'Miro Sol' })).toBeVisible();
 });
 
+test('resizing keeps the row action focused and shows one rating per track', async ({
+  page,
+  browserName
+}) => {
+  const section = await open(page, browserName, 'Due rive', 'user');
+  const menu = section.getByRole('button', { name: 'More actions for Guado' });
+  await menu.focus();
+  for (const width of [1440, 390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const narrow = width === 390;
+    await expect(section.locator('li .title .rating')).toHaveCount(narrow ? 4 : 0);
+    await expect(section.locator('li .quality')).toHaveCount(narrow ? 0 : 4);
+    await expect(section.getByRole('group', { name: /^Rating of/ })).toHaveCount(4);
+    await expect(menu).toBeFocused();
+    await expect(section.getByRole('button', { name: /^More actions for/ })).toHaveCount(4);
+  }
+  await menu.press('Enter');
+  await expect(page.getByRole('menu')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await checkA11y(page);
+});
+
+test('focused star survives stacking and moving back to the rating column', async ({
+  page,
+  browserName
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const section = await open(page, browserName, 'Due rive', 'user');
+  const group = section.getByRole('group', { name: 'Rating of Guado' });
+  const star = group.getByRole('button', { name: '4 stars' });
+  await star.focus();
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(section.locator('li .title .rating')).toHaveCount(width === 390 ? 4 : 0);
+    await expect(star).toBeFocused();
+    await expect(group.getByRole('button')).toHaveCount(5);
+  }
+  await page.keyboard.press('Space');
+  await expect(star).toHaveAttribute('aria-pressed', 'true');
+  await checkA11y(page);
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 

@@ -270,7 +270,23 @@ Its `Transport` base (`transport.svelte.ts`) manages playback state, controls an
   The player skips decoding above ten minutes or 256 MiB of download and keeps streaming
   on network or decode failure. Decoded PCM requires about 20 MiB per minute at 44.1 kHz
   in stereo. The cache holds the current and next tracks. A fading voice keeps its own
-  buffer until the overlap ends.
+  buffer until the overlap ends. A shared stream URL (including its quality) uses
+  one buffer even when repeated. Two distinct ten-minute stereo tracks require
+  about 439 MiB at 48 kHz, before compressed input and browser copies.
+  At the end of the queue the player immediately releases the decoded voice
+  and clears the decoder cache. The selection, metadata and final position
+  remain available for the queue save. Replaying a finished decoded track
+  opens a fresh stream from the start or from a position chosen after the
+  track ended. If the quality changed or the stream type is unknown,
+  replay at a nonzero position obtains the new type with HEAD before
+  opening the stream. The Play gesture activates audio focus while the
+  request is pending. A released element has no duration to fall back on.
+  A network failure during HEAD gets one retry at the selected quality.
+  A second failure, a refused request or a response without a stream type
+  triggers the normal playback error and queue handling. At queue end,
+  the chosen position remains available for a new Play attempt.
+  A pause keeps the buffer for resume. Repeat transitions continue to use
+  the scheduled source.
 - Crossfade overlaps tracks from different known albums at a natural boundary. Equal-power
   curves scale each track’s gain for the selected time, capped at half of each track.
   Repeat-one and tracks on the same album play without overlap. Playback commands end an
@@ -281,13 +297,27 @@ Its `Transport` base (`transport.svelte.ts`) manages playback state, controls an
   new element plays. The player adds the fade duration to the preload time.
 - States: `idle`, `loading`, `playing`, `paused`, `buffering` (the element waits for data) and
   `error`. The position moves in steps of a quarter second, at each `timeupdate`; the duration comes
-  from the metadata of the track (`duration_ms`).
+  from the metadata of the track (`duration_ms`). `Player.playing` uses `isPlaybackActive`
+  in `playback.ts`. During `loading`, `buffering` and `playing`, the controls offer Pause and
+  the player saves the position on page hide and sign-out. Only the first two states show
+  a loading indicator. The engine schedules audio transitions while `playing` and counts
+  listening time from changes in the track position.
 - For a gapless transition the player queues a download of the next track with 60 seconds
   left. Only one decoder download runs at once. Once both buffers are ready the player
   schedules the next source at the exact end of the current one on the audio clock.
   The queue advances on `ended` without restarting the source. Repeat-one uses the same buffer.
   A queue change, pause or seek cancels a scheduled start. A manual selection can play a
-  cached track immediately.
+  cached track immediately. A queue edit discards obsolete downloads and preloaded
+  elements. The player rechecks the preferred quality on playback updates and
+  before promotion. It keeps the current stream at its original selection.
+  If a quality change invalidates the incoming source at crossfade start,
+  the outgoing track keeps playing. A replacement that becomes ready
+  during the overlap fades in over the remaining time. Otherwise the player
+  waits for the outgoing track to end. The timer checks for future data
+  before starting a fade to an element. If playback then stalls through
+  the end of the outgoing buffer, the incoming element regains its normal level.
+  An ongoing native decode cannot be interrupted. The player discards its result
+  if no longer needed and waits for it to finish before the next download.
 - When Web Audio is unavailable, gapless is off or decoding fails, the usual element
   transition can leave a short gap. The second element normally preloads about 15 seconds
   before the end. If still streaming at that deadline, the player gives the spare element
@@ -296,7 +326,14 @@ Its `Transport` base (`transport.svelte.ts`) manages playback state, controls an
   For these tracks, the decoder starts at the first idle interval in the playing
   element's download if more than three seconds remain.
   If that element resumes downloading, the decoder keeps running. The playing element,
-  the spare and the decoder can then download at the same time.
+  the spare and the decoder can then download at the same time. Before starting
+  a new decode of the next track, the player checks both elements again.
+  If both are loading or the spare needs to reload while the first element
+  downloads, decoding waits for an idle interval or the switch to PCM.
+  When a queue edit or quality change needs a fresh spare during an active
+  stream download, the player cancels a pending decode before starting
+  that spare. After a seek back outside the preload window, the player
+  releases an active spare download before restarting the decoder.
   With the current track already decoded, the spare preloads alongside a pending
   download and is released if scheduling succeeds.
   A streaming track uses the next element even if the decoder has cached that track. A late buffer
@@ -546,8 +583,12 @@ minus the chapter start plus its file offset. At an exact boundary the next chap
 position. An internal chapter uses the same stream. At the end of a file playback opens the next
 file at its first chapter. Seeking uses the same stream negotiation as music.
 
-The browser writes changed progress every 15 seconds, on pause and on completion. On page hide,
-a keepalive PUT sends any unsaved change. Viewing a book does not change progress.
+The browser writes changed progress every 15 seconds, on pause and on completion. Each PUT uses
+HTTP keepalive so it can finish during a reload. Normal writes run in order and update the
+catalogue and detail cache. When the page hides, the browser sends any remaining positions
+immediately and skips cache updates for those requests. A per-page sequence number lets the
+server ignore late writes. Resuming waits for pending saves and reads the latest position from
+the server, including changes made on another device. Viewing a book leaves progress unchanged.
 
 The pill shows a portrait cover, chapter title, book title and chapter number with the total.
 Its fill tracks the current chapter. Open the panel to see the authors, narrator and format,

@@ -9,6 +9,7 @@ mod common;
 use std::io::Cursor;
 
 use common::TestApp;
+use common::http::{self, send_json as send};
 use common::library::load;
 use melodico_server::routes::{self, Route};
 use reqwest::{Client, Method};
@@ -20,25 +21,6 @@ fn png() -> Vec<u8> {
     let mut out = Cursor::new(Vec::new());
     image.write_to(&mut out, image::ImageFormat::Png).unwrap();
     out.into_inner()
-}
-
-/// Sends `method` `path` with `body` as a page of the app: the status and the JSON body.
-async fn send(
-    app: &TestApp,
-    client: &Client,
-    method: Method,
-    path: &str,
-    body: Option<Value>,
-) -> (u16, Value) {
-    let mut request = client
-        .request(method, app.url(path))
-        .header("sec-fetch-site", "same-origin");
-    if let Some(body) = body {
-        request = request.json(&body);
-    }
-    let response = request.send().await.unwrap();
-    let status = response.status().as_u16();
-    (status, response.json().await.unwrap_or(Value::Null))
 }
 
 /// `route` on the playlist `id`, with a body that reaches its handler: the status and the error
@@ -59,9 +41,6 @@ async fn call(app: &TestApp, client: &Client, route: &Route, id: i64) -> (u16, S
     } else {
         path
     };
-    let mut request = client
-        .request(route.method.clone(), app.url(&path))
-        .header("sec-fetch-site", "same-origin");
     let json = match (route.method.as_str(), route.path) {
         ("PATCH", "/playlists/{id}") => Some(json!({ "name": "Presa" })),
         (_, "/playlists/{id}/tracks") => Some(json!({ "tracks": [3] })),
@@ -70,18 +49,29 @@ async fn call(app: &TestApp, client: &Client, route: &Route, id: i64) -> (u16, S
         (_, "/playlists/{id}/covers/generate") => Some(json!({ "description": "Un gatto" })),
         _ => None,
     };
-    if let Some(json) = json {
-        request = request.json(&json);
-    } else if route.path.ends_with("/covers/upload") {
-        request = request.header("content-type", "image/png").body(png());
-    }
-    let response = request.send().await.unwrap();
+    let response = if route.path.ends_with("/covers/upload") {
+        upload(app, client, route.method.clone(), &path).await
+    } else {
+        http::send(app, client, route.method.clone(), &path, json).await
+    };
     let status = response.status().as_u16();
-    let body: Value = response.json().await.unwrap_or(Value::Null);
+    if status == 204 || (status == 200 && route.path.starts_with("/images/")) {
+        return (status, String::new());
+    }
+    let body: Value = response.json().await.unwrap();
     (
         status,
         body["error"]["code"].as_str().unwrap_or("").to_owned(),
     )
+}
+
+async fn upload(app: &TestApp, client: &Client, method: Method, path: &str) -> reqwest::Response {
+    http::same_origin(app, client, method, path)
+        .header("content-type", "image/png")
+        .body(png())
+        .send()
+        .await
+        .unwrap()
 }
 
 /// A playlist of `client` named `name` with the tracks 1 and 2 and an uploaded cover, shared or
@@ -107,14 +97,7 @@ async fn playlist(app: &TestApp, client: &Client, name: &str, shared: bool) -> i
     );
     let shared = Some(json!({ "shared": shared }));
     assert_eq!(send(app, client, Method::PATCH, &path, shared).await.0, 204);
-    let cover = client
-        .post(app.url(&format!("{path}/covers/upload")))
-        .header("sec-fetch-site", "same-origin")
-        .header("content-type", "image/png")
-        .body(png())
-        .send()
-        .await
-        .unwrap();
+    let cover = upload(app, client, Method::POST, &format!("{path}/covers/upload")).await;
     assert_eq!(cover.status(), 201);
     let image: Value = cover.json().await.unwrap();
     let choice = Some(json!({"mode":"image","image_id":image["id"]}));

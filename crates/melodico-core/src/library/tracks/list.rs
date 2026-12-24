@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::QueryBuilder;
 use sqlx::Sqlite;
 
-use super::{Track, credit, select, select_ids};
+use super::{DISABLED, FAVORITES, PLAYS, RATINGS, Track, credit, select, select_ids};
 use crate::db::Db;
 use crate::library::Error;
 use crate::library::page::{self, Direction, KeyType, Order, Page};
@@ -107,11 +107,10 @@ const GENRE: &str = "coalesce(lower(ag.name), '')";
 // Bitrates are kilobits per second, far below 10^8.
 const QUALITY: &str = "(t.is_hires * 2 + t.is_lossless) * 100000000 + coalesce(t.bitrate, 0)";
 
-/// The ids and sort keys of the tracks of `query`.
-fn filter(q: &mut QueryBuilder<Sqlite>, user: i64, query: &TrackQuery, order: Order) {
-    select_ids(q, user, order.expr);
+/// Shared predicates for the list and its total, after excluding missing tracks.
+fn filter(q: &mut QueryBuilder<Sqlite>, query: &TrackQuery) {
     if let Some(genre) = query.genre {
-        q.push(" AND EXISTS (SELECT 1 FROM track_genres AS g WHERE g.track_id = t.id AND g.genre_id = ")
+        q.push(" AND t.id IN (SELECT track_id FROM track_genres WHERE genre_id = ")
             .push_bind(genre)
             .push(")");
     }
@@ -148,6 +147,32 @@ fn filter(q: &mut QueryBuilder<Sqlite>, user: i64, query: &TrackQuery, order: Or
     }
 }
 
+/// The total across all pages. Count only the tables the filters read, independently
+/// of the sort, cursor and page size. Each user join is unique per track.
+pub async fn count(db: &Db, user: i64, query: &TrackQuery) -> Result<i64, Error> {
+    let mut q = QueryBuilder::new("SELECT count(*) FROM tracks AS t");
+    if query.year_from.is_some() || query.year_to.is_some() {
+        q.push(" JOIN albums AS al ON al.id = t.album_id");
+    }
+    // A positive filter requires a matching row. An inner join lets SQLite start
+    // with the user's index, even for an empty set of favorites.
+    for (needed, join) in [
+        (query.min_rating.is_some(), RATINGS),
+        (query.favorites, FAVORITES),
+        (query.disabled, DISABLED),
+    ] {
+        if needed {
+            q.push(" JOIN ").push(join).push_bind(user);
+        }
+    }
+    if query.unplayed {
+        q.push(" LEFT JOIN ").push(PLAYS).push_bind(user);
+    }
+    q.push(" WHERE t.missing_since IS NULL");
+    filter(&mut q, query);
+    Ok(q.build_query_scalar().fetch_one(db.read()).await?)
+}
+
 /// A page of the tracks of `query`, for `user`.
 pub async fn list(db: &Db, user: i64, query: &TrackQuery) -> Result<Page<Track>, Error> {
     let order = query.sort.order(query.order);
@@ -163,14 +188,15 @@ pub async fn list(db: &Db, user: i64, query: &TrackQuery) -> Result<Page<Track>,
     let mut q = QueryBuilder::new("");
     select(&mut q, user, order.expr);
     q.push(" AND t.id IN (SELECT id FROM (");
-    filter(&mut q, user, query, order);
+    select_ids(&mut q, user, order.expr);
+    filter(&mut q, query);
     if let Some(after) = &after {
         order.push_after(&mut q, "t.id", after);
     }
     order.push_sort(&mut q, "t.id", limit);
     q.push("))");
     let (total, page) = tokio::try_join!(
-        page::total(db, |q| filter(q, user, query, order)),
+        count(db, user, query),
         order.page::<Track>(db, q, "t.id", limit, 0),
     )?;
     let mut page = Page { total, ..page };

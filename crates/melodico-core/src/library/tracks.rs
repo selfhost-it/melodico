@@ -6,13 +6,13 @@ mod list;
 use std::collections::HashMap;
 
 use serde::Serialize;
-use sqlx::{FromRow, QueryBuilder, Sqlite};
+use sqlx::{FromRow, QueryBuilder, Sqlite, SqliteConnection};
 
 use super::{Error, Named};
 use crate::db::Db;
 
 pub(crate) use list::ARTIST;
-pub use list::{QualityClass, TrackQuery, TrackSort, list};
+pub use list::{QualityClass, TrackQuery, TrackSort, count, list};
 
 /// The audio format of a track.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, FromRow, utoipa::ToSchema)]
@@ -105,12 +105,11 @@ const FROM: &str = " AS sort_key
     FROM tracks AS t
     JOIN albums AS al ON al.id = t.album_id
     LEFT JOIN artists AS aa ON aa.id = al.album_artist_id
-    LEFT JOIN genres AS ag ON ag.id = al.genre_primary_id
-    LEFT JOIN ratings AS r ON r.kind = 'track' AND r.ref_id = t.id AND r.user_id = ";
-const FAVORITES: &str =
-    " LEFT JOIN favorites AS f ON f.kind = 'track' AND f.ref_id = t.id AND f.user_id = ";
-const DISABLED: &str = " LEFT JOIN disabled_tracks AS d ON d.track_id = t.id AND d.user_id = ";
-const PLAYS: &str = " LEFT JOIN play_stats AS s ON s.track_id = t.id AND s.user_id = ";
+    LEFT JOIN genres AS ag ON ag.id = al.genre_primary_id";
+const RATINGS: &str = "ratings AS r ON r.kind = 'track' AND r.ref_id = t.id AND r.user_id = ";
+const FAVORITES: &str = "favorites AS f ON f.kind = 'track' AND f.ref_id = t.id AND f.user_id = ";
+const DISABLED: &str = "disabled_tracks AS d ON d.track_id = t.id AND d.user_id = ";
+const PLAYS: &str = "play_stats AS s ON s.track_id = t.id AND s.user_id = ";
 
 /// Adds the tracks that are not missing, as `user` sees them, with `key` as their `sort_key`.
 /// The query ends with a `WHERE`: add conditions with `AND`.
@@ -128,10 +127,10 @@ pub(crate) fn select_ids(q: &mut QueryBuilder<Sqlite>, user: i64, key: &'static 
 
 /// The tables of a track as `user` sees it, after the columns; see [`select`].
 pub(crate) fn from(q: &mut QueryBuilder<Sqlite>, user: i64) {
-    q.push(FROM).push_bind(user);
-    q.push(FAVORITES).push_bind(user);
-    q.push(DISABLED).push_bind(user);
-    q.push(PLAYS).push_bind(user);
+    q.push(FROM);
+    for join in [RATINGS, FAVORITES, DISABLED, PLAYS] {
+        q.push(" LEFT JOIN ").push(join).push_bind(user);
+    }
     q.push(" WHERE t.missing_since IS NULL");
 }
 
@@ -163,7 +162,7 @@ pub(crate) struct Credits {
 /// Fills in the artists, guests and genres of `tracks`.
 pub(crate) async fn credit(db: &Db, tracks: &mut [Track]) -> Result<(), Error> {
     let ids: Vec<i64> = tracks.iter().map(|t| t.id).collect();
-    let mut credits = credits(db, &ids).await?;
+    let mut credits = credits(&mut *db.read().acquire().await?, &ids).await?;
     for track in tracks {
         let found = credits.remove(&track.id).unwrap_or_default();
         (track.artists, track.guests, track.genres) = (found.artists, found.guests, found.genres);
@@ -172,7 +171,10 @@ pub(crate) async fn credit(db: &Db, tracks: &mut [Track]) -> Result<(), Error> {
 }
 
 /// The credits of the tracks `ids`, by track id; a track without any has none.
-pub(crate) async fn credits(db: &Db, ids: &[i64]) -> Result<HashMap<i64, Credits>, Error> {
+pub(crate) async fn credits(
+    conn: &mut SqliteConnection,
+    ids: &[i64],
+) -> Result<HashMap<i64, Credits>, Error> {
     let ids = serde_json::to_string(ids).expect("ids serialize");
     let artists = sqlx::query!(
         r#"SELECT ta.track_id, ar.id, ar.name, ta.role = 'featured' AS "guest!: bool"
@@ -181,7 +183,7 @@ pub(crate) async fn credits(db: &Db, ids: &[i64]) -> Result<HashMap<i64, Credits
            ORDER BY ta.position"#,
         ids
     )
-    .fetch_all(db.read())
+    .fetch_all(&mut *conn)
     .await?;
     let genres = sqlx::query!(
         r#"SELECT tg.track_id, g.id, g.name
@@ -190,7 +192,7 @@ pub(crate) async fn credits(db: &Db, ids: &[i64]) -> Result<HashMap<i64, Credits
            ORDER BY tg.position"#,
         ids
     )
-    .fetch_all(db.read())
+    .fetch_all(conn)
     .await?;
     let mut at: HashMap<i64, Credits> = HashMap::new();
     for a in artists {

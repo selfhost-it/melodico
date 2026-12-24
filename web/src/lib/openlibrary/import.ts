@@ -1,5 +1,5 @@
 import { api, queryClient } from '../api';
-import { invalidations } from '../api/queries';
+import { cancelInitialBooks, invalidations } from '../api/queries';
 import type { AudiobookDetail } from '../audiobooks/types';
 import { m } from '../paraglide/messages';
 import type { ImportRequest } from './openlibrary';
@@ -21,6 +21,7 @@ export async function importBook(id: number, body: ImportRequest) {
     body
   });
   // The library prefix includes the catalogue and every book detail.
+  cancelInitialBooks(queryClient);
   for (const queryKey of invalidations['library.changed'])
     void queryClient.invalidateQueries({ queryKey });
 

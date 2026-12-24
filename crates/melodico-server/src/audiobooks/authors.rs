@@ -6,7 +6,7 @@ use axum::{
     extract::{Path, State},
 };
 use melodico_core::audiobooks::authors::{
-    self, AudiobookAuthorDetail, AudiobookAuthorEdit, AudiobookAuthors,
+    self, AudiobookAuthorDetail, AudiobookAuthorEdit, AudiobookAuthors, AudiobookSimilarAuthor,
 };
 
 /// Authors of available audiobooks, in ID order.
@@ -19,6 +19,20 @@ pub(crate) async fn list(
     _: CurrentUser,
 ) -> Result<Json<AudiobookAuthors>, ApiError> {
     Ok(Json(authors::list(&state.db).await?))
+}
+
+/// Authors who share a genre, their matching book counts and titles for locale-aware portraits.
+#[utoipa::path(
+    get, path = "/api/audiobooks/authors/{id}/similar", operation_id = "audiobooks_similar_authors",
+    tag = "audiobooks", params(("id" = i64, Path)),
+    responses((status = 200, body = [AudiobookSimilarAuthor]))
+)]
+pub(crate) async fn similar(
+    State(state): State<AppState>,
+    _: CurrentUser,
+    Path(id): Path<i64>,
+) -> Result<Json<Vec<AudiobookSimilarAuthor>>, ApiError> {
+    Ok(Json(authors::similar(&state.db, id).await?))
 }
 
 /// A credited author's display and original names, portrait and biography.

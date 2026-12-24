@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addedOn, headMeta, keyMove, moved, tracksIn } from './page';
+import { addedOn, headMeta, keyMove, moved, queueIndex, tracksIn } from './page';
 
 // The messages of the tests are in Italian, the base language.
 describe('headMeta', () => {
@@ -61,4 +61,15 @@ describe('tracksIn', () => {
     const entries = [{ track: 'a' }, { track: null }, {}, { track: 'b' }];
     expect(tracksIn(entries)).toEqual(['a', 'b']);
   });
+});
+
+it('starts at the requested occurrence, skipping missing tracks', () => {
+  const song = { id: 1 };
+  const entries = [{ track: song }, { track: null }, {}, { track: song }];
+  expect(queueIndex(entries, 0)).toBe(0);
+  expect(queueIndex(entries, 1)).toBeUndefined();
+  expect(queueIndex(entries, 2)).toBeUndefined();
+  expect(queueIndex(entries, 3)).toBe(1);
+  expect(queueIndex(entries, 4)).toBeUndefined();
+  expect(tracksIn(entries)).toEqual([song, song]);
 });

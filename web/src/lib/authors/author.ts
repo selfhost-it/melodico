@@ -1,7 +1,8 @@
+import type { components } from '../api/schema';
 import type { Audiobook } from '../audiobooks/types';
 import { palette } from '../components/cover';
 import { getLocale } from '../paraglide/runtime';
-import { bookOrder, listened, normalize, type Author } from './authors';
+import { bookOrder, listened, normalize, sortName } from './authors';
 
 export function seriesGroups(books: Audiobook[]) {
   const groups = new Map<string, Audiobook[]>();
@@ -73,16 +74,19 @@ export function heroColors(books: Audiobook[]) {
   return { bg, c1, c2 };
 }
 
-export function similarAuthors(author: Author, all: Author[]) {
-  const genres = new Set(author.genres);
-  if (!genres.size) return [];
-  return all
-    .filter((other) => other.id !== author.id)
-    .map((other) => ({
-      author: other,
-      count: other.books.filter((b) => b.genre && genres.has(b.genre)).length
+export type Match = components['schemas']['AudiobookSimilarAuthor'];
+
+/** Use the same locale and first title as the Authors page, including books in other genres. */
+export function similarAuthors(matches: Match[]) {
+  return matches
+    .map(({ count, titles, ...entry }) => ({
+      author: {
+        ...entry,
+        sortName: sortName(entry.name, entry.sort_name),
+        first: [...titles].sort(bookOrder)[0]
+      },
+      count
     }))
-    .filter(({ count }) => count > 0)
     .sort(
       (a, b) => b.count - a.count || a.author.sortName.localeCompare(b.author.sortName, getLocale())
     );

@@ -13,6 +13,7 @@ export const api = createApi({
   here: () => location.pathname + location.search
 });
 
+export { body, type JsonAnswer } from './client';
 export { ApiError } from './errors';
 export { connection, connectEvents, live } from './events.svelte';
 export { keys, queryClient } from './queries';

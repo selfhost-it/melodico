@@ -115,7 +115,12 @@ Guests are linked only through `track_artists` with role `featured`.
 
 After its writes the scan chooses the cover of each album whose tracks changed, and of each album
 in its scope whose folder image changed since the cover was last chosen: added, removed, renamed or
-rewritten in place. The album keeps a stamp of its folder image in `file_values` (`cover_stamp`: its
+rewritten in place. A partial scan reads each candidate album once. It combines the IDs found
+through the folder path index with the IDs of albums refreshed by the writes. This includes a
+parent album when only a disc folder was scanned, even on a retry after cancellation when
+the disc's tracks are already up to date.
+
+The album keeps a stamp of its folder image in `file_values` (`cover_stamp`: its
 name, size, and modification and change times to the nanosecond, or `none`); the scan compares it
 with the file. An album without a stamp, as after a scan by a version without covers or a scan
 stopped before its covers, gets its cover at the next scan. The first of these is the cover
@@ -244,7 +249,12 @@ Every full scan clears the setting, so a confirmation counts once; a partial sca
 missing even then: the tracks under an unreadable path are never missing.
 
 A partial scan (below) applies the same rules to the whole library: the tracks outside its folders
-count as found, and a music folder with nothing in it at all is `empty`.
+count as found, and a music folder with nothing in it at all is `empty`. In one read transaction
+the scanner loads only the paths in scope, the total track count and the IDs of all previously
+missing tracks. The latter can reappear in a different folder. The total minus those IDs gives the
+number of tracks present before the scan. The path index matches each folder exactly and its
+descendants from `folder/` inclusive to `folder0` exclusive in binary order. A full scan still reads
+the tracks in one pass.
 
 ## Batches
 
@@ -295,7 +305,8 @@ the `notify` crate):
 
 - each change maps to its album folder: the folder of a file, the parent of a disc folder
   (`CD1`, `Disc 2`), a folder that was removed; hidden files and the folders the walk skips are
-  ignored;
+  ignored. A deleted image can look like a removed folder. For a recognized cover name the
+  scanner also checks the parent album's image without walking the parent's tracks;
 - 2 seconds after the last change, a partial scan of the album folders that changed starts (trigger
   `watcher`); if a scan is running, it tries again 2 seconds later;
 - the setting `scan.watch` (JSON `true` or `false`, default `true`) turns it off; it is read at
@@ -358,9 +369,21 @@ well ([metrics.md](metrics.md)).
 
 Set `audiobooks_dir` to a separate read-only library root. A full scan also discovers that root,
 and its file watcher queues a scan limited to the changed audiobook folders. The
-configured `ffprobe_path` reads additional metadata from the files. A book is a folder, with its
+configured `ffprobe_path` reads additional metadata from the files. The scanner releases the
+probe output after extracting playback properties, book tags and chapter markers. Cancellation
+is checked between files, including inside large books. A book is a folder, with its
 audio files ordered by disc, track number, and natural file name. A file numbered zero comes first
 within its disc. CUE sheets and Audible DRM containers are outside the catalog.
+
+Every scan still checks that ffprobe starts. Unchanged audio files can reuse the previous
+analysis at the same path. The scanner compares the file size, device, inode, modification
+and change times including nanoseconds, analysis format version and ffprobe version output.
+It reopens each file for reading and always checks cover art separately. A moved file, a
+missing or invalid analysis, or a change time without a fractional part needs a full read.
+Even if the saved analysis contains invalid UTF-8, only the affected file needs a fresh
+probe. The first scan after upgrading from a version without saved analysis fills the cache.
+As with other metadata-based shortcuts, a filesystem that conceals changes to all of
+these attributes can delay detection until one of them changes.
 
 A scan updates the file values of authors, year and synopsis. Imported values still take precedence.
 The scanner uses the file authors for identity checks when tags change.
@@ -370,12 +393,25 @@ For each book the scanner chooses a folder image or the first file's embedded pi
 reference and hash. A rescan clears the color if the cover disappears. Existing books gain their
 colors on the next full scan.
 
-The scanner retains an audiobook's ID when the same files move to another folder. When a content
-match is unambiguous, it also follows the book if another book takes its former path. Updating tags on
+The scanner matches each folder by its sorted file fingerprints, counting repeated fingerprints
+separately. Unchanged copies keep their IDs first. Among the remaining books, a unique match
+follows a move even when two books swap paths. Within a matched book, a file keeps its ID by
+path first, then by fingerprint with the same file name, then by fingerprint alone. Ties use the
+previous playback order, and each ID can be claimed only once. The same matches determine
+the missing-file count and the IDs saved to the catalog. Updating tags on
 a single file keeps its ID when its path, title, author and duration still agree. Confirmed
 removals hide the book and keep its identity available if the files return. A root that cannot be
 read is protected from updates, and an empty catalog or a scan that would lose more than a quarter
 of the known files needs confirmation. If a file in a book cannot be read, that book is left as it was.
+
+The scan commits the entire catalog in one transaction. With the same file IDs in the same
+order it updates only changed files and chapters. A change to the ID sequence rebuilds that
+book's files and chapters using the matched IDs. Chapter timing or duration changes realign
+saved positions and bookmarks without recording a new play. If the book's duration stays
+the same, each listener keeps their completion status, including automatic completion near
+the end. If the duration changes, the scanner clamps positions to the new end and marks
+the book finished only for listeners who reached or passed that point. A change to just
+the cover or the title leaves playback positions untouched.
 
 MP4 audiobook containers and MP3 files can contain embedded chapters. Otherwise each file contributes
 one chapter, using its tagged title when available. Chapter start and end are milliseconds from the

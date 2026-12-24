@@ -4,28 +4,10 @@
 mod common;
 
 use common::TestApp;
+use common::http::send_json as send;
 use common::library::{load, rate};
 use reqwest::Method as M;
 use serde_json::{Value, json};
-
-/// Sends `method` `path` with `body` from `client`: the status and the body.
-async fn send(
-    app: &TestApp,
-    client: &reqwest::Client,
-    method: M,
-    path: &str,
-    body: Option<Value>,
-) -> (u16, Value) {
-    let mut request = client
-        .request(method, app.url(path))
-        .header("sec-fetch-site", "same-origin");
-    if let Some(body) = body {
-        request = request.json(&body);
-    }
-    let response = request.send().await.unwrap();
-    let status = response.status().as_u16();
-    (status, response.json().await.unwrap_or(Value::Null))
-}
 
 /// Rules matching all of `rules`, by title.
 fn smart(rules: Value) -> Value {

@@ -99,9 +99,7 @@ export class QueueSync {
 
   /** The page closes or goes to the background: what changed, or the position of a playing track. */
   leave(): void {
-    const state = this.player.engine.state;
-    const playing = state === 'playing' || state === 'buffering' || state === 'loading';
-    if (this.#closed || (!this.#dirty && !playing)) return;
+    if (this.#closed || (!this.#dirty && !this.player.playing)) return;
     clearTimeout(this.#timer);
     const body = new Blob([JSON.stringify(this.body())], { type: 'application/json' });
     if (this.#beacon(QUEUE_URL, body)) this.#dirty = false;

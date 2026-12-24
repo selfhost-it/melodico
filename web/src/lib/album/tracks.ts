@@ -1,3 +1,4 @@
+import { tick } from 'svelte';
 import type { components } from '../api/schema';
 import { formatBytes, formatNumber } from '../i18n/format';
 import { getLocale, type Locale } from '../paraglide/runtime';
@@ -50,6 +51,19 @@ export function albumLayout(
   );
   const shown = columns.filter((_, i) => fits[i + 3]);
   return { columns: shown, stacked: columns.includes('rating') && !shown.includes('rating') };
+}
+
+/** Moving the rating between its own column and the title replaces the focused star. */
+export async function preserveRatingFocus(table: HTMLElement) {
+  const active = document.activeElement;
+  if (!active || !table?.contains(active)) return;
+  const row = active.closest('li');
+  if (!row) return;
+  const stars = () => [...row.querySelectorAll<HTMLButtonElement>('.rating button')];
+  const index = stars().findIndex((star) => star === active);
+  if (index < 0) return;
+  await tick();
+  if (document.activeElement === document.body) stars()[index]?.focus();
 }
 
 /** `tracks_columns` when the user never chose (docs/auth.md); "Ripristina predefinite" goes back to it. */

@@ -7,15 +7,26 @@ use serde_json::Value;
 
 use crate::{fingerprint, tags};
 
+use super::chapters::{self, Chapter};
+
+#[derive(Default, serde::Deserialize, serde::Serialize)]
 pub(super) struct File {
     pub path: String,
     pub fingerprint: String,
-    pub read: tags::Read,
-    pub extra: Value,
+    pub duration_ms: i64,
+    pub codec: Option<String>,
+    pub container: String,
+    pub bitrate: Option<u32>,
+    pub disc: u32,
+    pub track: u32,
+    pub zero: bool,
+    pub chapters: Vec<Chapter>,
+    #[serde(skip)]
+    pub analysis: Option<String>,
 }
 
 impl File {
-    pub fn read(root: &Path, path: String, ffprobe: &Path) -> Result<Self, String> {
+    pub fn read(root: &Path, path: String, ffprobe: &Path) -> Result<(Self, Metadata), String> {
         let absolute = root.join(&path);
         let fingerprint = fingerprint::fingerprint(&absolute).map_err(|e| e.to_string())?;
         let read = tags::read(&absolute)?;
@@ -48,50 +59,74 @@ impl File {
             return Err("ffprobe could not read the file".to_owned());
         }
         let extra = serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())?;
-        Ok(Self {
+        drop(output);
+        let source = Source { read, extra };
+        let meta = book(&source, crate::write::dir_of(&path));
+        let duration_ms = source.read.audio.duration_ms;
+        let file = Self {
+            analysis: None,
+            zero: source.chapter_zero(&path),
+            container: source.container(&path).into(),
+            codec: source.codec().map(str::to_owned),
+            disc: source.read.tags.disc.unwrap_or(1),
+            track: source.read.tags.track.unwrap_or(u32::MAX),
+            bitrate: source.read.audio.bitrate,
+            chapters: chapters::parse(&source.extra, duration_ms, source.read.tags.title),
+            duration_ms,
             path,
             fingerprint,
-            read,
-            extra,
-        })
-    }
-
-    fn disc(&self) -> u32 {
-        self.read.tags.disc.unwrap_or(1)
-    }
-
-    fn chapter_zero(&self) -> bool {
-        let tag_number = self
-            .tag(&["track", "tracknumber"])
-            .and_then(|tag| tag.split('/').next())
-            .and_then(|tag| tag.trim().parse::<u32>().ok());
-        self.read.tags.track.or(tag_number) == Some(0)
-            || Path::new(self.name())
-                .file_stem()
-                .and_then(|stem| stem.to_str())
-                .is_some_and(|stem| {
-                    stem.split(|c: char| !c.is_ascii_digit())
-                        .any(|part| part == "00")
-                })
+        };
+        Ok((file, meta))
     }
 
     pub fn order(&self, other: &Self) -> Ordering {
-        self.disc()
-            .cmp(&other.disc())
-            .then_with(|| other.chapter_zero().cmp(&self.chapter_zero()))
-            .then_with(|| {
-                self.read
-                    .tags
-                    .track
-                    .unwrap_or(u32::MAX)
-                    .cmp(&other.read.tags.track.unwrap_or(u32::MAX))
-            })
+        self.disc
+            .cmp(&other.disc)
+            .then_with(|| other.zero.cmp(&self.zero))
+            .then_with(|| self.track.cmp(&other.track))
             .then_with(|| natural_order(self.name(), other.name()))
             .then_with(|| self.path.cmp(&other.path))
     }
 
     fn name(&self) -> &str {
         self.path.rsplit('/').next().unwrap_or(&self.path)
+    }
+
+    pub fn format(&self) -> String {
+        let container = self.container.to_uppercase();
+        let codec = self.codec.as_deref().unwrap_or_default().to_uppercase();
+        let mut label = if container == codec || codec.is_empty() {
+            container
+        } else {
+            format!("{container} · {codec}")
+        };
+        if let Some(rate) = self.bitrate {
+            write!(label, " {rate} kbps").expect("writing to a string cannot fail");
+        }
+        label
+    }
+}
+
+/// Only alive while extracting one file.
+struct Source {
+    read: tags::Read,
+    extra: Value,
+}
+
+impl Source {
+    fn chapter_zero(&self, path: &str) -> bool {
+        let tag_number = self
+            .tag(&["track", "tracknumber"])
+            .and_then(|tag| tag.split('/').next())
+            .and_then(|tag| tag.trim().parse::<u32>().ok());
+        self.read.tags.track.or(tag_number) == Some(0)
+            || Path::new(path)
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .is_some_and(|stem| {
+                    stem.split(|c: char| !c.is_ascii_digit())
+                        .any(|part| part == "00")
+                })
     }
 
     fn tag(&self, keys: &[&str]) -> Option<&str> {
@@ -105,10 +140,10 @@ impl File {
         })
     }
 
-    pub fn container(&self) -> &'static str {
-        if self.path.to_ascii_lowercase().ends_with(".m4b") {
+    fn container(&self, path: &str) -> &'static str {
+        if path.to_ascii_lowercase().ends_with(".m4b") {
             "M4B"
-        } else if self.path.to_ascii_lowercase().ends_with(".m4a") {
+        } else if path.to_ascii_lowercase().ends_with(".m4a") {
             "M4A"
         } else if self.read.audio.container == "mp3" {
             "MP3"
@@ -118,7 +153,7 @@ impl File {
     }
 
     /// MP4 can carry AAC, ALAC or FLAC. Prefer the actual audio stream over bit-depth hints.
-    pub fn codec(&self) -> Option<&str> {
+    fn codec(&self) -> Option<&str> {
         let codec = self.extra["streams"][0]["codec_name"]
             .as_str()
             .filter(|name| !name.is_empty() && *name != "unknown")
@@ -129,34 +164,22 @@ impl File {
             name => Some(name),
         }
     }
-
-    pub fn format(&self) -> String {
-        let container = self.container().to_uppercase();
-        let codec = self.codec().unwrap_or_default().to_uppercase();
-        let mut label = if container == codec || codec.is_empty() {
-            container
-        } else {
-            format!("{container} · {codec}")
-        };
-        if let Some(rate) = self.read.audio.bitrate {
-            write!(label, " {rate} kbps").expect("writing to a string cannot fail");
-        }
-        label
-    }
 }
 
+#[derive(Default, serde::Deserialize, serde::Serialize)]
 pub(super) struct Metadata {
     pub title: String,
     pub authors: Vec<String>,
     pub narrators: Vec<String>,
     pub series: Option<String>,
+    #[serde(with = "series_bits")]
     pub series_index: Option<f64>,
     pub year: Option<i32>,
     pub genre: Option<String>,
     pub description: Option<String>,
 }
 
-pub(super) fn book(first: &File, folder: &str) -> Metadata {
+fn book(first: &Source, folder: &str) -> Metadata {
     let tags = &first.read.tags;
     let folder_name = folder.rsplit('/').next().unwrap_or(folder);
     let (folder_name, folder_narrator) = folder_name
@@ -259,4 +282,21 @@ fn natural_order(left: &str, right: &str) -> Ordering {
         }
     }
     a.len().cmp(&b.len())
+}
+
+// The JSON number parser may round a cached series index by one bit, making
+// an unchanged book look edited. Preserve its exact SQLite REAL value.
+mod series_bits {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[expect(clippy::ref_option, reason = "serde passes each field by reference")]
+    pub fn serialize<S: Serializer>(index: &Option<f64>, serializer: S) -> Result<S::Ok, S::Error> {
+        index.map(f64::to_bits).serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<f64>, D::Error> {
+        Ok(Option::<u64>::deserialize(deserializer)?.map(f64::from_bits))
+    }
 }

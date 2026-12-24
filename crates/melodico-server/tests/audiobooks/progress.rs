@@ -121,3 +121,62 @@ async fn devices_share_only_their_own_progress_and_resume_the_last_update() {
     }
     app.stop().await;
 }
+
+#[tokio::test]
+async fn home_matches_three_status_queries_including_ties_and_the_seventh_book() {
+    let (app, router, phone) = start().await;
+    let desktop = app.cookie(1, None, None).await;
+    let (id, _) = app.user("mia", "user").await;
+    let other = app.cookie(id, None, None).await;
+    let shelf = "/api/audiobooks?sort=home&limit=7";
+    // Compare complete cards to the three lists, including their personal state.
+    let check = async |cookie: &str| {
+        let mut expected = Vec::new();
+        for filter in [
+            "status=in_progress&sort=recent",
+            "status=not_started&sort=added",
+            "status=finished&sort=recent",
+        ] {
+            let path = format!("/api/audiobooks?{filter}&limit=7");
+            let page = get(&router, cookie, &path).await;
+            expected.extend(page["items"].as_array().unwrap().iter().cloned());
+        }
+        expected.truncate(7);
+        let actual = get(&router, cookie, shelf).await;
+        assert_eq!(actual["items"], json!(expected));
+    };
+    check(&phone).await;
+    save(&router, &phone, 1, 1500).await;
+    check(&desktop).await;
+    save(&router, &desktop, 2, 6000).await;
+    check(&phone).await;
+    sqlx::raw_sql(
+        "UPDATE audiobooks SET added_at=7;
+         WITH RECURSIVE n(i) AS (SELECT 3 UNION ALL SELECT i+1 FROM n WHERE i<10)
+         INSERT INTO audiobooks(id,folder_path,title,kind,duration_ms,added_at,missing_since)
+         SELECT i,'Dir'||i,'Title'||i,'files',2000,i%3,CASE WHEN i=10 THEN 1 END FROM n;
+         INSERT INTO audiobook_progress(user_id,book_id,chapter_idx,position_ms,updated_at,finished)
+         VALUES (1,7,0,100,10,0),(1,3,0,100,10,0),(1,6,0,2000,11,1),(1,4,0,2000,11,1),
+                (1,8,0,2000,12,1),(1,10,0,500,30,0);
+         UPDATE audiobook_progress SET updated_at=9 WHERE book_id<3;",
+    )
+    .execute(app.db.write())
+    .await
+    .unwrap();
+    check(&desktop).await;
+    check(&other).await;
+    assert_eq!(get(&router, &phone, shelf).await["total"], 9);
+    save(&router, &desktop, 1, 24000).await;
+    check(&phone).await;
+    api(
+        &router,
+        &phone,
+        "DELETE",
+        "/api/audiobooks/1/progress",
+        json!(null),
+        204,
+    )
+    .await;
+    check(&desktop).await;
+    app.stop().await;
+}

@@ -7,7 +7,13 @@ type Scheduled = { voice: Buffered; seam: number; fade: number; gain: number };
 export class Seams {
   #timer?: ReturnType<typeof setTimeout>;
   #cleanup?: ReturnType<typeof setTimeout>;
-  #out?: { slot: Voice; gain: number; seconds: number; started: boolean; clocked: boolean };
+  #out?: {
+    slot: Voice;
+    gain: number;
+    seconds: number;
+    restoreIncoming?: () => void;
+    clocked: boolean;
+  };
   #scheduled?: Scheduled;
   #restore?: () => void;
 
@@ -75,14 +81,20 @@ export class Seams {
         return;
       }
       this.#timer = undefined;
-      this.#restore = undefined;
+      // Keep the outgoing ramp reversible until the engine takes the transition.
       begin();
     };
     this.#timer = setTimeout(start, Math.max(0, remaining - seconds) * 1000);
   }
 
-  overlap(slot: Voice, gain: number, seconds: number, clocked = false, started = false) {
-    this.#out = { slot, gain, seconds, clocked, started };
+  overlap(
+    slot: Voice,
+    gain: number,
+    seconds: number,
+    clocked = false,
+    restoreIncoming?: () => void
+  ) {
+    this.#out = { slot, gain, seconds, clocked, restoreIncoming };
     if (clocked) {
       if (slot.audio.ended) this.finish();
       else
@@ -98,8 +110,8 @@ export class Seams {
 
   playing(slot: Voice, gain: number) {
     const out = this.#out;
-    if (!out || out.started) return;
-    out.started = true;
+    if (!out?.restoreIncoming) return;
+    out.restoreIncoming = undefined;
     const at = this.graph.now();
     if (!out.clocked) this.graph.fade(out.slot.gain!, out.gain, 0, at, out.seconds);
     this.graph.fade(slot.gain!, 0, gain, at, out.seconds);
@@ -117,6 +129,8 @@ export class Seams {
   finish() {
     this.cancel();
     clearTimeout(this.#cleanup);
+    // The element may still be waiting for playing when the outgoing buffer ends.
+    this.#out?.restoreIncoming?.();
     if (this.#out) release(this.#out.slot);
     this.#out = undefined;
   }

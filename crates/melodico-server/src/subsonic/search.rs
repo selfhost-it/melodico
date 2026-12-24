@@ -2,13 +2,13 @@
 //! each kind with its own count and offset. The empty query, or `""` as some apps send it, gives
 //! every item by id, so the apps copy the library page by page. See docs/subsonic.md.
 
+use axum::response::Response;
 use melodico_core::catalog;
 use melodico_core::search::Kind;
-use serde_json::Value;
 
 use super::Params;
 use super::items;
-use super::response::{Error, Reply, object};
+use super::response::{Error, Format, Search};
 use crate::AppState;
 
 /// The most items of a kind a page gives: enough for the apps that copy the library in few pages.
@@ -37,32 +37,42 @@ async fn page(
 }
 
 /// `search2` (folders), or `search3` with `id3`.
-pub(super) async fn search(state: &AppState, user: i64, params: &Params, id3: bool) -> Reply {
+pub(super) async fn search(
+    state: &AppState,
+    user: i64,
+    params: &Params,
+    id3: bool,
+    format: Format,
+) -> Result<Response, Error> {
     let db = &state.db;
-    let ids = page(state, params, Kind::Artist, "artist").await?;
-    let artist: Vec<Value> = catalog::artists(db, user, &ids)
-        .await?
-        .iter()
-        .map(items::artist)
-        .collect();
-    let ids = page(state, params, Kind::Album, "album").await?;
-    let albums = catalog::albums(db, user, &ids).await?;
-    let album: Vec<Value> = albums.iter().map(|a| items::album(a, id3)).collect();
-    let ids = page(state, params, Kind::Track, "song").await?;
-    let song: Vec<Value> = catalog::songs(db, user, &ids)
-        .await?
-        .iter()
-        .map(items::song)
-        .collect();
-    let key = if id3 {
-        "searchResult3"
-    } else {
-        "searchResult2"
+    // A client copying just the songs requests zero artists and albums.
+    // Avoid loading those models or their credits for an empty page.
+    let artists = {
+        let ids = page(state, params, Kind::Artist, "artist").await?;
+        if ids.is_empty() {
+            Vec::new()
+        } else {
+            catalog::artists(db, user, &ids).await?
+        }
     };
-    let found = object([
-        ("artist", artist.into()),
-        ("album", album.into()),
-        ("song", song.into()),
-    ]);
-    Ok(object([(key, found.into())]))
+    let albums = {
+        let ids = page(state, params, Kind::Album, "album").await?;
+        if ids.is_empty() {
+            Vec::new()
+        } else {
+            catalog::albums(db, user, &ids).await?
+        }
+    };
+    let ids = page(state, params, Kind::Track, "song").await?;
+
+    // Both formats order the lists by name. Convert one model at a time and
+    // release it as soon as its bytes are in the response.
+    let mut body = Search::new(format, id3);
+    body.list("album", albums.into_iter().map(|a| items::album(&a, id3)));
+    body.list("artist", artists.into_iter().map(|a| items::artist(&a)));
+    catalog::song_batches(db, user, &ids, |songs| {
+        body.list("song", songs.into_iter().map(|s| items::song(&s)));
+    })
+    .await?;
+    Ok(body.finish())
 }

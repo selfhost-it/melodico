@@ -1,7 +1,7 @@
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { createQuery } from '@tanstack/svelte-query';
-import { api, connectEvents, keys, queryClient } from '../api';
+import { api, body, connectEvents, keys, queryClient } from '../api';
 import type { components } from '../api/schema';
 import { stopPlayer } from '../player/app';
 import { setRestoreJob } from '../settings/restore-session.svelte';
@@ -13,9 +13,6 @@ export type Me = components['schemas']['Me'];
 export type Prefs = components['schemas']['Prefs'];
 /** What the server has on (`features` of the server info): Deezer, the radio, the AI. */
 export type Features = components['schemas']['Features'];
-
-/** The body of an answer: the client throws on every answer that is not ok (api/client.ts). */
-const body = <T>(answer: { data?: T }) => answer.data as T;
 
 /**
  * The signed-in user; without a session the client opens the sign-in page. `enabled`: asked only

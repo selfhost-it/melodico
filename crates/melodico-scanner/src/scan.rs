@@ -102,11 +102,12 @@ pub async fn scan_with(
     }
     status.files = Some(walked.files.len());
     status.walked = walked.files.len();
-    let mut known = changes::known(db).await?;
-    let was_missing: Vec<i64> = known.values().filter(|k| k.missing).map(|k| k.id).collect();
-    let present = known.len() - was_missing.len();
-    known.retain(|path, _| scope.contains(path));
-    let outside = present - known.values().filter(|k| !k.missing).count();
+    let changes::Snapshot {
+        paths,
+        was_missing,
+        present,
+        outside,
+    } = changes::snapshot(db, scope).await?;
     let root_readable = !walked.unreadable.iter().any(String::is_empty);
     // A partial scan sees the folder through the tracks outside its scope.
     let files = if walked.empty_root {
@@ -114,7 +115,7 @@ pub async fn scan_with(
     } else {
         walked.files.len() + outside
     };
-    let changes = changes::classify(walked.files, known, &walked.unreadable);
+    let changes = changes::classify(walked.files, paths, &walked.unreadable);
     let mut report = Report {
         unchanged: changes.unchanged,
         changed: changes.changed.len(),

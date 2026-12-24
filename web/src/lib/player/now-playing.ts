@@ -1,4 +1,5 @@
 import type { PlayerState, Track } from './engine.svelte';
+import { isPlaybackActive } from './playback';
 
 /** While a track plays or waits paused, the server hears of it this often. */
 export const REPORT_EVERY_MS = 30_000;
@@ -12,8 +13,9 @@ export type Playback = { state: PlayerState; track: Track | null; position: numb
 export type Status = 'playing' | 'paused' | 'stopped';
 
 export function status({ state, track }: Playback): Status {
-  if (!track || state === 'idle' || state === 'error') return 'stopped';
-  return state === 'paused' ? 'paused' : 'playing';
+  if (!track) return 'stopped';
+  if (isPlaybackActive(state)) return 'playing';
+  return state === 'paused' ? 'paused' : 'stopped';
 }
 
 export type ReporterOptions = { fetch?: typeof fetch };

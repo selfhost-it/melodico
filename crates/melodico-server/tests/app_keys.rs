@@ -3,24 +3,9 @@
 mod common;
 
 use common::TestApp;
+use common::http::send;
 use reqwest::Method;
 use serde_json::{Value, json};
-
-async fn send(
-    app: &TestApp,
-    client: &reqwest::Client,
-    method: Method,
-    path: &str,
-    body: Option<Value>,
-) -> reqwest::Response {
-    let mut request = client
-        .request(method, app.url(path))
-        .header("sec-fetch-site", "same-origin");
-    if let Some(body) = body {
-        request = request.json(&body);
-    }
-    request.send().await.unwrap()
-}
 
 /// A new key named `name`: the answer of the API.
 async fn create(app: &TestApp, client: &reqwest::Client, name: &str) -> Value {

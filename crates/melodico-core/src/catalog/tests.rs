@@ -47,6 +47,42 @@ async fn songs_keep_the_order_of_their_ids_and_the_data_of_the_user() {
     assert_eq!(songs(&db, 1, &[2]).await.unwrap(), []);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn song_batches_share_one_snapshot_and_one_reader() {
+    let (_dir, db) = library().await;
+    // Leave one reader. A second acquisition for the credits would stall.
+    let mut busy = Vec::new();
+    for _ in 1..db.read().options().get_max_connections() {
+        busy.push(db.read().acquire().await.unwrap());
+    }
+    let mut ids = vec![99; 511];
+    ids.extend([1, 2]);
+    let mut seen = Vec::new();
+    let mut batches = 0;
+    let read = song_batches(&db, 1, &ids, |songs| {
+        seen.extend(songs.into_iter().map(|s| s.id));
+        batches += 1;
+        if batches == 1 {
+            assert_eq!(seen, [1]);
+            // A scan marks both songs missing before the second batch starts.
+            tokio::task::block_in_place(|| {
+                tokio::runtime::Handle::current()
+                    .block_on(
+                        sqlx::query("UPDATE tracks SET missing_since = 1").execute(db.write()),
+                    )
+                    .unwrap();
+            });
+        }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(5), read)
+        .await
+        .expect("one reader should suffice")
+        .unwrap();
+    assert_eq!(batches, 2);
+    assert_eq!(seen, [1, 2]);
+    assert_eq!(songs(&db, 1, &[1, 2]).await.unwrap(), []);
+}
+
 #[tokio::test]
 async fn albums_and_artists_have_the_data_of_the_user() {
     let (_dir, db) = library().await;

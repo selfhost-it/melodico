@@ -65,6 +65,27 @@ afterEach(() => {
 });
 
 describe('the rule of a play', () => {
+  it('counts once across loading, buffering, pause and sign-out without further progress', async () => {
+    const engine = player();
+    engine.play(song);
+    await vi.advanceTimersByTimeAsync(100_000);
+    audios[0].emit('playing');
+    listen(0, 99.75);
+    audios[0].emit('waiting');
+    await vi.advanceTimersByTimeAsync(100_000);
+    expect(posted).toEqual([]);
+    audios[0].emit('playing');
+    audios[0].at(100);
+    engine.pause();
+    counter.finish();
+    engine.resume();
+    audios[0].emit('playing');
+    engine.stop();
+    counter.finish();
+    await counter.settled();
+    expect(posted).toEqual([{ track_id: 7, played_at: NOW / 1000, listened_ms: 100_000 }]);
+  });
+
   it('counts at half of the track, once, with the time listened', async () => {
     const engine = player();
     engine.play(song);

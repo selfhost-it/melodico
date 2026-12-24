@@ -1,3 +1,4 @@
+mod audiobook_analysis;
 mod covers;
 
 use std::borrow::Cow;

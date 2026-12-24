@@ -3,7 +3,8 @@
   import Button from '../components/Button.svelte';
   import DialogSteps from '../components/DialogSteps.svelte';
   import Dialog from '../components/Dialog.svelte';
-  import Icon from '../components/Icon.svelte';
+  import MetadataSearch from '../components/MetadataSearch.svelte';
+  import MetadataStatus from '../components/MetadataStatus.svelte';
   import { toast } from '../components/toast.svelte';
   import { m } from '../paraglide/messages';
   import type { Found, Mode } from './deezer';
@@ -107,11 +108,6 @@
     toggle(true);
   }
 
-  function submit(event: SubmitEvent) {
-    event.preventDefault();
-    void search(query);
-  }
-
   /** Step 4: the import of the Deezer album chosen, as the steps before show it. */
   async function save() {
     const found = results?.[picked];
@@ -185,23 +181,17 @@
       bind:mapping
     />
   {:else}
-    <form class="search" onsubmit={submit}>
-      <label class="field" data-focus-ring>
-        <Icon name="search" size={18} />
-        <span class="visually-hidden">{m.deezer_query()}</span>
-        <input
-          type="search"
-          bind:value={query}
-          bind:this={field}
-          placeholder={m.deezer_query_placeholder()}
-          maxlength={200}
-        />
-      </label>
-      <Button type="submit" variant="primary">{m.deezer_search()}</Button>
-    </form>
+    <MetadataSearch
+      bind:field
+      bind:query
+      label={m.deezer_query()}
+      placeholder={m.deezer_query_placeholder()}
+      submit={m.deezer_search()}
+      onsearch={search}
+    />
     <div class="state" aria-live="polite" aria-busy={busy}>
       {#if busy}
-        <p class="count">{m.deezer_searching()}</p>
+        <MetadataStatus message={m.deezer_searching()} />
       {:else if failed}
         <ServiceOffline
           title={m.deezer_offline()}
@@ -209,13 +199,11 @@
           onretry={() => void search(query)}
         />
       {:else if results?.length === 0}
-        <div class="empty">
-          <Icon name="search" size={22} />
-          <p class="strong">{m.deezer_empty()}</p>
-          <p>{m.deezer_empty_hint()}</p>
-        </div>
+        <MetadataStatus message={m.deezer_empty()} hint={m.deezer_empty_hint()} />
       {:else if results}
-        <p class="count">{m.deezer_results_count({ count: results.length, query: searched })}</p>
+        <MetadataStatus
+          message={m.deezer_results_count({ count: results.length, query: searched })}
+        />
       {/if}
     </div>
     {#if !busy && results?.length}
@@ -250,70 +238,6 @@
 <style>
   p {
     margin: 0;
-  }
-
-  .search {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
-
-  .field {
-    flex: 1;
-    /* The field narrows on a phone: "Cerca" stays inside the dialog. */
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    height: 48px;
-    padding: 0 14px;
-    border: 1px solid var(--white-18);
-    border-radius: 12px;
-    background: var(--surface-field);
-    color: var(--text-muted);
-  }
-
-  .field:focus-within {
-    outline: 2px solid var(--focus);
-    outline-offset: 2px;
-  }
-
-  input {
-    flex: 1;
-    min-width: 0;
-    border: 0;
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    font-size: var(--font-size-base);
-    outline: none;
-  }
-
-  .count {
-    color: var(--text-muted);
-    font-size: var(--font-size-xs);
-    font-weight: 600;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-  }
-
-  .strong {
-    color: var(--text);
-    font-size: var(--font-size-base);
-    font-weight: 600;
-  }
-
-  .empty {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-2);
-    padding: 40px 20px;
-    border: 1px dashed var(--white-16);
-    border-radius: 16px;
-    color: var(--text-muted);
-    font-size: var(--font-size-md);
-    text-align: center;
   }
 
   .notice {

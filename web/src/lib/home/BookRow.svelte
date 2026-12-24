@@ -1,8 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { onDestroy } from 'svelte';
-  import { queryClient } from '../api/queries';
-  import { booksKey } from '../audiobooks/api';
+  import { refreshBooks } from '../audiobooks/api';
   import { cover, percent, remaining } from '../audiobooks/format';
   import { appBook } from '../audiobooks/player.svelte';
   import type { Audiobook } from '../audiobooks/types';
@@ -30,7 +29,7 @@
       await source.load(id, undefined, (fresh) => {
         if (disposed || book.id !== id) return false;
         if (fresh.status === 'in_progress') return true;
-        void queryClient.invalidateQueries({ queryKey: booksKey });
+        void refreshBooks();
         return false;
       });
     } finally {

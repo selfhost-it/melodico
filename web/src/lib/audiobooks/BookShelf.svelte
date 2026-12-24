@@ -3,18 +3,15 @@
   import { createQuery } from '@tanstack/svelte-query';
   import { onMount } from 'svelte';
   import { m } from '../paraglide/messages';
-  import { booksKey, catalogue } from './api';
+  import { bookSelection } from './api';
   import BookCard from './BookCard.svelte';
   import { moreByAuthor, seriesOf } from './library';
   import type { Audiobook } from './types';
 
   let { book }: { book: Audiobook } = $props();
-  const books = createQuery(() => ({
-    queryKey: [...booksKey, 'catalogue'],
-    queryFn: ({ signal }) => catalogue(signal),
-    enabled: !!book.series || !!book.authors.length,
-    staleTime: 30000
-  }));
+  const books = createQuery(() =>
+    bookSelection({ related: book.id }, !!book.series || !!book.authors.length)
+  );
   const volumes = $derived(seriesOf(book, books.data ?? [book]));
   const others = $derived(moreByAuthor(book, books.data ?? []));
   onMount(() => {

@@ -10,19 +10,27 @@ use crate::db::Db;
 /// The most tracks of a manual playlist: each page of it is read whole, so its size stays bounded.
 pub const MAX_TRACKS: i64 = 10_000;
 
-/// The playlist `id` of `user`, if manual, and how many tracks it has.
-async fn manual(conn: &mut SqliteConnection, user: i64, id: i64) -> Result<(Owned, i64), Error> {
-    let playlist = owned(conn, user, id).await?;
+fn require_manual(playlist: &Owned) -> Result<(), Error> {
     if playlist.smart {
         return Err(Error::Invalid("a smart playlist chooses its own tracks"));
     }
-    let len = sqlx::query_scalar!(
+    Ok(())
+}
+
+async fn length(conn: &mut SqliteConnection, id: i64) -> Result<i64, Error> {
+    Ok(sqlx::query_scalar!(
         "SELECT count(*) FROM playlist_tracks WHERE playlist_id = ?",
         id
     )
     .fetch_one(conn)
-    .await?;
-    Ok((playlist, len))
+    .await?)
+}
+
+/// The manual playlist of this user and its length, read once in the writer transaction.
+async fn manual(conn: &mut SqliteConnection, user: i64, id: i64) -> Result<(Owned, i64), Error> {
+    let playlist = owned(conn, user, id).await?;
+    require_manual(&playlist)?;
+    Ok((playlist, length(conn, id).await?))
 }
 
 /// Adds `tracks`, in that order, to the playlist `id` of `user`: at `position` (0 to its length),
@@ -45,7 +53,19 @@ pub async fn add(
             "the position goes from 0 to the length of the playlist",
         ));
     }
-    insert(&mut tx, id, at, tracks).await?;
+    let batch = checked(&mut tx, len, tracks).await?;
+    if at < len {
+        let n = batch.n;
+        sqlx::query!(
+            "UPDATE playlist_tracks SET position = position + ? WHERE playlist_id = ? AND position >= ?",
+            n,
+            id,
+            at
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    batch.insert(&mut tx, id, at).await?;
     touch(&mut tx, id).await?;
     tx.commit().await?;
     Ok(Changed {
@@ -54,14 +74,32 @@ pub async fn add(
     })
 }
 
-/// Puts `tracks`, in that order, at the position `at` of the playlist `id`; those from `at` move
-/// down. `NotFound` if a track is not in the library, `Invalid` past [`MAX_TRACKS`].
-pub(super) async fn insert(
+/// A new playlist or one just cleared in the same transaction.
+pub(super) async fn populate(
     conn: &mut SqliteConnection,
     id: i64,
-    at: i64,
     tracks: &[i64],
 ) -> Result<(), Error> {
+    checked(conn, 0, tracks).await?.insert(conn, id, 0).await
+}
+
+struct Batch {
+    ids: String,
+    n: i64,
+}
+
+/// Validate the final length and every addition before changing any position.
+async fn checked(conn: &mut SqliteConnection, len: i64, tracks: &[i64]) -> Result<Batch, Error> {
+    let n = i64::try_from(tracks.len()).map_err(|_| Error::Invalid("too many tracks"))?;
+    if len + n > MAX_TRACKS {
+        return Err(Error::Invalid("a playlist holds at most 10000 tracks"));
+    }
+    if tracks.is_empty() {
+        return Ok(Batch {
+            ids: String::new(),
+            n,
+        });
+    }
     let ids = serde_json::to_string(tracks).expect("ids serialize");
     let present = sqlx::query_scalar!(
         r#"SELECT count(*) AS "n!: i64" FROM json_each(?1) AS j
@@ -70,48 +108,41 @@ pub(super) async fn insert(
     )
     .fetch_one(&mut *conn)
     .await?;
-    let n = i64::try_from(tracks.len()).map_err(|_| Error::Invalid("too many tracks"))?;
-    let len = sqlx::query_scalar!(
-        "SELECT count(*) FROM playlist_tracks WHERE playlist_id = ?",
-        id
-    )
-    .fetch_one(&mut *conn)
-    .await?;
-    if len + n > MAX_TRACKS {
-        return Err(Error::Invalid("a playlist holds at most 10000 tracks"));
-    }
-    if usize::try_from(present).ok() != Some(tracks.len()) {
+    if present != n {
         return Err(Error::NotFound);
     }
-    sqlx::query!(
-        "UPDATE playlist_tracks SET position = position + ? WHERE playlist_id = ? AND position >= ?",
-        n,
-        id,
-        at
-    )
-    .execute(&mut *conn)
-    .await?;
-    sqlx::query!(
-        "INSERT INTO playlist_tracks (playlist_id, position, track_id)
-         SELECT ?1, ?2 + key, value FROM json_each(?3)",
-        id,
-        at,
-        ids
-    )
-    .execute(&mut *conn)
-    .await?;
-    Ok(())
+    Ok(Batch { ids, n })
+}
+
+impl Batch {
+    async fn insert(self, conn: &mut SqliteConnection, id: i64, at: i64) -> Result<(), Error> {
+        if self.n == 0 {
+            return Ok(());
+        }
+        let ids = self.ids;
+        sqlx::query!(
+            "INSERT INTO playlist_tracks (playlist_id, position, track_id)
+             SELECT ?1, ?2 + key, value FROM json_each(?3)",
+            id,
+            at,
+            ids
+        )
+        .execute(&mut *conn)
+        .await?;
+        Ok(())
+    }
 }
 
 /// Puts `tracks`, in that order, in place of every track of the playlist `id` of `user`: none
 /// empties it. `NotFound` if a track is not in the library.
 pub async fn replace(db: &Db, user: i64, id: i64, tracks: &[i64]) -> Result<Changed, Error> {
     let mut tx = db.begin_write().await?;
-    let (playlist, _) = manual(&mut tx, user, id).await?;
+    let playlist = owned(&mut tx, user, id).await?;
+    require_manual(&playlist)?;
     sqlx::query!("DELETE FROM playlist_tracks WHERE playlist_id = ?", id)
         .execute(&mut *tx)
         .await?;
-    insert(&mut tx, id, 0, tracks).await?;
+    populate(&mut tx, id, tracks).await?;
     touch(&mut tx, id).await?;
     tx.commit().await?;
     Ok(Changed {
@@ -120,17 +151,18 @@ pub async fn replace(db: &Db, user: i64, id: i64, tracks: &[i64]) -> Result<Chan
     })
 }
 
-/// Takes out of the playlist `id` of `user`, a manual one, the tracks at `positions` (each once,
+/// Takes out of the playlist `id` of its verified owner, the tracks at `positions` (each once,
 /// whatever their order), then adds `tracks` at the end. `Invalid` if a position is out of
 /// range, `NotFound` if a track is not in the library.
 pub(super) async fn splice(
     conn: &mut SqliteConnection,
-    user: i64,
+    playlist: &Owned,
     id: i64,
     positions: &[i64],
     tracks: &[i64],
 ) -> Result<(), Error> {
-    let (_, len) = manual(conn, user, id).await?;
+    require_manual(playlist)?;
+    let len = length(conn, id).await?;
     let mut positions = positions.to_vec();
     positions.sort_unstable();
     positions.dedup();
@@ -139,12 +171,61 @@ pub(super) async fn splice(
             "positions go from 0 to the length of the playlist - 1",
         ));
     }
-    // The last first, so that the positions before it stay where they are.
-    for position in positions.iter().rev() {
-        take_out(conn, id, *position).await?;
+    let left = len - i64::try_from(positions.len()).expect("validated positions fit the playlist");
+    let batch = checked(conn, left, tracks).await?;
+    match positions.as_slice() {
+        [] => {}
+        [position] => take_out(conn, id, *position).await?,
+        _ => take_out_many(conn, id, len, &positions).await?,
     }
-    let left = len - i64::try_from(positions.len()).unwrap_or(len);
-    insert(conn, id, left, tracks).await
+    batch.insert(conn, id, left).await
+}
+
+/// Positions are sorted and unique. Each consecutive run of deletions opens
+/// a gap, except a run at the very end where no survivors need to move.
+async fn take_out_many(
+    conn: &mut SqliteConnection,
+    id: i64,
+    len: i64,
+    positions: &[i64],
+) -> Result<(), Error> {
+    let ids = serde_json::to_string(positions).expect("positions serialize");
+    sqlx::query!(
+        "DELETE FROM playlist_tracks WHERE playlist_id = ?1
+         AND position IN (SELECT value FROM json_each(?2))",
+        id,
+        ids
+    )
+    .execute(&mut *conn)
+    .await?;
+
+    let mut gaps = positions
+        .chunk_by(|a, b| *b == *a + 1)
+        .filter(|run| run.last() != Some(&(len - 1)));
+    let Some(first) = gaps.next() else {
+        return Ok(());
+    };
+    if gaps.next().is_none() {
+        let by = i64::try_from(first.len()).expect("validated positions fit the playlist");
+        return shift_up(conn, id, first[0], by).await;
+    }
+
+    // Between two deletions, every survivor moves up by the number of deletions
+    // so far. Look up disjoint intervals in the position index in a single update.
+    sqlx::query!(
+        "WITH spans AS MATERIALIZED (
+             SELECT value AS lo, lead(value, 1, ?3) OVER (ORDER BY key) AS hi,
+                    key + 1 AS delta FROM json_each(?2)
+         )
+         UPDATE playlist_tracks AS pt SET position = pt.position - spans.delta
+         FROM spans WHERE pt.playlist_id = ?1 AND pt.position > spans.lo AND pt.position < spans.hi",
+        id,
+        ids,
+        len
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 /// Deletes the track at `position` of the playlist `id`; those after it move up.
@@ -156,8 +237,18 @@ async fn take_out(conn: &mut SqliteConnection, id: i64, position: i64) -> Result
     )
     .execute(&mut *conn)
     .await?;
+    shift_up(conn, id, position, 1).await
+}
+
+async fn shift_up(
+    conn: &mut SqliteConnection,
+    id: i64,
+    position: i64,
+    by: i64,
+) -> Result<(), Error> {
     sqlx::query!(
-        "UPDATE playlist_tracks SET position = position - 1 WHERE playlist_id = ? AND position > ?",
+        "UPDATE playlist_tracks SET position = position - ? WHERE playlist_id = ? AND position > ?",
+        by,
         id,
         position
     )

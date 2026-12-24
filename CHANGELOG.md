@@ -3,6 +3,40 @@
 Every release of melodico: what changed for the people who install and use it. Versions follow
 [SemVer](https://semver.org).
 
+## [0.1.0-rc.16] - 2026-12-24
+
+### Changes
+
+- The Linux downloads for x86_64 and ARM64 now run on glibc 2.35 or later, so you can use them on
+  Debian 12, Ubuntu 22.04 and 64-bit Raspberry Pi OS Bookworm.
+- The README shows the current Home, albums and radio screens and updates the setup instructions.
+- The REST API adds `GET /api/tracks/count` for filtered track totals. Audiobook clients can filter
+  by `author_id` or `related_to`, request `sort=home` and find similar authors with
+  `GET /api/audiobooks/authors/{id}/similar`.
+
+### Performance
+
+- The Tracks page releases old lists as you change filters or sorting and combines repeated library
+  updates into fewer refreshes.
+- Home loads your audiobooks in one request. Opening a book or author no longer requires downloading
+  the whole catalog.
+- The first audiobook scan after upgrading saves file details so later scans can skip analyzing
+  unchanged files. You can also cancel a scan between files of a long book.
+- Rescanning a music folder checks track paths and covers only for the affected folders and albums.
+- Home loads summaries only for the playlists it shows. Editing many tracks at once is faster,
+  and building playlist collages uses less memory.
+- Large searches in Subsonic apps use less server memory and leave room for other listeners' requests.
+
+### Fixes
+
+- The web player releases decoded audio when the queue ends and cancels downloads for tracks
+  you remove from the queue. Your queue and position stay available for replay.
+- If you reopen the playlist cover dialog while an AI request runs, you can't start a
+  duplicate request. The new image goes into your history and keeps your latest selection intact.
+- Playlist editing controls disappear as soon as the owner's role changes to listen-only.
+- Simultaneous requests for the same cover size and format share one render, and the image cache
+  counts the file only once.
+
 ## [0.1.0-rc.15] - 2026-12-21
 
 ### Features

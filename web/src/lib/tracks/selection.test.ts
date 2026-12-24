@@ -8,13 +8,13 @@ describe('the selection of tracks', () => {
   it('selects the row clicked alone', () => {
     const s = only(rows, 1);
     expect(ids(only(rows, 3))).toEqual([13]);
-    expect(s.anchor).toBe(1);
+    expect(s.anchor?.index).toBe(1);
   });
 
   it('toggles a row and keeps the others', () => {
     const s = toggle(only(rows, 1), rows, 3);
     expect(ids(s)).toEqual([11, 13]);
-    expect(s.anchor).toBe(3);
+    expect(s.anchor?.index).toBe(3);
     expect(ids(toggle(s, rows, 1))).toEqual([13]);
   });
 
@@ -24,7 +24,15 @@ describe('the selection of tracks', () => {
     // A new range from the same anchor replaces the old one.
     const s = range(only(rows, 2), rows, 4);
     expect(ids(range(s, rows, 1))).toEqual([11, 12]);
-    expect(range(s, rows, 1).anchor).toBe(2);
+    expect(range(s, rows, 1).anchor?.index).toBe(2);
+  });
+
+  it('relocates the anchor across reordering and falls back to focus when it disappears', () => {
+    const changed = [rows[1], rows[2], rows[0], rows[3]];
+    const moved = range(only(rows, 0), changed, 3);
+    expect(ids(moved)).toEqual([10, 13]);
+    expect(moved.anchor).toEqual({ id: 10, index: 2 });
+    expect(ids(range(moved, rows.slice(1), 2, { from: 1 }))).toEqual([12, 13]);
   });
 
   it('adds a range to the selection with add', () => {

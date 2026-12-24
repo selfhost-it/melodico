@@ -16,16 +16,8 @@ async fn send(
     path: &str,
     body: Option<Value>,
 ) -> (u16, Option<String>) {
-    let mut request = client
-        .request(method, app.url(path))
-        .header("sec-fetch-site", "same-origin");
-    if let Some(body) = body {
-        request = request.json(&body);
-    }
-    let response = request.send().await.unwrap();
-    let status = response.status().as_u16();
-    let body: Option<Value> = response.json().await.ok();
-    let code = body.and_then(|b| b["error"]["code"].as_str().map(str::to_owned));
+    let (status, body) = common::http::send_json(app, client, method, path, body).await;
+    let code = body["error"]["code"].as_str().map(str::to_owned);
     (status, code)
 }
 

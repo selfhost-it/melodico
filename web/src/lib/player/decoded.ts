@@ -44,6 +44,12 @@ export class Decoded {
     return this.#decoder?.get(this.elements.url(track)) !== undefined;
   }
 
+  /** A seek before replay can reuse the response hint without keeping the entry. */
+  transcoded(track: Track) {
+    const stream = this.#decoder?.get(this.elements.url(track))?.stream;
+    return stream ? stream !== 'original' : undefined;
+  }
+
   cached(track: Track) {
     const entry = this.#decoder?.get(this.elements.url(track));
     if (entry?.buffer && this.graph.running) return this.voice(track, entry);
@@ -68,20 +74,30 @@ export class Decoded {
     return { gain, audio, track, kind: Promise.resolve('original'), offset: 0, retried: false };
   }
 
-  /** Whether the current stream is still decoding or switching to the audio clock. */
-  prepare(track: Track, remaining: number, level: number, ready: (slot: Buffered) => void) {
-    if (this.#cancel) return true;
+  /** Report when the stream is still decoding or switching to the audio clock. */
+  prepare(
+    track: Track,
+    remaining: number,
+    level: number,
+    ready: (slot: Buffered) => void,
+    refresh?: () => void
+  ) {
+    if (this.#cancel) return 'switching';
     if (this.current || !this.graph.running || remaining <= 3) return false;
     const decoder = (this.#decoder ??= new Decoder(this.graph.context!, this.fetch));
     const url = this.elements.url(track);
     const entry = decoder.get(url);
     if (!entry) {
-      void decoder.load(track, url);
-      return true;
+      const pending = decoder.load(track, url);
+      if (refresh)
+        void pending.then((buffer) => {
+          if (buffer && decoder.get(url)?.promise === pending) refresh();
+        });
+      return 'pending';
     }
     const old = this.elements.current;
     const buffer = entry.buffer;
-    if (buffer === undefined) return true;
+    if (buffer === undefined) return 'pending';
     if (!buffer || buffer.duration - old.offset - old.audio.currentTime <= 3) return false;
     const voice = this.voice(track, entry);
     this.#cancel = handover(
@@ -97,6 +113,6 @@ export class Decoded {
       },
       entry.stream === 'mp3_128' || entry.stream === 'mp3_320'
     );
-    return true;
+    return 'switching';
   }
 }

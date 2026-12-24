@@ -9,6 +9,7 @@
   import VirtualTable from '../virtual/VirtualTable.svelte';
   import ColumnsMenu from './ColumnsMenu.svelte';
   import { shownColumns, type Column, type Kind, type Sort, type Sorting } from './columns';
+  import type { TrackRows } from './rows';
   import SelectBox from './SelectBox.svelte';
   import { all, click, range, type Selection } from './selection';
   import SortButton from './SortButton.svelte';
@@ -27,19 +28,21 @@
     chosen,
     sorting,
     selection,
+    picked,
     onsort,
     onselect,
     oncolumns,
     onend
   }: {
-    rows: readonly Track[];
+    rows: TrackRows<Track>;
+    picked: number;
     chosen: readonly Column[];
     sorting: Sorting;
     selection: Selection;
     onsort: (sorting: Sorting) => void;
     onselect: (selection: Selection) => void;
     oncolumns: (columns: Column[]) => void;
-    onend: () => void;
+    onend?: () => void;
   } = $props();
 
   const me = meQuery();
@@ -77,8 +80,7 @@
 
   // shortcut: the queue gets the 500 tracks from the one played; a longer queue only weighs on its sync.
   const QUEUE = 500;
-  const playFrom = (track: Track) => {
-    const at = rows.indexOf(track);
+  const playFrom = (at: number) => {
     player.play(rows.slice(at, at + QUEUE));
   };
 
@@ -91,11 +93,6 @@
       .filter(Boolean)
       .join(' ');
 
-  // Each page loaded changes `rows`: without a selection, nothing to count across them.
-  const picked = $derived.by(() => {
-    const { ids } = selection;
-    return ids.size ? rows.reduce((n, track) => n + +ids.has(track.id), 0) : 0;
-  });
   const allChecked = $derived(picked === 0 ? false : picked === rows.length ? true : 'mixed');
 
   const indexOf = (e: Event) =>
@@ -118,7 +115,7 @@
   function oncontextmenu(e: MouseEvent) {
     const index = indexOf(e);
     if (Number.isNaN(index)) e.stopPropagation();
-    else target = rows[index];
+    else target = rows.at(index);
   }
 
   // A long press on touch opens the menu without a contextmenu event (Bits UI): pick its row at
@@ -126,7 +123,7 @@
   function onpointerdown(e: PointerEvent) {
     if (e.pointerType === 'mouse') return;
     const index = indexOf(e);
-    target = Number.isNaN(index) ? undefined : rows[index];
+    target = Number.isNaN(index) ? undefined : rows.at(index);
   }
 
   // Shift+arrows: VirtualTable moves the focus, the selection follows from the anchor.
@@ -175,16 +172,14 @@
           <SortButton sort={cell.sort} label={cell.label} {sorting} {onsort} />
         {/if}
       {/snippet}
-      {#snippet cell(track, i, tabindex)}
+      {#snippet cell(track, i, tabindex, index)}
         {#if cells[i].kind === 'select'}
           <SelectBox
             checked={selection.ids.has(track.id)}
             label={m.tracks_select({ title: track.title })}
             {tabindex}
             onclick={(e) =>
-              onselect(
-                click(selection, rows, rows.indexOf(track), { shift: e.shiftKey, keep: true })
-              )}
+              onselect(click(selection, rows, index, { shift: e.shiftKey, keep: true }))}
           />
         {:else}
           <TrackCell
@@ -192,7 +187,7 @@
             kind={cells[i].kind}
             {tabindex}
             me={me.data}
-            onplay={() => playFrom(track)}
+            onplay={() => playFrom(index)}
           />
         {/if}
       {/snippet}

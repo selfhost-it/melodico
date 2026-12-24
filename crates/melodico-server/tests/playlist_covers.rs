@@ -7,6 +7,7 @@ use std::io::Cursor;
 use std::time::Duration;
 
 use common::TestApp;
+use common::http;
 use image::{ImageFormat, Rgb, RgbImage};
 use reqwest::Client;
 use serde_json::{Value, json};
@@ -54,28 +55,21 @@ async fn send(
     path: &str,
     body: Value,
 ) -> u16 {
-    let response = client
-        .request(method, app.url(path))
-        .header("sec-fetch-site", "same-origin")
-        .json(&body)
-        .send()
-        .await
-        .unwrap();
+    let response = http::send(app, client, method, path, Some(body)).await;
     response.status().as_u16()
 }
 
 /// Uploads `bytes` as the cover of the playlist `id`: the status and the error code.
 async fn upload(app: &TestApp, client: &Client, id: i64, bytes: Vec<u8>) -> (u16, String) {
-    let response = client
-        .post(app.url(&format!("/api/playlists/{id}/covers/upload")))
-        .header("sec-fetch-site", "same-origin")
+    let path = format!("/api/playlists/{id}/covers/upload");
+    let response = http::same_origin(app, client, reqwest::Method::POST, &path)
         .header("content-type", "image/png")
         .body(bytes)
         .send()
         .await
         .unwrap();
     let status = response.status().as_u16();
-    let body: Value = response.json().await.unwrap_or(Value::Null);
+    let body: Value = response.json().await.unwrap();
     (
         status,
         body["error"]["code"].as_str().unwrap_or("").to_owned(),
@@ -123,16 +117,16 @@ async fn image(app: &TestApp, client: &Client, id: i64) -> (u16, Option<(u32, u3
 
 /// A new playlist of `client`: its id.
 async fn create(app: &TestApp, client: &Client) -> i64 {
-    let page: Value = client
-        .post(app.url("/api/playlists"))
-        .header("sec-fetch-site", "same-origin")
-        .json(&json!({ "name": "Mix" }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let body = json!({ "name": "Mix" });
+    let (status, page) = http::send_json(
+        app,
+        client,
+        reqwest::Method::POST,
+        "/api/playlists",
+        Some(body),
+    )
+    .await;
+    assert_eq!(status, 201);
     page["id"].as_i64().unwrap()
 }
 
@@ -173,16 +167,8 @@ async fn the_collage_of_a_smart_playlist_follows_its_rules() {
     let (anna_id, anna) = app.user("anna", "user").await;
     let smart = |rules: Value| json!({ "v": 1, "match": "all", "rules": rules, "order": "title" });
     let body = json!({ "name": "Smart", "smart": smart(json!([])) });
-    let page: Value = anna
-        .post(app.url("/api/playlists"))
-        .header("sec-fetch-site", "same-origin")
-        .json(&body)
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let (status, page) = http::send_json(&app, &anna, M::POST, "/api/playlists", Some(body)).await;
+    assert_eq!(status, 201);
     let id = page["id"].as_i64().unwrap();
     let four = collage(&app, &anna, id, None).await.unwrap();
 
@@ -225,6 +211,38 @@ async fn the_end_of_a_scan_brings_the_collages_up_to_date() {
         .publish("job.finished", melodico_core::events::Audience::All, &end);
     tokio::time::sleep(Duration::from_millis(2000)).await;
     assert_eq!(cover(&app, &anna, id).await, ("collage".into(), made));
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn a_scan_retries_a_collage_after_a_temporary_read_failure() {
+    let app = TestApp::start().await;
+    albums(&app).await;
+    let (_, anna) = app.user("anna", "user").await;
+    let id = create(&app, &anna).await;
+    let fourth = app.data_dir().join("music/Album 4/cover.png");
+    let bytes = std::fs::read(&fourth).unwrap();
+    std::fs::remove_file(&fourth).unwrap();
+    let path = format!("/api/playlists/{id}/tracks");
+    let tracks = json!({ "tracks": [1, 2, 3, 4] });
+    assert_eq!(
+        send(&app, &anna, reqwest::Method::POST, &path, tracks).await,
+        204
+    );
+    let fallback = collage(&app, &anna, id, None).await.unwrap();
+
+    // The scan sees the same album hashes as before the transient failure.
+    std::fs::write(&fourth, bytes).unwrap();
+    let end = json!({ "kind": "scan", "state": "done" });
+    app.events
+        .publish("job.finished", melodico_core::events::Audience::All, &end);
+    let grid = collage(&app, &anna, id, Some(&fallback)).await.unwrap();
+    let originals = (1..=4)
+        .map(|n| std::fs::read(app.data_dir().join(format!("music/Album {n}/cover.png"))).unwrap());
+    let expected = melodico_media::images::playlist::collage(originals)
+        .unwrap()
+        .unwrap();
+    assert_eq!(grid, melodico_scanner::covers::hash(&expected));
     app.stop().await;
 }
 

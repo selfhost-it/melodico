@@ -30,8 +30,8 @@ export type CoverImage = components['schemas']['PlaylistCoverImage'];
 export type Panel = components['schemas']['PlaylistCovers'];
 export type Choice = { mode: 'collage' } | { mode: 'image'; image_id: number };
 
-export async function coverPanel(api: Api, id: number): Promise<Panel> {
-  return (await api.GET('/api/playlists/{id}/covers', { params: { path: { id } } })).data!;
+export async function coverPanel(api: Api, id: number, signal?: AbortSignal): Promise<Panel> {
+  return (await api.GET('/api/playlists/{id}/covers', { signal, params: { path: { id } } })).data!;
 }
 
 export async function uploadCover(api: Api, id: number, file: File): Promise<CoverImage> {

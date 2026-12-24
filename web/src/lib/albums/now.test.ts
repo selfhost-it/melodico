@@ -1,19 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlayerState } from '../player/engine.svelte';
+import { FakeAudio } from '../player/fake-audio';
+import { Player } from '../player/player.svelte';
 import { nowOf, toggle } from './now';
 
-const { player, play } = vi.hoisted(() => ({
-  player: { engine: { state: 'idle' as string }, pause: vi.fn(), resume: vi.fn() },
-  play: vi.fn()
-}));
+const player = new Player({
+  create: () => new FakeAudio() as unknown as HTMLAudioElement,
+  storage: { getItem: () => null, setItem: () => {} }
+});
+const pause = vi.spyOn(player, 'pause');
+const resume = vi.spyOn(player, 'resume');
+const play = vi.hoisted(() => vi.fn());
 vi.mock('../player/app', () => ({ appPlayer: () => player }));
 vi.mock('../actions/actions', () => ({ play }));
 
 const album = { kind: 'album' as const, id: 7, title: 'Ottava' };
 
 beforeEach(() => {
-  player.pause.mockReset();
-  player.resume.mockReset();
+  pause.mockClear();
+  resume.mockClear();
   play.mockReset();
 });
 
@@ -25,8 +30,9 @@ describe('nowOf', () => {
     ['paused', 'paused'],
     ['idle', undefined],
     ['error', undefined]
-  ] as [PlayerState, string | undefined][])('reads %s as %s', (state, now) => {
+  ] satisfies [PlayerState, string | undefined][])('reads %s as %s', (state, now) => {
     player.engine.state = state;
+    expect(player.playing).toBe(now === 'playing');
     expect(nowOf(7, 7)).toBe(now);
     expect(nowOf(8, 7)).toBe(undefined);
   });

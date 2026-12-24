@@ -115,21 +115,23 @@ pub fn found(
     }
 }
 
+fn image_rank(name: &str) -> Option<(usize, usize)> {
+    let (stem, ext) = name.rsplit_once('.')?;
+    let stem = NAMES.iter().position(|n| n.eq_ignore_ascii_case(stem))?;
+    let ext = EXTENSIONS
+        .iter()
+        .position(|e| e.eq_ignore_ascii_case(ext))?;
+    Some((stem, ext))
+}
+
 /// The name of the folder image in `dir`: `cover`, `folder` or `front` with the extension
 /// `.jpg`, `.jpeg`, `.png` or `.webp`, in any case; the first of those lists when there are several.
 pub fn folder_image(dir: &Path) -> Option<String> {
-    let rank = |name: &str| {
-        let (stem, ext) = name.rsplit_once('.')?;
-        let (stem, ext) = (stem.to_lowercase(), ext.to_lowercase());
-        let stem = NAMES.iter().position(|n| *n == stem)?;
-        let ext = EXTENSIONS.iter().position(|e| *e == ext)?;
-        Some((stem, ext))
-    };
     fs::read_dir(dir)
         .ok()?
         .filter_map(Result::ok)
         .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter_map(|name| Some((rank(&name)?, name)))
+        .filter_map(|name| Some((image_rank(&name)?, name)))
         .filter(|(_, name)| dir.join(name).is_file())
         .min()
         .map(|(_, name)| name)

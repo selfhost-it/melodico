@@ -1,6 +1,10 @@
 //! The answers of the Subsonic API: the envelope `subsonic-response` of Subsonic 1.16.1 and
 //! `OpenSubsonic`, in XML (the default) or JSON, and the error codes. See docs/subsonic.md.
 
+mod search;
+
+pub(super) use search::Search;
+
 use std::time::Duration;
 
 use axum::http::StatusCode;
@@ -122,12 +126,7 @@ pub fn object<const N: usize>(fields: [(&str, Value); N]) -> Payload {
 /// many failed sign-ins with 429 and `Retry-After`, like the rest of melodico.
 pub fn respond(reply: Reply, format: Format) -> Response {
     let retry = reply.as_ref().err().and_then(|error| error.retry_after);
-    let body = render(reply, format);
-    let content_type = match format {
-        Format::Xml => XML_CONTENT_TYPE,
-        Format::Json => "application/json",
-    };
-    let mut response = ([(CONTENT_TYPE, content_type)], body).into_response();
+    let mut response = encoded(render(reply, format), format);
     if let Some(retry) = retry {
         let seconds = (retry.as_secs() + u64::from(retry.subsec_nanos() > 0)).max(1);
         *response.status_mut() = StatusCode::TOO_MANY_REQUESTS;
@@ -136,6 +135,14 @@ pub fn respond(reply: Reply, format: Format) -> Response {
             .insert(RETRY_AFTER, seconds.to_string().parse().expect("digits"));
     }
     response
+}
+
+fn encoded(body: String, format: Format) -> Response {
+    let content_type = match format {
+        Format::Xml => XML_CONTENT_TYPE,
+        Format::Json => "application/json",
+    };
+    ([(CONTENT_TYPE, content_type)], body).into_response()
 }
 
 /// The body of `reply` in `format`.
@@ -166,12 +173,17 @@ fn envelope(reply: Reply) -> Payload {
     root
 }
 
-fn xml(root: &Payload) -> String {
+fn xml_writer() -> Writer<Vec<u8>> {
     let mut writer = Writer::new(Vec::new());
     put(
         &mut writer,
         Event::Decl(BytesDecl::new("1.0", Some("UTF-8"), None)),
     );
+    writer
+}
+
+fn xml(root: &Payload) -> String {
+    let mut writer = xml_writer();
     element(&mut writer, "subsonic-response", root, Some(NAMESPACE));
     String::from_utf8(writer.into_inner()).expect("XML of UTF-8 text")
 }

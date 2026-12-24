@@ -137,17 +137,17 @@ async fn rest(
     let format = Format::parse(params.get("f"));
     let method = uri.path().rsplit('/').next().unwrap_or_default();
     let method = method.strip_suffix(".view").unwrap_or(method);
-    match answer(&state, ip, method, &params, &headers).await {
-        Ok(Answer::File(response)) => response,
+    match answer(&state, ip, method, &params, &headers, format).await {
+        Ok(Answer::Ready(response)) => response,
         Ok(Answer::Payload(payload)) => respond(Ok(payload), format),
         Err(error) => respond(Err(error), format),
     }
 }
 
-/// What a method answers: a payload in the envelope, or a file (a track, an image) as it is.
+/// What a method answers: a payload in the envelope, or a complete HTTP response.
 enum Answer {
     Payload(Payload),
-    File(Response),
+    Ready(Response),
 }
 
 /// The answer to `method`, for the app that `params` sign in from `ip`; `headers` are those of
@@ -158,6 +158,7 @@ async fn answer(
     method: &str,
     params: &Params,
     headers: &HeaderMap,
+    format: Format,
 ) -> Result<Answer, Error> {
     // OpenSubsonic wants it public: an app reads it before it knows how to sign in.
     if method == "getOpenSubsonicExtensions" {
@@ -173,7 +174,13 @@ async fn answer(
         return books::answer(state, &me, method, params, headers).await;
     }
     if let Some(file) = media::answer(state, &me, method, params, headers).await {
-        return file.map(Answer::File);
+        return file.map(Answer::Ready);
+    }
+    if matches!(method, "search2" | "search3") {
+        let user = listener(&me)?;
+        return search::search(state, user, params, method == "search3", format)
+            .await
+            .map(Answer::Ready);
     }
     data(state, &me, key.key_id, method, params, headers)
         .await
@@ -239,8 +246,6 @@ async fn library(
         "getArtistInfo" => info::artist(state, user()?, params, headers, false).await,
         "getArtistInfo2" => info::artist(state, user()?, params, headers, true).await,
         "getAlbumInfo" | "getAlbumInfo2" => info::album(state, user()?, params, headers).await,
-        "search2" => search::search(state, user()?, params, false).await,
-        "search3" => search::search(state, user()?, params, true).await,
         "getPlaylists" => playlists::list(state, user()?).await,
         "getPlaylist" => playlists::show(state, user()?, params).await,
         "createPlaylist" => playlists::create(state, me, params).await,

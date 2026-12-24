@@ -162,3 +162,51 @@ async fn late_mp3_chapter_markers_leave_the_intro_seekable_in_each_file() {
     assert_eq!(chapter.file_id, detail.files[1].id);
     assert_eq!(detail.chapters[3].start_ms, second_start + 7000);
 }
+
+#[tokio::test]
+async fn moving_a_chapter_marker_preserves_per_user_completion() {
+    let root = tempfile::tempdir().unwrap();
+    encode(&root.path().join("01.flac"), 130, None);
+    let file = root.path().join("02.mp3");
+    let encode_chapters = |boundary: i64| {
+        let metadata = root.path().join("chapters.txt");
+        fs::write(
+            &metadata,
+            format!(
+                ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND={boundary}\ntitle=First\n\
+                [CHAPTER]\nTIMEBASE=1/1000\nSTART={boundary}\nEND=9000\ntitle=Second\n"
+            ),
+        )
+        .unwrap();
+        encode(&file, 9, Some(&metadata));
+    };
+    encode_chapters(4000);
+    let (_data, db) = temp_db().await;
+    let jobs = scan(&db, root.path()).await;
+    let before = audiobooks::detail(&db, 1, 1).await.unwrap();
+    let position = before.files[0].duration_ms + 5000;
+    let listeners = [(1, true), (2, false)];
+    for (user, auto_finish) in listeners {
+        let saved = audiobooks::save(&db, user, 1, position, auto_finish, None)
+            .await
+            .unwrap();
+        assert_eq!((saved.chapter_idx, saved.finished), (2, auto_finish));
+        let note = bookmarks::create(&db, user, 1, position, None)
+            .await
+            .unwrap();
+        assert_eq!(note.chapter_idx, 2);
+    }
+
+    fs::remove_file(&file).unwrap();
+    encode_chapters(6000);
+    assert_eq!(finished(&db, &jobs).await, "done");
+    for (user, auto_finish) in listeners {
+        let after = audiobooks::detail(&db, user, 1).await.unwrap();
+        assert_eq!(after.book.duration_ms, before.book.duration_ms);
+        let saved = after.book.progress.unwrap();
+        assert_eq!((saved.position_ms, saved.chapter_idx), (position, 1));
+        let notes = bookmarks::list(&db, user, 1).await.unwrap();
+        assert_eq!((notes[0].position_ms, notes[0].chapter_idx), (position, 1));
+        assert_eq!(saved.finished, auto_finish);
+    }
+}
