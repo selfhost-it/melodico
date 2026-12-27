@@ -132,7 +132,7 @@ test('the rules name a genre and an artist that have no tracks now', async ({ pa
   expect(made.status()).toBe(201);
   // The lists of the library hold only what has tracks.
   await page.route('**/api/genres', (route) => route.fulfill({ json: [] }));
-  await page.route('**/api/artists?**', (route) => route.fulfill({ json: { items: [] } }));
+  await page.route('**/api/smart/artists', (route) => route.fulfill({ json: [] }));
   await page.goto(`/playlists/${(await made.json()).id}`);
   await expect(
     page.getByRole('list', { name: 'Regole della playlist' }).getByRole('listitem')
@@ -140,8 +140,16 @@ test('the rules name a genre and an artist that have no tracks now', async ({ pa
   await checkA11y(page);
 
   await editRules(page).click();
-  const value = (n: number) => page.getByRole('combobox', { name: `Valore della regola ${n}` });
+  const value = (n: number) => page.getByRole('button', { name: `Valore della regola ${n}` });
   await expect(value(1)).toContainText(genre.name);
   await expect(value(2)).toContainText(artist.name);
+  await expect(value(2)).toContainText('non disponibile');
+  await value(2).click();
+  const dialog = page.getByRole('dialog');
+  const box = dialog.getByRole('checkbox', { name: artist.name });
+  await expect(box).toBeChecked();
+  await box.uncheck();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Salva playlist smart' })).toBeDisabled();
   await checkA11y(page);
 });

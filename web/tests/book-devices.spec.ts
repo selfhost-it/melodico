@@ -160,6 +160,57 @@ test('the undo of a chapter is where the other device goes on, and the first one
   await expect(play(phone, 'Pausa')).toBeVisible();
   await phone.context().close();
 });
+
+test('a silent book at 100 seconds restarts and saves while Pause stays visible', async ({
+  page,
+  browserName
+}) => {
+  const { book, path, saved, place } = await openRoad(page, browserName);
+  await setProgress(page, book.id, 100_000);
+  // Stop the real media clock once, without telling the player about a pause or error.
+  // The next attempt uses the same browser audio element without interference.
+  await page.addInitScript(() => {
+    const Original = window.Audio;
+    let stalled = false;
+    window.Audio = function (src?: string) {
+      const audio = new Original(src);
+      audio.addEventListener('playing', () => {
+        if (stalled || !audio.src.includes('/audiobooks/')) return;
+        stalled = true;
+        audio.addEventListener('pause', (event) => event.stopImmediatePropagation(), {
+          once: true,
+          capture: true
+        });
+        audio.pause();
+        document.documentElement.dataset.bookStalled = 'true';
+        audio.addEventListener(
+          'playing',
+          () => (document.documentElement.dataset.bookResumed = 'true'),
+          { once: true }
+        );
+      });
+      return audio;
+    } as unknown as typeof Audio;
+  });
+  await page.goto(path);
+  const started = saved(page);
+  await play(page, /^Riprendi · cap\. 3/).click();
+  expect(await (await started).json()).toMatchObject({ position_ms: 100_000, chapter_idx: 2 });
+  await expect(page.locator('html')).toHaveAttribute('data-book-stalled', 'true');
+  await expect(play(page, 'Pausa')).toBeVisible();
+  expect((await place()).position_ms).toBe(100_000);
+  await expect(page.locator('html')).toHaveAttribute('data-book-resumed', 'true', {
+    timeout: 25_000
+  });
+  await expect(play(page, 'Pausa')).toBeVisible();
+  await expect
+    .poll(async () => (await place()).position_ms, { timeout: 20_000 })
+    .toBeGreaterThan(100_000);
+  expect((await place()).position_ms).toBeLessThan(125_000);
+  await expect(told(page)).toBeHidden();
+  await checkA11y(page);
+});
+
 test('a book that plays when a scan finds its first file again keeps its place', async ({
   page,
   browserName

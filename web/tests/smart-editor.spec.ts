@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { newUser } from './accounts';
 import { checkA11y, expect, test } from './fixtures';
+import { trackId } from './library';
 
 // The rules editor of the smart playlists. In Italian.
 test.use({ locale: 'it-IT' });
@@ -151,4 +152,95 @@ test('the rules change from the keyboard, the preview follows, and the playlist 
   await expect(page).toHaveURL(/\/playlists\/\d+$/);
   await expect(heading(page)).toHaveText('Brevi e nuovi');
   await expect(page.getByRole('main').getByText('SMART', { exact: true })).toBeVisible();
+});
+
+test('favorites in a genre become live rules beyond the first page of Tracks', async ({ page }) => {
+  await newUser(page, 'smart-tracks');
+  const favorite = async (title: string) => {
+    const id = await trackId(page, title);
+    expect((await page.request.put('/api/favorites/track/' + id, { headers: origin })).ok()).toBe(
+      true
+    );
+    return id;
+  };
+  // Three rock favorites from the same album, one disabled. Blu is Ambient.
+  await favorite('Est');
+  await favorite('Ovest');
+  const off = await favorite('Zenit');
+  expect((await page.request.put('/api/disabled-tracks/' + off, { headers: origin })).ok()).toBe(
+    true
+  );
+  await favorite('Blu');
+  const created: unknown[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/api/playlists')) created.push(r.postDataJSON());
+  });
+
+  // Shorten the first real page and withhold the cursor to prevent prefetching a second row.
+  const pages: string[] = [];
+  page.on('request', (r) => {
+    if (new URL(r.url()).pathname === '/api/tracks') pages.push(r.url());
+  });
+  await page.route(
+    (url) => url.pathname === '/api/tracks' && url.searchParams.has('genre'),
+    async (route) => {
+      const url = new URL(route.request().url());
+
+      url.searchParams.set('limit', '1');
+      const response = await route.fetch({ url: url.href });
+      const body = await response.json();
+      expect(body.total).toBe(3);
+      expect(body.next).toBeTruthy();
+      await route.fulfill({ response, json: { ...body, next: null } });
+    }
+  );
+  await page.goto('/tracks');
+  const status = page.getByRole('group', { name: 'Filtra per stato' });
+  await status.getByRole('button', { name: /^Preferiti/ }).click();
+  await expect(page).toHaveURL('/tracks?status=favorites');
+  await page.getByRole('combobox', { name: /^Genere/ }).click();
+  await page.getByRole('option', { name: 'Rock', exact: true }).click();
+  await expect(page.getByRole('table', { name: 'Brani' })).toHaveAttribute('aria-rowcount', '2');
+  const genre = Number(new URL(page.url()).searchParams.get('genre'));
+  pages.length = 0;
+  expect(genre).toBeGreaterThan(0);
+  const smart = {
+    v: 1,
+    match: 'all',
+    order: 'artist_album',
+    limit: null,
+    rules: [
+      { field: 'favorite', op: 'is', value: true },
+      { field: 'genre', op: 'is', value: genre }
+    ]
+  };
+  const preview = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/smart/preview');
+  await page.getByRole('button', { name: 'Salva come playlist smart' }).press('Enter');
+  const request = await preview;
+  expect(request.postDataJSON()).toEqual(smart);
+  expect(new URL(request.url()).searchParams.get('limit')).toBe('40');
+  await expect(rules(page)).toHaveCount(2);
+  await expect(selected(page)).toHaveText('2');
+  await expect(previewRows(page)).toHaveCount(3);
+  await expect(previewRows(page).nth(1)).toContainText('Est');
+  await expect(previewRows(page).nth(2)).toContainText('Ovest');
+  expect(pages).toHaveLength(0);
+  expect(created).toEqual([]);
+  await checkA11y(page);
+  await page.getByRole('button', { name: 'Rinomina' }).click();
+  await page.getByRole('textbox', { name: 'Nome della playlist' }).fill('Dalla bussola');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Salva playlist smart' }).press('Enter');
+  await expect(page).toHaveURL(/\/playlists\/\d+$/);
+  expect(created).toEqual([{ name: 'Dalla bussola', smart }]);
+  const titles = page
+    .getByRole('table', { name: 'Brani della playlist' })
+    .locator('[data-index] .name');
+  await expect(titles).toHaveText(['Est', 'Ovest']);
+  await favorite('Nadir');
+  await page.reload();
+  await expect(heading(page)).toHaveText('Dalla bussola');
+  await expect(titles).toHaveText(['Est', 'Ovest', 'Nadir']);
+  expect(created).toHaveLength(1);
+  await checkA11y(page);
 });

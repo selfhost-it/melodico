@@ -1,6 +1,6 @@
 <script lang="ts" generics="T">
   import { createVirtualizer } from '@tanstack/svelte-virtual';
-  import { tick, untrack, type Snippet } from 'svelte';
+  import { onDestroy, tick, untrack, type Snippet } from 'svelte';
   import { columnsFor } from './grid';
   import { focusedIndex, nextIndex, tabStop } from './keys';
   import { followList, getPageScroller } from './scroller';
@@ -51,10 +51,30 @@
     if (page?.el && box) return followList(page.el, box, (px) => (offset = px));
   });
   let width = $state(0);
+  // Watch a block with no rows in it. Neither a change in the column count nor
+  // a new page of items can change its height during observer delivery.
+  let initial = true;
+  let frame = 0;
+  function resize(next: number) {
+    // The binding reads once at mount, before paint and outside observer delivery.
+    // The first rows and the scroll range need the real column count immediately.
+    if (initial) {
+      initial = false;
+      width = next;
+      return;
+    }
+    cancelAnimationFrame(frame);
+    if (next !== width) frame = requestAnimationFrame(() => (width = next));
+  }
+  onDestroy(() => cancelAnimationFrame(frame));
+
   const cols = $derived(columns ? columns(width, gap) : columnsFor(width, minWidth, gap));
   const cell = $derived(width ? (width - gap * (cols - 1)) / cols : minWidth);
   const rowHeight = $derived(Math.ceil(cell * aspect + captionHeight + rowGap));
   const rows = $derived(Math.ceil(items.length / cols));
+  // The virtualizer starts with no rows. Reserve the real scroll range before
+  // the first layout read on Back, or the browser clamps the page to the intro.
+  const height = $derived(rows * rowHeight);
 
   const virtualizer = createVirtualizer<HTMLElement, HTMLDivElement>({
     count: 0,
@@ -67,9 +87,10 @@
 
   $effect(() => {
     const el = scroller ?? null;
+    const size = rowHeight;
     const options = {
       count: rows,
-      estimateSize: () => rowHeight,
+      estimateSize: () => size,
       getScrollElement: () => el,
       scrollMargin: offset,
       // A row aligned to the top leaves a little room below the bar.
@@ -121,13 +142,14 @@
   }
 </script>
 
-<div class={page ? 'in-page' : 'scroller'} bind:this={box} bind:clientWidth={width}>
+<div class={page ? 'in-page' : 'scroller'} bind:this={box}>
+  <div class="measure" aria-hidden="true" bind:clientWidth={null, resize}></div>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
     role="list"
     aria-label={label}
     class="inner"
-    style:height="{$virtualizer.getTotalSize()}px"
+    style:height="{height}px"
     {onkeydown}
     {onfocusin}
   >
@@ -160,6 +182,10 @@
   /* A scroll lays out the rows alone, not the page around them. */
   .in-page {
     contain: layout;
+  }
+
+  .measure {
+    height: 0;
   }
 
   .inner {

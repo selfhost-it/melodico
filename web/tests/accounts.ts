@@ -65,7 +65,7 @@ export async function listener(
   page: Page,
   prefix: string,
   browserName: string,
-  role?: 'admin' | 'user'
+  role?: 'admin' | 'user' | 'listener'
 ): Promise<number[]> {
   const username = await newUser(page, prefix, role);
   const ids = await Promise.all(titles.map((title) => trackId(page, title)));

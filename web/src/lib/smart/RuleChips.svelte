@@ -33,6 +33,8 @@
   }
 
   li {
+    min-width: 0;
+    overflow-wrap: anywhere;
     padding: var(--space-1) var(--space-3);
     border: 1px solid var(--white-12);
     border-radius: var(--radius-full);

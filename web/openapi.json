@@ -6826,6 +6826,40 @@
         }
       }
     },
+    "/api/smart/artists": {
+      "get": {
+        "tags": [
+          "playlists"
+        ],
+        "summary": "Artists available to smart rules, including guests and artists on compilations.",
+        "operationId": "smart_artists",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Named"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/smart/preview": {
       "post": {
         "tags": [
@@ -7356,6 +7390,54 @@
           },
           "503": {
             "description": "Every transcode slot is taken (try again after Retry-After), or the user's maximum quality needs ffmpeg and there is none"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tracks/{id}/waveform": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "summary": "One calculation at a time for the server. Closing the panel leaves a running\njob to finish and save its result for the next listener.",
+        "operationId": "tracks_waveform",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Waveform"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Music library unavailable to this user"
+          },
+          "404": {
+            "description": "Missing track"
           },
           "default": {
             "description": "An error: 4xx or 5xx, with its code",
@@ -14456,13 +14538,25 @@
             "type": "string"
           },
           "value": {
-            "type": [
-              "integer",
-              "boolean",
-              "string",
-              "null"
+            "oneOf": [
+              {
+                "type": [
+                  "integer",
+                  "boolean",
+                  "string",
+                  "null"
+                ]
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 50,
+                "minItems": 1
+              }
             ],
-            "description": "An integer, a bool or a string, by field; null for `plays` `never`."
+            "description": "An integer, bool or string by field, null for plays never, or 1 to 50 ids for genre and artist."
           }
         },
         "additionalProperties": false
@@ -14912,6 +15006,26 @@
           "off",
           "failed"
         ]
+      },
+      "Waveform": {
+        "type": "object",
+        "required": [
+          "bars"
+        ],
+        "properties": {
+          "bars": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "The 56 RMS levels from 0 to 100 relative to the loudest bar, or null if unavailable."
+          }
+        }
       },
       "Week": {
         "type": "object",

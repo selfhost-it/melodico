@@ -81,8 +81,10 @@ it('keeps the paused position and the next save after automatic completion', asy
   const resumed = player.audio as unknown as FakeAudio;
   expect(resumed.currentTime).toBe(510);
   resumed.emit('playing');
-  resumed.at(resumed.currentTime + 15);
-  await vi.advanceTimersByTimeAsync(15_000);
+  for (let i = 0; i < 3; i++) {
+    resumed.at(resumed.currentTime + 5);
+    await vi.advanceTimersByTimeAsync(5000);
+  }
   expect(saves).toEqual([510_000, 510_000, 525_000]);
   expect(detail.book.progress?.finished).toBe(true);
 });
@@ -313,7 +315,7 @@ it('disconnects page, audio and timer callbacks even during a deferred seek', as
   player.play(fakeBook(), 0);
   const media = player.audio as unknown as FakeAudio;
   media.emit('playing');
-  expect(vi.getTimerCount()).toBe(1);
+  expect(vi.getTimerCount()).toBe(2); // Progress saves and stall detection.
   media.readyState = 0;
   player.seek(1000);
   await Promise.resolve();

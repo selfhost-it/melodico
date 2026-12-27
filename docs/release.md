@@ -12,6 +12,7 @@ melodico follows [SemVer](https://semver.org): the MVP is `0.1.0`, v1 is `1.0.0`
 | `Cargo.lock` | Refreshed with each release |
 | `web/package.json` | `version`: set with each release |
 | `deploy/docker-compose.yml` | The image `slfhst/melodico:<version>`: set with each version that the pipeline publishes (`x.y.z`, `x.y.z-rc.N`); a `-dev` version leaves the last one |
+| `deploy/install.sh` | `version` selects the same published version as the Compose file |
 | Nix package | Reads `workspace.package.version` from `Cargo.toml`: nothing to edit |
 | `melodico --version`, `/healthz`, exports | Compiled in from Cargo |
 
@@ -72,7 +73,10 @@ and its package:
    The tag of the version itself stays, so that installs pinned to it keep working and can be upgraded on
    purpose. An install that follows `:latest` and already started a version that migrated its database
    cannot start the older one: see [upgrade.md](upgrade.md#going-back).
-3. A vulnerability also gets a GitHub security advisory ([SECURITY.md](../SECURITY.md)), published with the
+3. Until the fix is published, the [Linux installer](deployment/linux.md) on `main` still
+   selects the withdrawn version. For a new installation use `--version` with the previous
+   good release. The installer refuses downgrades.
+4. A vulnerability also gets a GitHub security advisory ([SECURITY.md](../SECURITY.md)), published with the
    fixed version. Only when the image itself does harm, delete that version from the package settings of
    GHCR and from the tags of `slfhst/melodico` on Docker Hub, and say so in the advisory.
 

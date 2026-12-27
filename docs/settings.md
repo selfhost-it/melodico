@@ -194,7 +194,7 @@ In Monitoring, open **How to configure** on an unconfigured service or **Guide**
 one. The panel opens on that service. Use the arrow keys to switch services, or Escape to close
 the panel and return to the original button.
 
-Choose Docker Compose or NixOS to see the environment file and restart command. Copy the example
+Choose Docker Compose, Linux (systemd) or NixOS to see the environment file and restart command. Copy the example
 into that file and replace the placeholders there. Variable names come from the server. Optional
 proxy credentials for Ollama start commented out. For Authentik, register the redirect URI shown
 in the guide. It uses `public_url` or, if absent, the address currently open in the browser.

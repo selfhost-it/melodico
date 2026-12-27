@@ -20,10 +20,13 @@ it('keeps book time across internal chapters, saves every 15s, on pause and dirt
   player.play(detail, 0);
   media.emit('playing');
   await player.settled();
+  // Keep the stream moving between saves. Ten seconds of silence would start recovery.
+  media.at(5);
+  await vi.advanceTimersByTimeAsync(7500);
   media.at(10);
   expect(player.chapter?.idx).toBe(1);
   expect(media.plays).toBe(1);
-  await vi.advanceTimersByTimeAsync(15000);
+  await vi.advanceTimersByTimeAsync(7500);
   expect(saves()).toEqual([
     [0, false, false],
     [10000, false, true]
@@ -106,8 +109,9 @@ it('keeps the last position of a stream cut by the server, not the end of the bo
   // WebKit puts a failed element back at 0.
   media.currentTime = 0;
   media.fail(2);
+  expect(player.playing).toBe(true);
+  player.pause();
   await player.settled();
-  expect(player.playing).toBe(false);
   expect(player.position).toBe(12000);
   expect(save.mock.calls.map(([, position]) => position)).toEqual([12000]);
 });
@@ -208,8 +212,10 @@ it('saves a chapter chosen while a finished book is heard again', async () => {
   const { player, media, short, saved } = setupShort(true);
   player.play(short);
   media.emit('playing');
+  media.at(4);
+  await vi.advanceTimersByTimeAsync(7500);
   media.at(8);
-  await vi.advanceTimersByTimeAsync(15000);
+  await vi.advanceTimersByTimeAsync(7500);
   // The chapters in the player come with the detail read at Play, whose place is the end.
   player.play(player.detail!, 10000);
   await Promise.resolve();

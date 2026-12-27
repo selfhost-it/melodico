@@ -201,3 +201,157 @@ async fn the_preview_counts_the_tracks_of_each_rule_and_suggests_a_name() {
     assert_eq!(body["error"]["details"][0]["message"], "unknown field");
     app.stop().await;
 }
+
+#[tokio::test]
+async fn multi_value_rules_union_credits_then_apply_the_owners_rating() {
+    let app = TestApp::start().await;
+    load(&app.db).await;
+    let (anna_id, anna) = app.user("anna", "user").await;
+    let (_, bruno) = app.user("bruno", "listener").await;
+    for (id, rating) in [(1, 5), (2, 3), (3, 4)] {
+        rate(&app.db, anna_id, "track", id, rating).await;
+    }
+    let rules = smart(json!([
+        {"field":"artist","op":"is","value":[2,1]},
+        {"field":"rating","op":"gte","value":4}
+    ]));
+    let path = "/api/smart/preview";
+    let (status, preview) = send(&app, &anna, M::POST, path, Some(rules.clone())).await;
+    assert_eq!(status, 200);
+    assert_eq!(preview["hits"], json!([3, 2]));
+    assert_eq!(preview["total"], 2);
+    assert_eq!(
+        preview["name"]["it"],
+        "Nina Simone o Miles Davis da 4 stelle"
+    );
+    assert_eq!(
+        preview["name"]["en"],
+        "Nina Simone or Miles Davis, 4 stars and up"
+    );
+
+    let body = json!({"name":"Best","smart":rules});
+    let (_, page) = send(&app, &anna, M::POST, "/api/playlists", Some(body)).await;
+    assert_eq!(ids(&page), [3, 1]);
+    assert_eq!(page["smart"]["rules"], rules["rules"]);
+    assert_eq!(page["rule_artists"].as_array().unwrap().len(), 2);
+    let path = format!("/api/playlists/{}", page["id"]);
+    send(&app, &anna, M::PATCH, &path, Some(json!({"shared":true}))).await;
+    assert_eq!(
+        ids(&send(&app, &bruno, M::GET, &path, None).await.1),
+        [3, 1]
+    );
+    let (status, copy) = send(&app, &anna, M::POST, &format!("{path}/copy"), None).await;
+    assert_eq!(status, 201);
+    assert_eq!(ids(&copy), [3, 1]);
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn multi_value_counts_each_track_once_and_excludes_any_match() {
+    let app = TestApp::start().await;
+    load(&app.db).await;
+    let (_, anna) = app.user("anna", "user").await;
+    let path = "/api/smart/preview";
+    let rules = smart(json!([
+        {"field":"genre","op":"is","value":[2,1]},
+        {"field":"artist","op":"not","value":[2,3]}
+    ]));
+    let (status, preview) = send(&app, &anna, M::POST, path, Some(rules)).await;
+    assert_eq!(status, 200);
+    assert_eq!(preview["name"]["it"], "Soul o Jazz · smart");
+    assert_eq!(preview["hits"], json!([3, 1]));
+    assert_eq!(preview["total"], 1);
+    assert_eq!(preview["tracks"][0]["id"], 2);
+
+    let rules = smart(json!([
+        {"field":"artist","op":"is","value":[3,1,2]},
+        {"field":"genre","op":"not","value":[2,99]}
+    ]));
+    let (_, preview) = send(&app, &anna, M::POST, path, Some(rules)).await;
+    assert_eq!(preview["hits"], json!([3, 2]));
+    assert_eq!(preview["name"]["en"], "John Coltrane and 2 more · smart");
+    assert_eq!(preview["name"]["it"], "John Coltrane e altri 2 · smart");
+    let single = smart(json!([{"field":"genre","op":"is","value":[1]}]));
+    let body = json!({"name":"Jazz","smart":single});
+    let (_, page) = send(&app, &anna, M::POST, "/api/playlists", Some(body)).await;
+    assert_eq!(page["smart"]["rules"][0]["value"], 1);
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn multi_value_choices_include_guests_and_track_only_artists() {
+    let app = TestApp::start().await;
+    load(&app.db).await;
+    let (_, anna) = app.user("anna", "user").await;
+    sqlx::query("UPDATE artists SET album_count = 0 WHERE id = 2")
+        .execute(app.db.write())
+        .await
+        .unwrap();
+    let (status, choices) = send(&app, &anna, M::GET, "/api/smart/artists", None).await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        choices,
+        json!([
+            {"id":3,"name":"John Coltrane"},
+            {"id":1,"name":"Miles Davis"},
+            {"id":2,"name":"Nina Simone"}
+        ])
+    );
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn multi_value_unreadable_rules_do_not_hide_other_playlists() {
+    let app = TestApp::start().await;
+    load(&app.db).await;
+    let (_, anna) = app.user("anna", "user").await;
+    let path = "/api/playlists";
+    for name in ["Good", "Invalid", "Unknown"] {
+        let body = json!({"name":name,"smart":smart(json!([]))});
+        let (status, _) = send(&app, &anna, M::POST, path, Some(body)).await;
+        assert_eq!(status, 201);
+    }
+    sqlx::query("UPDATE playlists SET rules = CASE name WHEN 'Invalid' THEN '{}' ELSE json_set(rules, '$.v', 2) END WHERE name <> 'Good'")
+        .execute(app.db.write()).await.unwrap();
+    let (status, list) = send(&app, &anna, M::GET, path, None).await;
+    assert_eq!(status, 200);
+    let rows = list.as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    for row in rows {
+        if row["name"] == "Good" {
+            assert_eq!(row["track_count"], 3);
+        } else {
+            assert_eq!(row["track_count"], 0);
+            assert_eq!(row["duration_ms"], 0);
+        }
+    }
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn multi_value_duplicate_ids_keep_the_first_occurrence_in_preview_and_storage() {
+    let app = TestApp::start().await;
+    load(&app.db).await;
+    let (_, anna) = app.user("anna", "user").await;
+    let preview = "/api/smart/preview";
+    let rules = smart(json!([{"field":"genre","op":"is","value":[1,1]}]));
+    let (status, shown) = send(&app, &anna, M::POST, preview, Some(rules.clone())).await;
+    assert_eq!(status, 200);
+    assert_eq!(shown["name"]["it"], "Jazz · smart");
+    assert_eq!(shown["hits"], json!([3]));
+    let body = json!({"name":"Jazz","smart":rules});
+    let (status, page) = send(&app, &anna, M::POST, "/api/playlists", Some(body)).await;
+    assert_eq!(status, 201);
+    assert_eq!(page["smart"]["rules"][0]["value"], 1);
+
+    let path = format!("/api/playlists/{}", page["id"]);
+    let rules = smart(json!([{"field":"artist","op":"is","value":[2,1,2]}]));
+    let (_, shown) = send(&app, &anna, M::POST, preview, Some(rules.clone())).await;
+    assert_eq!(shown["name"]["en"], "Nina Simone or Miles Davis · smart");
+    let edit = json!({"smart":rules});
+    let (status, _) = send(&app, &anna, M::PATCH, &path, Some(edit)).await;
+    assert_eq!(status, 204);
+    let (_, page) = send(&app, &anna, M::GET, &path, None).await;
+    assert_eq!(page["smart"]["rules"][0]["value"], json!([2, 1]));
+    app.stop().await;
+}

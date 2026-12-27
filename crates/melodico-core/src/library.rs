@@ -12,6 +12,7 @@ pub mod page;
 pub mod plays;
 pub mod tracks;
 pub mod user_data;
+pub mod waveform;
 
 use serde::Serialize;
 

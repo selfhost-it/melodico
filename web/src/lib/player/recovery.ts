@@ -3,6 +3,12 @@ import { FIRST_DELAY, LAST_DELAY } from '../api/events.svelte';
 /** A request without an answer, or a stream that stops, is lost after this long: nothing else may tell. */
 export const TIMEOUT = 10_000;
 
+/**
+ * `MediaError.MEDIA_ERR_DECODE`: the audio itself is broken, or, in Safari, the stream failed after its metadata
+ * for any reason, a lost network included.
+ */
+export const DECODE_ERROR = 3;
+
 /** `kind`: what the server sends, `original` or a transcode; null for a track that cannot play. */
 type Found = { kind: string | null; waited: boolean };
 
@@ -22,7 +28,7 @@ export class Recovery {
   }
 
   /** What the server says of the stream `url`, and whether that took a wait. Undefined once stopped. */
-  async find(url: string): Promise<Found | undefined> {
+  async find(url: string, retryAfter = 0): Promise<Found | undefined> {
     this.stop();
     const { signal } = (this.#asking = new AbortController());
     let round = new AbortController();
@@ -30,8 +36,13 @@ export class Recovery {
     signal.addEventListener('abort', next);
     // This also ends a request that left before the network was back.
     addEventListener('online', next, { signal });
+    if (retryAfter > 0) {
+      await sleep(retryAfter, signal);
+      if (signal.aborted) return;
+      round = new AbortController();
+    }
     let delay = FIRST_DELAY;
-    for (let waited = false; ; waited = true) {
+    for (let waited = retryAfter > 0; ; waited = true) {
       const answer = await this.#ask(url, round.signal);
       if (signal.aborted) return;
       if (typeof answer !== 'number') {
@@ -39,7 +50,8 @@ export class Recovery {
         this.stop();
         return { kind: answer, waited };
       }
-      await sleep(answer || delay, round.signal);
+      // Coming online ends a network backoff, never the server's Retry-After.
+      await sleep(answer || delay, answer > 0 ? signal : round.signal);
       if (signal.aborted) return;
       // An answer, or a network that is back, starts the waits again from the first.
       delay = answer || round.signal.aborted ? FIRST_DELAY : Math.min(delay * 2, LAST_DELAY);
@@ -71,10 +83,41 @@ export class Recovery {
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((done) => {
     if (signal.aborted) return done();
-    const timer = setTimeout(done, ms);
-    signal.addEventListener('abort', () => {
+    const timer = setTimeout(finish, ms);
+    function finish() {
+      signal.removeEventListener('abort', finish);
       clearTimeout(timer);
       done();
-    });
+    }
+    signal.addEventListener('abort', finish);
   });
+}
+
+/** WebKit may report neither an error nor any more data when a connection ends. */
+export class Silence {
+  #timer?: ReturnType<typeof setTimeout>;
+  #attempts = 0;
+
+  stop() {
+    clearTimeout(this.#timer);
+  }
+
+  /** A new selection, a Play or sound from an element starts the waits over. */
+  reset() {
+    this.#attempts = 0;
+  }
+
+  watch(audio: Pick<HTMLMediaElement, 'currentTime' | 'readyState'>, broke: () => void) {
+    this.stop();
+    const at = audio.currentTime;
+    // ffmpeg has 30 seconds for its first data, and Safari tells of none before the metadata.
+    // With twice the time at each attempt even a slow start can play.
+    const slow = !audio.readyState && navigator.onLine;
+    const wait = (slow ? LAST_DELAY : TIMEOUT) * 2 ** this.#attempts;
+    this.#timer = setTimeout(() => {
+      if (audio.currentTime !== at) return this.watch(audio, broke);
+      this.#attempts++;
+      broke();
+    }, wait);
+  }
 }

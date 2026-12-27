@@ -242,7 +242,7 @@ fn every_key_can_be_set_from_the_environment() {
 fn an_invalid_value_names_its_key_and_the_reason() {
     for (name, value, expected) in [
         ("MELODICO_LISTEN", "nowhere", "listen"),
-        ("MELODICO_DATA_DIR", "", "data_dir: must not be empty"),
+        ("MELODICO_DATA_DIR", "\"\"", "data_dir: must not be empty"),
         ("MELODICO_PUBLIC_URL", "musica.example.org", "public_url"),
         (
             "MELODICO_PUBLIC_URL",

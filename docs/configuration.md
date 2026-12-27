@@ -34,6 +34,8 @@ given but missing is an error, and so is an unknown key.
 
 - Every key has a variable: `MELODICO_` and the key in upper case, with `__` between nested keys:
   `MELODICO_LISTEN`, `MELODICO_LOG__FORMAT`, `MELODICO_OIDC__CLIENT_ID`.
+- Leave a variable empty to keep the value from the file or the default. This also applies to
+  `MELODICO_CONFIG=`, which leaves the choice of file to `--config` or the default path.
 - `MELODICO_LOG` is short for `MELODICO_LOG__LEVEL`.
 - Values are read like TOML values: `3` is a number, `true` a boolean, and a list is written
   `["10.0.0.0/8", "fd00::/8"]`. Text made only of digits must be quoted to stay text:
@@ -205,12 +207,16 @@ To make a key: `head -c 32 /dev/urandom | base64 > melodico-master-key`.
 
 ### `ffmpeg_path`
 
-The ffmpeg program, for transcoding. A bare name is looked up in `PATH`. At start melodico checks that ffmpeg and ffprobe answer `-version` and that ffmpeg has the encoders `libmp3lame` and `libopus`; otherwise transcoding is off, tracks play as their original files, the log has a warning with the reason and `GET /api/server/info` gives `transcoding` false ([streaming.md](streaming.md#transcoding)).
+The ffmpeg program for transcoding and track waveforms. A bare name is looked up in `PATH`. At start melodico checks that ffmpeg and ffprobe answer `-version` and that ffmpeg has the encoders `libmp3lame` and `libopus`; otherwise transcoding is off, tracks play as their original files, the log has a warning with the reason and `GET /api/server/info` gives `transcoding` false ([streaming.md](streaming.md#transcoding)).
 
 - Type: path
 - Default: `ffmpeg`
 - Environment: `MELODICO_FFMPEG_PATH`
 - Example: `ffmpeg_path = "/usr/bin/ffmpeg"`
+
+The [music panel waveform](streaming.md#track-waveforms) also uses this executable.
+Without ffmpeg or its `astats` filter the progress bars stay low and seeking still works.
+Waveforms use a separate queue and consume no transcode slots.
 
 ### `ffprobe_path`
 

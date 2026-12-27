@@ -27,6 +27,7 @@ const NOT_USER_DATA: &[&str] = &[
     "genres",
     "albums",
     "tracks",
+    "track_waveforms",
     "audiobooks",
     "audiobook_files",
     "audiobook_authors",

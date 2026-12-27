@@ -326,3 +326,47 @@ async fn the_tracks_come_as_the_reader_sees_them_in_order() {
         "the missing track is left out"
     );
 }
+
+#[tokio::test]
+async fn rediscoveries_exclude_never_played_and_the_entire_recent_period_for_each_owner() {
+    let (_dir, db) = library().await;
+    let rediscoveries = |days: i64| {
+        smart(
+            "all",
+            json!([
+                {"field":"plays","op":"gte","value":1},
+                {"field":"last_played","op":"not_within","value":days}
+            ]),
+            "rating",
+            None,
+        )
+    };
+    let week = rediscoveries(7);
+    assert_eq!(ids(&db, 1, &rediscoveries(90)).await, [4]);
+    assert_eq!(ids(&db, 2, &rediscoveries(90)).await, Vec::<i64>::new());
+    assert_eq!(
+        ids(&db, 1, &week).await,
+        [4, 5],
+        "including an unrated track"
+    );
+    assert_eq!(ids(&db, 2, &week).await, [3]);
+
+    sqlx::query("INSERT INTO plays (user_id, track_id, played_at, listened_ms, source) VALUES (1, 2, ?, 1000, 'web')")
+        .bind(NOW - 7 * 86_400)
+        .execute(db.write())
+        .await
+        .unwrap();
+    assert_eq!(
+        ids(&db, 1, &week).await,
+        [4, 5],
+        "exactly seven days is still recent"
+    );
+    let later = Context {
+        now: NOW + 1,
+        ..ctx(1)
+    };
+    assert_eq!(
+        evaluate(&db, later, &week, 0, 100).await.unwrap().ids,
+        [4, 2, 5]
+    );
+}

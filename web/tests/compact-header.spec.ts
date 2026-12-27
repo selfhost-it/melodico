@@ -344,3 +344,36 @@ test.describe('on a phone', () => {
     await checkA11y(page);
   });
 });
+
+for (const view of ['grid', 'list']) {
+  test(`a late summary moves the list but keeps letter jumps aligned, view ${view}`, async ({
+    page,
+    browserName
+  }) => {
+    await newUser(page, `summary-${browserName}`);
+    await longLibrary(page);
+    const release = await hold(page, '**/api/library/summary');
+    const focused = page.locator('[data-index]:focus-within');
+    const jump = async () => {
+      const index = page.getByRole('navigation', { name: 'Indice alfabetico' });
+      await index.getByRole('button', { name: 'T', exact: true }).click();
+      await expect(focused).toHaveAttribute('data-index', String(19 * 24));
+      await expectFocusBelowBar(page);
+      return (await focused.boundingBox())!.y;
+    };
+
+    let before: number;
+    try {
+      await page.goto(`/albums?sort=title&view=${view}`);
+      await expect(chips(page).getByRole('button')).toHaveCount(genres.length + 1);
+      before = await jump();
+      await page.keyboard.press('Home');
+      await expect(focused).toHaveAttribute('data-index', '0');
+    } finally {
+      release();
+    }
+    await expect(page.getByRole('definition').first()).toHaveText('624');
+    expect(Math.abs((await jump()) - before)).toBeLessThanOrEqual(1);
+    await checkA11y(page);
+  });
+}

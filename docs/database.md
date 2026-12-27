@@ -199,6 +199,14 @@ Its primary key is `(user_id, playlist_id)`. Deleting the user or playlist remov
 Clear history removes all `playlist_plays` rows for the signed-in user in the same transaction
 as their music plays and per-track totals.
 
+## Track waveforms
+
+Migration `0053_track_waveforms` stores each calculated waveform in `track_waveforms`.
+The primary key `track_id` references `tracks(id)` with cascading deletion. A row is usable
+while its `fingerprint` matches the current track. The 56 bytes of the `bars` blob are the
+normalized RMS levels from the original audio, in playback order. Backups include the
+cache. User data exports omit it.
+
 ## Play queue
 
 Migration `0015_play_queue` keeps the play queue of each user (`play_queue`, one row per user, `user_id`

@@ -7,6 +7,8 @@
   import { api, keys } from '../../../lib/api';
   import ContextMenu from '../../../lib/components/ContextMenu.svelte';
   import DropdownMenu from '../../../lib/components/DropdownMenu.svelte';
+  import { submenu } from '../../../lib/components/menu';
+  import PlaylistChoices from '../../../lib/playlists/PlaylistChoices.svelte';
   import Toaster from '../../../lib/components/Toaster.svelte';
   import { m } from '../../../lib/paraglide/messages';
   import { appPlayer } from '../../../lib/player/app';
@@ -89,6 +91,18 @@
             label={m.action_more({ title: row.title })}
             {...menu(row.target, me.data)}
           />
+          {#if row.target.kind === 'artist' && me.data && me.data.role !== 'listener'}
+            <!-- Exercise this target separately from the artist's queue-only menu. -->
+            <DropdownMenu
+              label="Artist playlists"
+              items={[
+                {
+                  label: m.action_add_to_playlist(),
+                  submenu: submenu(PlaylistChoices, { target: row.target })
+                }
+              ]}
+            />
+          {/if}
         </div>
       </ContextMenu>
     </section>

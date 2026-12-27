@@ -3,6 +3,7 @@
 
 use axum::Json;
 use axum::extract::{Query, State};
+use melodico_core::library::Named;
 use melodico_core::playlists::Error;
 use melodico_core::playlists::smart::{self, Definition, PREVIEW, Preview};
 use serde::Deserialize;
@@ -53,4 +54,16 @@ pub(crate) async fn preview(
     let (id, offset, limit) = (window.playlist.unwrap_or(0), window.offset, window.limit);
     let preview = smart::preview(&state.db, user.user_id, &rules, id, offset, limit).await?;
     Ok(Json(preview))
+}
+
+/// Artists available to smart rules, including guests and artists on compilations.
+#[utoipa::path(
+    get,
+    path = "/api/smart/artists",
+    operation_id = "smart_artists",
+    tag = "playlists",
+    responses((status = 200, description = "OK", body = [Named]))
+)]
+pub(crate) async fn artists(State(state): State<AppState>) -> Result<Json<Vec<Named>>, ApiError> {
+    Ok(Json(smart::artists(&state.db).await?))
 }

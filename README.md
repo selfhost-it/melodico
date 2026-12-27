@@ -11,6 +11,7 @@
 </p>
 
 <p align="center">
+  <a href="#quick-start-on-linux">Linux (systemd)</a> ·
   <a href="#quick-start-with-docker">Docker Compose</a> ·
   <a href="#nixos">NixOS</a> ·
   <a href="https://github.com/selfhost-it/melodico/releases">Linux downloads</a> ·
@@ -75,6 +76,20 @@ These views show the web app with a fictional library. Select an image to see it
   with OpenAI or Google. A text model can help draft the prompt. An admin must enable the
   [provider](docs/ai.md) and accept the costs. Daily limits apply per user and per server.
   **The provider bills the API key holder.**
+
+## Quick start on Linux
+
+On Linux with systemd and glibc 2.35 or later (Debian 12, Ubuntu 22.04 and newer), run
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/selfhost-it/melodico/main/deploy/install.sh | sudo bash
+```
+
+The [installer](deploy/install.sh) downloads the current release, including release candidates,
+verifies its checksum and sets up the service. Enter your music folder, then open the address
+it prints and use the setup code to create the first admin. Run the same command to upgrade.
+See the [Linux guide](docs/deployment/linux.md) to review the script first, install without a
+terminal, grant read access to music and change settings.
 
 ## Quick start with Docker
 

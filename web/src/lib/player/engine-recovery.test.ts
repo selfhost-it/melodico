@@ -117,9 +117,11 @@ it('gives up on a request without an answer, and asks again', async () => {
 });
 
 it('waits as long as a busy server asks', async () => {
-  const { player, audio, server } = playing(busy);
+  const { player, audio, server, online } = playing(busy);
   audio.fail(4);
-  await vi.advanceTimersByTimeAsync(14_999);
+  await vi.advanceTimersByTimeAsync(1000);
+  online();
+  await vi.advanceTimersByTimeAsync(13_999);
   expect(server.asked).toEqual([0, 5, 10]);
   server.answer = stream('mp3_320');
   await vi.advanceTimersByTimeAsync(1);

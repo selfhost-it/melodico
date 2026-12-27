@@ -32,6 +32,7 @@ describe('the rules', () => {
     expect(presets(genres).map((p) => p.key)).toEqual([
       'electronic',
       'never',
+      'rediscoveries',
       'month',
       'hires',
       'short'
@@ -43,6 +44,55 @@ describe('the rules', () => {
 });
 
 describe('the editor', () => {
+  it('keeps edits made before the genres arrive, even after removing every row', () => {
+    const editor = new Editor();
+    expect(editor.pristine).toBe(true);
+    editor.name = 'My list';
+    expect(editor.pristine).toBe(false);
+    editor.name = null;
+    editor.add(newRule('genre'));
+    editor.remove(editor.rows[0].key);
+    expect(editor.pristine).toBe(false);
+  });
+
+  it('omits empty selections and keeps preview keys aligned', () => {
+    const editor = new Editor();
+    editor.add(newRule('genre'));
+    editor.add(newRule('rating'));
+    editor.add(newRule('artist'));
+    expect(editor.incomplete).toBe(true);
+    expect(editor.rules.rules).toEqual([newRule('rating')]);
+    expect(editor.ready.map((row) => row.key)).toEqual([editor.rows[1].key]);
+    editor.update(editor.rows[0].key, { ...newRule('genre'), value: [1, 2] });
+    editor.update(editor.rows[2].key, newRule('artist', 3));
+    expect(editor.incomplete).toBe(false);
+    expect(editor.rules.rules.map((rule) => rule.value)).toEqual([[1, 2], 4, 3]);
+    editor.update(editor.rows[2].key, { ...newRule('artist'), value: [] });
+    expect(editor.incomplete).toBe(true);
+    expect(editor.rules.rules).toHaveLength(2);
+  });
+
+  it('puts Rediscoveries third, with all past plays outside 90 days and no rating floor', () => {
+    for (const choices of [genres, []]) {
+      const editor = new Editor();
+      editor.order = 'random';
+      editor.setMatch('any');
+      const preset = presets(choices)[2];
+      expect(preset.key).toBe('rediscoveries');
+      editor.pick(preset);
+      expect(editor.rules).toEqual({
+        v: 1,
+        match: 'all',
+        order: 'rating',
+        limit: null,
+        rules: [
+          { field: 'plays', op: 'gte', value: 1 },
+          { field: 'last_played', op: 'not_within', value: 90 }
+        ]
+      });
+    }
+  });
+
   it('reads saved rules and gives them back', () => {
     const saved = {
       v: 1,

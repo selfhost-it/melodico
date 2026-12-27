@@ -9,3 +9,4 @@ pub mod outbound;
 pub mod policy;
 pub mod radio;
 pub mod transcode;
+pub mod waveform;

@@ -2,6 +2,7 @@
 
 Deployment files: example configuration, environment file, systemd unit and Compose file.
 
+- `install.sh` installs or updates the [Linux systemd service](../docs/deployment/linux.md).
 - `melodico.toml.example`: every configuration key, commented; see [docs/configuration.md](../docs/configuration.md).
 - `melodico.env.example`: the secrets and the Authentik settings as `MELODICO_*` variables, in the
   `KEY=value` format that Docker (`env_file:`), systemd (`EnvironmentFile=`) and the NixOS module

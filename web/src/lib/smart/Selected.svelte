@@ -104,6 +104,18 @@
     font-size: var(--font-size-md);
   }
 
+  @media (max-width: 480px) {
+    .selected {
+      position: static;
+      padding: var(--space-4);
+    }
+
+    .buttons :global(.btn) {
+      max-width: 100%;
+      white-space: normal;
+    }
+  }
+
   .buttons {
     display: flex;
     flex-wrap: wrap;

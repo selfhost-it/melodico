@@ -133,3 +133,30 @@ test('on a phone the guide fills the screen and selects the example without clip
   ).toBe((await field.inputValue()).length);
   await checkA11y(page);
 });
+
+for (const locale of ['it-IT', 'en-US']) {
+  test.describe(`Linux installation in ${locale}`, () => {
+    test.use({ locale });
+
+    test('shows the systemd environment file and restart command', async ({ page }) => {
+      await page.goto('/settings/services');
+      await page
+        .getByRole('article', { name: 'Authentik (OIDC)' })
+        .getByRole('button', { name: locale === 'it-IT' ? 'Come configurare' : 'How to configure' })
+        .click();
+      const dialog = page.getByRole('dialog');
+      const linux = 'Linux (systemd)';
+      await dialog.getByRole('tab', { name: linux }).click();
+      const panel = dialog.getByRole('tabpanel', { name: linux });
+      await expect(panel.getByText('/etc/melodico/melodico.env')).toBeVisible();
+      await expect(panel.getByRole('textbox').last()).toHaveValue(
+        'sudo systemctl restart melodico'
+      );
+      await expect(dialog.getByText(/nixos-rebuild/)).toHaveCount(0);
+      await checkA11y(page);
+      await page.setViewportSize({ width: 360, height: 800 });
+      expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+      await checkA11y(page);
+    });
+  });
+}

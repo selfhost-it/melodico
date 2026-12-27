@@ -65,6 +65,28 @@ The type comes from the container the scan found, not from the name of the file:
 The metric `melodico_streams_active` counts the streams being sent, downloads included
 ([metrics.md](metrics.md)).
 
+## Track waveforms
+
+Opening the music panel requests the current track's waveform. Each of the 56 bars covers
+one equal part of the track duration in the library. While the request is pending, the bars
+stay uniformly low. They grow to the measured levels when the response arrives, instantly
+with reduced motion. If the waveform is unavailable they stay low. Dragging the slider
+updates the accent and elapsed time as the pointer moves. Releasing it seeks to that time.
+The 56 bars fit even at a viewport width of 320 px. Radio and audiobooks have their own
+progress indicators. After a scan, the panel cancels any pending waveform read and hides
+the previous levels until the new response arrives.
+
+The server checks the cache against the track fingerprint. On a miss it waits for the
+single waveform worker, then checks again in case another listener has requested the same
+track. A calculation already running can finish after the panel closes. It has a five-minute
+timeout, outside the API's 30-second limit and independent of the transcode slots.
+
+The external ffmpeg process uses one decoder thread and one filter thread. It resamples
+the first audio stream to 48 kHz and measures RMS levels with `astats`. Each frame covers at
+most one second to bound memory use even for long tracks. The server sums the powers of
+the frames in each bar, takes the square root, and scales the loudest bar to 100. Silence
+gives zero throughout. Only successful results enter the cache.
+
 ## Transcoding
 
 melodico transcodes with the external `ffmpeg` program; the code
@@ -168,8 +190,8 @@ error for the client. Over HTTP/1.0 every answer without a length ends when the 
 cut stream looks whole: a reverse proxy must speak HTTP/1.1 to melodico
 ([deployment/reverse-proxy.md](deployment/reverse-proxy.md#another-proxy)).
 
-After a network error a browser fires `error` on the audio element: the web player waits for the network
-and opens the track again where it was ([Web player](#web-player)), and pauses an audiobook there.
+After a network error the web player waits for the network and reopens the track or audiobook
+where it was ([Web player](#web-player)).
 
 Chromium first asks for the rest, for about 30 seconds. A transcode has no ranges, so the answer is the
 whole stream again: Chromium skips the bytes it already has, joins the others to them and plays on.
@@ -460,6 +482,8 @@ preload as `next`.
   last gesture wins: the tracks are dropped if the user started something meanwhile, a station or a book
   too, paused the music or pressed one of the two again. If the server does not give them, a toast says so
   and the music goes on. "Dopo questo brano" and "Aggiungi alla coda" have the same toast.
+  Pending additions, including folders, belong to the account that requested them. Signing out
+  cancels their requests and the next account sees neither their tracks nor their notifications.
 - "Dopo questo brano" puts tracks right after the current one, "Aggiungi alla coda" at the end, each with
   its toast ("Dopo questo brano: …", "Aggiunto alla coda: …"). Entries can be removed, moved and cleared;
   a track can be in the queue twice.
@@ -664,6 +688,12 @@ Book positions are absolute milliseconds. Within a chapter the file position is 
 minus the chapter start plus its file offset. At an exact boundary the next chapter owns the
 position. An internal chapter uses the same stream. At the end of a file playback opens the next
 file at its first chapter. Seeking uses the same stream negotiation as music.
+
+A failed stream or a failed stream type check uses the [same recovery as music](#web-player),
+including detection of silent streams and the server's `Retry-After` delay. The last position
+in the file survives a browser reset to zero. Playback resumes automatically from there, with
+the same speed and without a new Play taking over from another device. Pause, a jump or another
+source cancels the wait. If the file cannot play, the book pauses with an error message.
 
 The player keeps the chapters and times the book had at Play. A scan can find or lose files before the
 one that plays, so each save also names that file and the point in it, and the server works out the

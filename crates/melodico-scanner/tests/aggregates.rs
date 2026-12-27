@@ -137,8 +137,13 @@ async fn albums_and_artists_count_their_present_tracks() {
 }
 
 /// A smart playlist of Ada with the tracks whose `field` is `id`.
-async fn playlist(lib: &Lib, field: &str, id: i64) -> i64 {
-    let rules = json!([{ "field": field, "op": "is", "value": id }]);
+async fn playlist(lib: &Lib, field: &str, id: i64, multiple: bool) -> i64 {
+    let value = if multiple {
+        json!([999, id])
+    } else {
+        json!(id)
+    };
+    let rules = json!([{ "field": field, "op": "is", "value": value }]);
     let rules = json!({ "v": 1, "match": "all", "rules": rules, "order": "title" });
     let rules = serde_json::from_value(rules).unwrap();
     smart::create(&lib.db, 1, field, "", &rules).await.unwrap()
@@ -153,6 +158,12 @@ async fn found(lib: &Lib, id: i64) -> (i64, Vec<String>) {
 
 #[tokio::test]
 async fn a_smart_playlist_stays_on_its_genre_and_artist_when_they_lose_their_tracks() {
+    for multiple in [false, true] {
+        referenced_names_survive_purge(multiple).await;
+    }
+}
+
+async fn referenced_names_survive_purge(multiple: bool) {
     let lib = Lib::new().await;
     lib.exec("INSERT INTO settings (key, value) VALUES ('scan.missing_days', '0')")
         .await;
@@ -167,9 +178,9 @@ async fn a_smart_playlist_stays_on_its_genre_and_artist_when_they_lose_their_tra
     lib.add("B/01.flac", 340, 1, &jazz);
     lib.scan().await;
     let genre_id = "SELECT id FROM genres WHERE name = 'Jazz'";
-    let by_genre = playlist(&lib, "genre", lib.count(genre_id).await).await;
+    let by_genre = playlist(&lib, "genre", lib.count(genre_id).await, multiple).await;
     let artist_id = "SELECT id FROM artists WHERE name = 'Tom Ash'";
-    let by_artist = playlist(&lib, "artist", lib.count(artist_id).await).await;
+    let by_artist = playlist(&lib, "artist", lib.count(artist_id).await, multiple).await;
     let (jazz_name, tom_name) = (vec!["Jazz".to_owned()], vec!["Tom Ash".to_owned()]);
     assert_eq!(found(&lib, by_genre).await, (1, jazz_name.clone()));
 

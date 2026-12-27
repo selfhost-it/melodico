@@ -87,6 +87,65 @@ fn config_check_prints_the_values_in_effect() {
 }
 
 #[test]
+fn config_check_ignores_empty_example_variables() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("melodico.toml"),
+        r#"
+            data_dir = "/data"
+            music_dir = "/music"
+            public_url = "https://music.example.org"
+            [log]
+            level = "debug"
+        "#,
+    )
+    .unwrap();
+    let mut check = Command::new(env!("CARGO_BIN_EXE_melodico"));
+    check
+        .current_dir(dir.path())
+        .env_clear()
+        .args(["config", "check"]);
+    let expected = check.output().unwrap();
+    assert!(expected.status.success(), "{}", stderr(&expected));
+
+    let example = include_str!("../../../deploy/melodico.env.example");
+    for line in example.lines() {
+        if let Some((name, _)) = line
+            .strip_prefix("# ")
+            .and_then(|line| line.split_once('='))
+            && (name.starts_with("MELODICO_") || name == "TZ")
+        {
+            check.env(name, "");
+        }
+    }
+    for key in [
+        "MELODICO_DATA_DIR",
+        "MELODICO_MUSIC_DIR",
+        "MELODICO_AUDIOBOOKS_DIR",
+        "MELODICO_LOG",
+        "MELODICO_LOG__FORMAT",
+        "MELODICO_LOG__COLOUR",
+        "MELODICO_LISTEN",
+    ] {
+        check.env(key, "");
+    }
+    let out = check.output().unwrap();
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(stdout(&out), stdout(&expected));
+    assert_eq!(stderr(&out), stderr(&expected));
+}
+
+#[test]
+fn config_check_ignores_empty_config_path() {
+    let args = ["config", "check"];
+    let expected = melodico(&args, &[]);
+    let out = melodico(&args, &[("MELODICO_CONFIG", "")]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(stdout(&out), stdout(&expected));
+    assert_eq!(stderr(&out), stderr(&expected));
+}
+
+#[test]
 fn config_check_reads_the_file_given_and_the_environment_wins() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("custom.toml");
@@ -226,6 +285,12 @@ fn serve_stops_when_the_master_key_file_is_wrong() {
 fn config_check_fails_on_an_invalid_value_and_names_it() {
     for (key, value, named) in [
         ("MELODICO_LISTEN", "nowhere", "listen"),
+        (
+            "MELODICO_PUBLIC_URL",
+            "relative",
+            "relative url without a base",
+        ),
+        ("MELODICO_CONFIG", "missing.toml", "missing.toml: not found"),
         ("MELODICO_LOG", "info,=", "log.level"),
     ] {
         let out = melodico(&["config", "check"], &[(key, value)]);

@@ -77,7 +77,7 @@ export function toggled(chosen: readonly Column[], key: Column): Column[] {
 }
 
 /** The direction each sort starts with, as GET /api/tracks has it (docs/library-api.md). */
-const firstOrder: Record<Sort, Direction> = {
+export const firstOrder: Record<Sort, Direction> = {
   artist: 'asc',
   title: 'asc',
   album: 'asc',

@@ -66,6 +66,7 @@ pub(super) fn routes() -> Vec<Route> {
         )
         .stream(),
         route(M::GET, "/images/playlist/{id}", listen, images::playlist),
+        route(M::GET, "/smart/artists", listen, smart::artists),
         route(M::POST, "/smart/preview", listen, smart::preview),
     ]
 }

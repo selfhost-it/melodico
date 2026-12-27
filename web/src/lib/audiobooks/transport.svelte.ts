@@ -1,5 +1,6 @@
 import { toast } from '../components/toast.svelte';
 import { m } from '../paraglide/messages';
+import { DECODE_ERROR, Recovery, Silence, TIMEOUT } from '../player/recovery';
 import { streamQuery, support } from '../player/stream';
 import { moveTo } from '../player/slot';
 import type { AudiobookChapter, AudiobookDetail } from './types';
@@ -19,12 +20,16 @@ export class BookTransport {
   #prepared?: HTMLAudioElement;
   #volume = 1;
   #events?: AbortController;
+  #recovery: Recovery;
+  #silence = new Silence();
   #emptied?: AbortController;
 
   constructor(
     private make: () => HTMLAudioElement,
-    private head: typeof fetch
-  ) {}
+    private request: typeof fetch
+  ) {
+    this.#recovery = new Recovery(request);
+  }
 
   /** Let Safari admit the element in the gesture, before a detail or stream HEAD request. */
   prepare() {
@@ -60,9 +65,16 @@ export class BookTransport {
     this.#emptied = undefined;
   }
 
-  release(onemptied?: () => void) {
+  #cancel() {
     this.#events?.abort();
+    this.#events = undefined;
     this.#read = undefined;
+    this.#silence.stop();
+    this.#recovery.stop();
+  }
+
+  release(onemptied?: () => void) {
+    this.#cancel();
     if (this.audio) {
       this.audio.pause();
       if (onemptied) {
@@ -79,54 +91,83 @@ export class BookTransport {
     if (!this.audio && position) this.prepare();
     const audio = this.audio ?? this.#prepared ?? this.make();
     this.#prepared = undefined;
-    this.#events?.abort();
-    this.#read = undefined;
+    this.#cancel();
     audio.pause();
     this.audio = audio;
     audio.volume = this.#volume;
-    const { signal } = (this.#events = new AbortController());
+    this.#silence.reset();
     const fileStart = chapter.start_ms - chapter.file_offset_ms;
     const fileEnd =
       detail.chapters.find((c) => c.idx > chapter.idx && c.file_id !== chapter.file_id)?.start_ms ??
       detail.book.duration_ms;
-    const seconds = Math.max(0, position - fileStart) / 1000;
     const base = `/api/audiobooks/${detail.book.id}/files/${chapter.file_id}/stream?`;
     const formats = support(audio);
+    const url = base + streamQuery(formats);
     const fail = () => {
-      if (signal.aborted) return;
-      // WebKit puts a failed element back at 0: the last position it told stays.
       this.#read = undefined;
       playback.pause();
       toast(m.book_failed());
     };
-    const start = (transcoded: boolean) => {
-      if (signal.aborted) return;
+
+    // The same playback callbacks survive every attempt. A retry is never a new Play.
+    const recover = async (broken = false, retryAfter = 0) => {
+      const current = this.#events;
+      current?.abort();
+      this.#read = undefined;
+      this.#silence.stop();
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+      const found = await this.#recovery.find(url, retryAfter);
+      if (!found || this.#events !== current) return;
+      if (!found.kind || (broken && !found.waited)) return fail();
+      start(found.kind !== 'original', !found.waited);
+    };
+
+    const start = (transcoded: boolean, retried = false) => {
+      const { signal } = (this.#events = new AbortController());
+      const seconds = Math.max(0, position - fileStart) / 1000;
       const offset = transcoded ? seconds : 0;
       audio.src = base + streamQuery(formats, offset);
       this.setSpeed(playback.speed());
       if (seconds > offset) moveTo(audio, seconds, signal);
       const read = () => {
-        if (signal.aborted || audio.seeking) return;
+        if (signal.aborted || audio.seeking || audio.error) return;
+        // A failed element can return to zero. Only a new open can move backwards.
         const at = fileStart + Math.round((offset + audio.currentTime) * 1000);
-        playback.position(Math.min(fileEnd, Math.max(0, at)));
+        position = Math.max(position, Math.min(fileEnd, at));
+        playback.position(position);
       };
+      const watch = () => this.#silence.watch(audio, () => void recover());
+      const error = () => void recover(retried || audio.error?.code === DECODE_ERROR);
       audio.addEventListener(
         'playing',
         () => {
+          retried = false;
+          this.#silence.reset();
+          watch();
           playback.playing();
           this.#read = read;
         },
         { signal }
       );
-      audio.addEventListener('timeupdate', () => this.#read?.(), { signal });
+      audio.addEventListener('progress', watch, { signal });
       audio.addEventListener(
-        'pause',
+        'timeupdate',
         () => {
-          if (audio.paused && !audio.ended && this.#read) playback.pause();
+          this.#read?.();
+          watch();
         },
         { signal }
       );
-      audio.addEventListener('error', fail, { signal });
+      audio.addEventListener(
+        'pause',
+        () => {
+          if (audio.paused && !audio.error && !audio.ended && this.#read) playback.pause();
+        },
+        { signal }
+      );
+      audio.addEventListener('error', error, { signal });
       audio.addEventListener(
         'ended',
         () => {
@@ -135,15 +176,31 @@ export class BookTransport {
         },
         { signal }
       );
-      audio.play().catch(fail);
+      watch();
+      audio.play().catch((e: DOMException) => {
+        if (signal.aborted) return;
+        if (e.name === 'NotAllowedError') fail();
+        else error();
+      });
     };
-    if (!seconds) return start(false);
-    void this.head(base + streamQuery(formats), { method: 'HEAD', signal })
+    if (position <= fileStart) return start(false);
+    const { signal } = (this.#events = new AbortController());
+    void this.request(url, {
+      method: 'HEAD',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT)])
+    })
       .then((response) => {
+        if (signal.aborted) return;
         const kind = response.headers.get('X-Melodico-Stream');
-        if (!response.ok || !kind) return fail();
+        if (!response.ok || !kind) {
+          const wait =
+            response.status === 503 ? Number(response.headers.get('Retry-After')) * 1000 : 0;
+          return recover(false, wait);
+        }
         start(kind !== 'original');
       })
-      .catch(fail);
+      .catch(() => {
+        if (!signal.aborted) void recover();
+      });
   }
 }

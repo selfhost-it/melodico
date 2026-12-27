@@ -156,3 +156,38 @@ test('the selection waits for the initial account response before reading playli
   expect(checks).toBe(1);
   expect(lists).toBe(1);
 });
+
+test.describe('a failed track request', () => {
+  test.use({ expectedErrors: [/status of 500/] });
+
+  for (const [kind, title] of [
+    ['album', 'Blu'],
+    ['artist', 'Pittori']
+  ]) {
+    test(`adding an ${kind} reports the failure and lets the user retry`, async ({
+      page,
+      browserName
+    }) => {
+      const { manual } = await open(page, browserName);
+      const region = page.getByRole('region', { name: kind });
+      // The artist target is exercised directly in the demo. Its regular menu only queues.
+      const trigger = kind === 'album' ? 'More actions for Blu' : 'Artist playlists';
+      const add = async () => {
+        await region.getByRole('button', { name: trigger }).click();
+        await page.getByRole('menuitem', { name: /^Add to playlist/ }).click();
+        await page.getByRole('menuitem', { name: /^Evening/ }).click();
+      };
+      await expect(region).toBeVisible();
+      await page.route(`**/api/${kind}s/*`, (route) => route.fulfill({ status: 500 }), {
+        times: 1
+      });
+      await add();
+      await expect(page.getByText('The change was not saved. Try again.')).toBeVisible();
+      expect(await trackIds(page, manual)).toEqual([]);
+      await checkA11y(page);
+      await add();
+      await expect(page.getByText('Added to Evening: ' + title)).toBeVisible();
+      expect((await trackIds(page, manual)).length).toBeGreaterThan(0);
+    });
+  }
+});

@@ -1,5 +1,6 @@
 # An example systemd unit for the melodico binary; the NixOS module writes its own.
-# 1. useradd --system --home-dir /var/lib/melodico melodico
+# Use deploy/install.sh (docs/deployment/linux.md) or install manually as root:
+# 1. useradd --system --user-group --shell /usr/sbin/nologin --home-dir /var/lib/melodico melodico
 # 2. /etc/melodico/melodico.toml: the settings without secrets (melodico.toml.example), with
 #    data_dir = "/var/lib/melodico".
 # 3. /etc/melodico/melodico.env: the secrets (melodico.env.example), chmod 600, owned by root:

@@ -28,18 +28,23 @@ pub(super) fn push_cond(q: &mut QueryBuilder<Sqlite>, cond: &Cond, now: i64) {
         Cond::Year(cmp, n) => compare(q, "coalesce(t.year, al.year)", cmp, n),
         Cond::Plays(cmp, n) => compare(q, "coalesce(s.play_count, 0)", cmp, n),
         Cond::Duration(cmp, minutes) => compare(q, "t.duration_ms", cmp, minutes * 60_000),
-        Cond::Genre(is, id) => {
-            // An IN on the id lets SQLite start from the tracks of the genre.
-            q.push(if is { "t.id IN" } else { "t.id NOT IN" })
-                .push(" (SELECT tg.track_id FROM track_genres AS tg WHERE tg.genre_id = ")
-                .push_bind(id)
-                .push(")");
-        }
-        Cond::Artist(is, id) => {
-            q.push(if is { "t.id IN" } else { "t.id NOT IN" })
-                .push(" (SELECT ta.track_id FROM track_artists AS ta WHERE ta.artist_id = ")
-                .push_bind(id)
-                .push(")");
+        Cond::Genre(is, ref ids) | Cond::Artist(is, ref ids) => {
+            // Membership counts each track once even if several credits match.
+            q.push(if is { "t.id IN" } else { "t.id NOT IN" }).push(
+                if matches!(cond, Cond::Genre(..)) {
+                    " (SELECT track_id FROM track_genres WHERE genre_id"
+                } else {
+                    " (SELECT track_id FROM track_artists WHERE artist_id"
+                },
+            );
+            if let [id] = ids.as_slice() {
+                q.push(" = ").push_bind(*id);
+            } else {
+                q.push(" IN (SELECT value FROM json_each(")
+                    .push_bind(serde_json::to_string(ids).expect("ids serialize"))
+                    .push("))");
+            }
+            q.push(")");
         }
         Cond::LastPlayed(true, days) => {
             q.push("s.last_played_at >= ").push_bind(since(days));

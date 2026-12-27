@@ -202,6 +202,7 @@ impl TestApp {
                 .audiobooks
                 .then(|| data_dir.path().join("audiobooks")),
             ffmpeg_path: "ffmpeg".into(),
+            waveforms: Arc::default(),
             metrics: None,
             images: Arc::new(Images::new(data_dir.path(), 1 << 20)),
             collages: Collages::start(

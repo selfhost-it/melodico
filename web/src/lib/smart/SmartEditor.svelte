@@ -13,7 +13,7 @@
   import EditorHead from './EditorHead.svelte';
   import PreviewTracks from './PreviewTracks.svelte';
   import { artistNamesQuery, genresQuery, librarySummaryQuery, previewQuery } from './queries';
-  import { presets } from './rules';
+  import { presets, type Choice, type SmartRules } from './rules';
   import RulesPanel from './RulesPanel.svelte';
   import Selected from './Selected.svelte';
 
@@ -21,36 +21,43 @@
    * The editor of a smart playlist: a new one from a preset, or the rules of
    * `playlist`. The preview follows each change of the rules. `describe` fills the space at the top.
    */
-  let { playlist, describe }: { playlist?: Playlist; describe?: Snippet } = $props();
+  let {
+    playlist,
+    describe,
+    initial,
+    oncancel
+  }: { playlist?: Playlist; describe?: Snippet; initial?: SmartRules; oncancel?: () => void } =
+    $props();
 
   const PRESET_LABEL: Record<string, () => string> = {
     electronic: m.smart_preset_electronic,
     never: m.smart_preset_never,
+    rediscoveries: m.smart_preset_rediscoveries,
     month: m.smart_preset_month,
     hires: m.smart_preset_hires,
     short: m.smart_preset_short
   };
 
   // svelte-ignore state_referenced_locally
-  const editor = new Editor(playlist?.smart ?? undefined, playlist?.name);
+  const editor = new Editor(playlist?.smart ?? initial, playlist?.name);
   const genres = genresQuery();
   const artists = artistNamesQuery();
   const library = librarySummaryQuery();
   const choices = $derived(presets(genres.data ?? []));
   // A new playlist starts from the first preset, once the genres are known.
   // svelte-ignore state_referenced_locally
-  let started = !!playlist;
+  let started = !!playlist || !!initial;
   $effect(() => {
     if (started || !genres.data) return;
     started = true;
-    editor.pick(choices[0]);
+    if (editor.pristine) editor.pick(choices[0]);
   });
 
   let shown = $state(40);
   // The rules the preview has: those of the editor, 250 ms after the last change.
   const sending = () => ({
     rules: JSON.stringify(editor.rules),
-    keys: editor.rows.map((r) => r.key)
+    keys: editor.ready.map((r) => r.key)
   });
   let sent = $state(sending());
   $effect(() => {
@@ -68,12 +75,12 @@
     new Map(preview.data?.keys.map((k, i): [number, number] => [k, preview.data!.hits[i]]))
   );
 
-  type Named = { id: number; name: string };
   /** The choices of `list`, and those of the rules it lacks: a genre or an artist without tracks now. */
-  const named = (list: Named[] = [], ruled: Named[] = []) => [
-    ...list.map(({ id, name }) => ({ id, name })),
-    ...ruled.filter(({ id }) => !list.some((x) => x.id === id))
-  ];
+  function named(list: Choice[] = [], ruled: Choice[] = []): Choice[] {
+    const ids = new Set(list.map((item) => item.id));
+    const missing = ruled.filter((item) => !ids.has(item.id));
+    return [...list, ...missing.map((item) => ({ ...item, missing: true }))];
+  }
   const suggested = $derived.by(() => {
     // A preset names the playlist after itself, except the one the rules name better.
     if (editor.preset && editor.preset !== 'electronic') return PRESET_LABEL[editor.preset]();
@@ -84,7 +91,12 @@
 
   let saving = $state(false);
 
+  const pending = $derived(
+    editor.incomplete || JSON.stringify(editor.rules) !== sent.rules || preview.isPlaceholderData
+  );
+
   async function save() {
+    if (pending || saving) return;
     const name = editor.name ?? suggested;
     const smart = editor.rules;
     saving = true;
@@ -109,6 +121,7 @@
   }
 
   function cancel() {
+    if (oncancel) return oncancel();
     void goto(
       playlist
         ? resolve('/(app)/playlists/[id]', { id: String(playlist.id) })
@@ -139,7 +152,7 @@
     preview={preview.data}
     library={library.data?.tracks}
     limit={editor.rules.limit ?? null}
-    {saving}
+    saving={saving || pending}
     onsave={() => void save()}
     oncancel={cancel}
   />

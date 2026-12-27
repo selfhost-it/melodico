@@ -49,12 +49,12 @@ export const OPS: Record<Field, string[]> = {
 };
 
 /** How the value of a field is picked: stars, a menu, a counter, or yes and no. */
-export type Widget = 'stars' | 'menu' | 'stepper' | 'yesno';
+export type Widget = 'stars' | 'menu' | 'choices' | 'stepper' | 'yesno';
 
 export const WIDGET: Record<Field, Widget> = {
   rating: 'stars',
-  genre: 'menu',
-  artist: 'menu',
+  genre: 'choices',
+  artist: 'choices',
   year: 'stepper',
   plays: 'stepper',
   last_played: 'menu',
@@ -122,16 +122,29 @@ export function stepped(rule: SmartRule, direction: -1 | 1): SmartRule {
   return { ...rule, value: Math.min(range.max, Math.max(range.min, value)) };
 }
 
-type Named = { id: number; name: string };
+export type Choice = { id: number; name: string; missing?: boolean };
+
+export const MAX_IDS = 50;
+
+/** A single id stays a scalar on the wire. */
+export function selectedIds(rule: SmartRule): number[] {
+  if (Array.isArray(rule.value)) return [...new Set(rule.value)];
+  return typeof rule.value === 'number' ? [rule.value] : [];
+}
+
+/** An empty picker stays in the editor until the user chooses or removes it. */
+export function hasValue(rule: SmartRule): boolean {
+  return (rule.field !== 'artist' && rule.field !== 'genre') || selectedIds(rule).length > 0;
+}
 
 /** A preset of the design: its key and its rules, with the genres of the library at hand. */
-export type Preset = { key: string; rules: SmartRule[] };
+export type Preset = { key: string; rules: SmartRule[]; order?: SmartOrder };
 
 /**
  * The presets of the design. "★★★★ Elettronica" needs the genre Elettronica (or Electronic) in the
  * library: without it, it is left out.
  */
-export function presets(genres: Named[]): Preset[] {
+export function presets(genres: Choice[]): Preset[] {
   const electronic = genres.find((g) => /^(elettronica|electronic)$/i.test(g.name.trim()));
   const all: (Preset | undefined)[] = [
     electronic && {
@@ -149,5 +162,14 @@ export function presets(genres: Named[]): Preset[] {
       ]
     }
   ];
-  return all.filter((p) => p !== undefined);
+  const available = all.filter((p) => p !== undefined);
+  available.splice(2, 0, {
+    key: 'rediscoveries',
+    order: 'rating',
+    rules: [
+      { field: 'plays', op: 'gte', value: 1 },
+      { field: 'last_played', op: 'not_within', value: 90 }
+    ]
+  });
+  return available;
 }

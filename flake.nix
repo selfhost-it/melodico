@@ -100,6 +100,7 @@
                   git-cliff
                   actionlint
                   shellcheck
+                  python3 # Pseudo-terminal tests for the installer.
                   wavpack
                   monkeysAudio
                 ]

@@ -46,9 +46,11 @@ pub async fn delete_orphans(
            AND NOT EXISTS (SELECT 1 FROM albums WHERE genre_primary_id = genres.id)
            AND NOT EXISTS (SELECT 1 FROM albums
                            WHERE json_extract(file_values, '$.genre_primary_id') = genres.id)
-           AND NOT EXISTS (SELECT 1 FROM playlists, json_each(playlists.rules, '$.rules') AS rule
-                           WHERE json_extract(rule.value, '$.field') = 'genre'
-                             AND json_extract(rule.value, '$.value') = genres.id)
+           AND NOT EXISTS (SELECT 1 FROM playlists,
+                             json_each(CASE WHEN json_valid(playlists.rules) THEN playlists.rules END, '$.rules') AS rule,
+                             json_each(CASE WHEN rule.type = 'object' THEN rule.value END, '$.value') AS choice
+                           WHERE rule.type = 'object' AND json_extract(rule.value, '$.field') = 'genre'
+                             AND choice.value = genres.id)
          RETURNING id AS "id!""#,
         ids
     )

@@ -10,6 +10,21 @@ the first start of the new version, after a copy of it.
 2. Make sure your own backups hold the master key (`data_dir/secrets/master.key`, or the file of
    `master_key_file`) and your configuration: see [backup.md](backup.md).
 
+## Linux with systemd
+
+For a server set up with the [Linux installer](deployment/linux.md), run
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/selfhost-it/melodico/main/deploy/install.sh | sudo bash
+```
+
+The installer checks the new binary and your existing configuration before replacing the
+program and restarting the service. It keeps `/etc/melodico/melodico.env` and
+`/etc/melodico/melodico.toml` intact. If the service unit changes, it saves the previous one as
+`/etc/systemd/system/melodico.service.bak`. Keep your overrides in a drop-in with
+`sudo systemctl edit melodico`. The same version changes nothing and the installer refuses
+to downgrade. See [Going back](#going-back) before considering an older binary.
+
 ## NixOS
 
 With melodico as a flake input ([deployment/nixos.md](deployment/nixos.md)):
@@ -85,3 +100,8 @@ the migration it does not know. To go back:
 
 What changed after the upgrade is lost. Without a migration, the older version starts on the same
 database.
+
+Smart playlists with more than one genre or artist in a rule need version 0.1.0-rc.18 or later.
+This feature does not migrate the database. Earlier versions cannot open those playlists and may
+fail to list any playlists. Before downgrading, edit each such rule down to one value or restore
+a backup from before the change.

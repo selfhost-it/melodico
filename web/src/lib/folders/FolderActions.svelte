@@ -31,12 +31,12 @@
   const queryClient = useQueryClient();
 
   /** Every track below the folder, album by album, page after page. */
-  async function tracks(): Promise<QueueTrack[]> {
+  async function tracks(signal?: AbortSignal): Promise<QueueTrack[]> {
     const all: QueueTrack[] = [];
     let cursor: string | undefined;
     do {
       const query = { folder: path, limit: 500, cursor };
-      const { data } = await api.GET('/api/tracks', { params: { query } });
+      const { data } = await api.GET('/api/tracks', { signal, params: { query } });
       if (!data) break;
       all.push(...data.items);
       cursor = data.next ?? undefined;
@@ -45,11 +45,14 @@
   }
 
   /** The tracks; undefined when they cannot be read, and a toast says so. */
-  const read = () => given(tracks(), m.folders_tracks_failed({ name }));
+  const read = (signal?: AbortSignal) =>
+    given(tracks(signal), m.folders_tracks_failed({ name }), signal);
 
   async function enqueue() {
-    const all = await read();
-    if (all) appPlayer().add(all, name);
+    const player = appPlayer();
+    const { signal } = player.queueReads;
+    const all = await read(signal);
+    if (all && !signal.aborted && player === appPlayer()) player.add(all, name);
   }
 
   async function rescan() {

@@ -20,6 +20,8 @@ async function heard() {
   await book.player.settled();
   expect(book.saves()).toEqual([[10000, false, false]]);
   book.media.at(12);
+  // The download still advances during the 15 s between saves.
+  setTimeout(() => book.media.emit('progress'), 8000);
   return book;
 }
 

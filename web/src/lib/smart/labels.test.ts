@@ -5,6 +5,23 @@ import { orderNote, ruleText } from './labels';
 const names = { genres: new Map([[3, 'Jazz']]), artists: new Map<number, string>() };
 
 describe('ruleText', () => {
+  it('lists the first three names, with a fallback for an unknown id', () => {
+    const artists = new Map([
+      [1, 'Ada'],
+      [2, 'Lena'],
+      [3, 'Mia'],
+      [4, 'Tom']
+    ]);
+    const rule = { field: 'artist', op: 'is', value: [3, 2, 1, 4, 5] };
+    expect(ruleText(rule, { ...names, artists }).value).toBe('è uno di Mia, Lena, Ada e altri 2');
+    expect(ruleText({ ...rule, value: [3, 2, 1, 4] }, { ...names, artists }).value).toBe(
+      'è uno di Mia, Lena, Ada e un altro'
+    );
+    expect(ruleText({ ...rule, op: 'not', value: [2, 5] }, { ...names, artists }).value).toBe(
+      'non è nessuno di Lena, #5'
+    );
+  });
+
   it('reads a rule as the page of a smart playlist shows it', () => {
     expect(ruleText({ field: 'rating', op: 'gte', value: 4 }, names)).toEqual({
       field: 'Voto',

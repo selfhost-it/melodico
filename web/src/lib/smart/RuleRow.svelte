@@ -4,6 +4,7 @@
   import Select from '../components/Select.svelte';
   import { m } from '../paraglide/messages';
   import Segmented from './Segmented.svelte';
+  import RuleChoices from './RuleChoices.svelte';
   import { dayLabel, FIELD_LABEL, opLabel, qualityLabel } from './labels';
   import {
     DAYS,
@@ -15,11 +16,10 @@
     stepped,
     WIDGET,
     withOp,
+    type Choice,
     type Field,
     type SmartRule
   } from './rules';
-
-  type Named = { id: number; name: string };
 
   /**
    * A rule of the editor: "Se", "e" or "o", the field, the operator and the
@@ -40,8 +40,8 @@
     n: number;
     conj: string;
     hits?: number;
-    genres: Named[];
-    artists: Named[];
+    genres: Choice[];
+    artists: Choice[];
     onchange: (rule: SmartRule) => void;
     onremove: () => void;
   } = $props();
@@ -50,23 +50,16 @@
   const widget = $derived(rule.op === 'never' ? undefined : WIDGET[field]);
   const fields = $derived(FIELDS.map((f) => ({ value: f, label: FIELD_LABEL[f]() })));
   const ops = $derived(OPS[field].map((op) => ({ value: op, label: opLabel(field, op) })));
-  const named = (list: Named[]) => list.map((x) => ({ value: String(x.id), label: x.name }));
   const values = $derived(
-    field === 'genre'
-      ? named(genres)
-      : field === 'artist'
-        ? named(artists)
-        : field === 'quality'
-          ? QUALITIES.map((q) => ({ value: q, label: qualityLabel(q) }))
-          : DAYS.map((d) => ({ value: String(d), label: dayLabel(d) }))
+    field === 'quality'
+      ? QUALITIES.map((q) => ({ value: q, label: qualityLabel(q) }))
+      : DAYS.map((d) => ({ value: String(d), label: dayLabel(d) }))
   );
   const range = $derived(STEPPERS[field as keyof typeof STEPPERS]);
   const number = $derived(Number(rule.value));
 
   function pickField(value: string) {
-    const f = value as Field;
-    const first = f === 'genre' ? genres[0]?.id : f === 'artist' ? artists[0]?.id : undefined;
-    onchange(newRule(f, first));
+    onchange(newRule(value as Field));
   }
 
   function pickValue(value: string) {
@@ -109,6 +102,14 @@
         </button>
       {/each}
     </span>
+  {:else if widget === 'choices'}
+    <RuleChoices
+      {rule}
+      title={FIELD_LABEL[field]()}
+      label={m.smart_rule_value({ n })}
+      choices={field === 'artist' ? artists : genres}
+      {onchange}
+    />
   {:else if widget === 'menu'}
     <Select
       items={values}

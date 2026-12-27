@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM genres\n         WHERE (?1 IS NULL OR id IN (SELECT value FROM json_each(?1)))\n           AND NOT EXISTS (SELECT 1 FROM track_genres WHERE genre_id = genres.id)\n           AND NOT EXISTS (SELECT 1 FROM album_genres WHERE genre_id = genres.id)\n           AND NOT EXISTS (SELECT 1 FROM albums WHERE genre_primary_id = genres.id)\n           AND NOT EXISTS (SELECT 1 FROM albums\n                           WHERE json_extract(file_values, '$.genre_primary_id') = genres.id)\n           AND NOT EXISTS (SELECT 1 FROM playlists,\n                             json_each(CASE WHEN json_valid(playlists.rules) THEN playlists.rules END, '$.rules') AS rule,\n                             json_each(CASE WHEN rule.type = 'object' THEN rule.value END, '$.value') AS choice\n                           WHERE rule.type = 'object' AND json_extract(rule.value, '$.field') = 'genre'\n                             AND choice.value = genres.id)\n         RETURNING id AS \"id!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "genres",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f7d972468e44841ad98259e66a5d9f0045a793b14edde383632455ce5e09cbce"
+}

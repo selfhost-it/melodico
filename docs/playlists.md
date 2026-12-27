@@ -207,7 +207,9 @@ playlists is in [smart-playlists.md](smart-playlists.md#web-app).
   "Scegli una playlist" for a track and "Aggiunge tutti i brani" for an album, opens "Nuova playlist", which makes a playlist with the track or the album,
   and the playlists of the user. A track ticks the manual playlists that hold it: a tick adds it
   ("Aggiunto a X: titolo"), another takes it out ("Tolto da X: titolo"). An album is added at the
-  end. The smart playlists stay disabled, "Smart: si aggiorna da sola".
+  end. If loading the tracks fails, the menu reports that the change could not be saved.
+  The playlist stays unchanged and the same action can be tried again.
+  The smart playlists stay disabled, "Smart: si aggiorna da sola".
   When access changes, the app cancels the pending playlist refresh and membership checks
   before requesting the user's current permissions.
 - **The selected tracks** of a list (`lib/playlists/AddSelection.svelte`, in the selection bar of the

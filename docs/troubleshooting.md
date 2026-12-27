@@ -4,7 +4,7 @@ Start with the log: it names the reason of almost every problem below.
 
 | How melodico runs | The log |
 | --- | --- |
-| NixOS module or the example systemd unit | `journalctl -u melodico -b` (`-f` to follow it) |
+| [Linux installer](deployment/linux.md), NixOS module or the example systemd unit | `journalctl -u melodico -b` (`-f` to follow it) |
 | Docker Compose | `docker compose logs melodico` in `deploy/` (`-f` to follow it) |
 | In a terminal | Its stderr |
 
@@ -27,7 +27,7 @@ passwords, tokens, keys or the query of a request, so you can share it when you 
 
 | What you see | What to do |
 | --- | --- |
-| No album, and the log says `music_dir: … cannot be read: …; melodico starts without it` | The path is wrong, or the user of melodico cannot read it. On NixOS, give the folder to a group in `extraGroups` (`chgrp -R music /srv/music`, `chmod -R g+rX /srv/music`); in a container, check the volume |
+| No album, and the log says `music_dir: … cannot be read: …; melodico starts without it` | The path is wrong, or the user of melodico cannot read it. With the installer, add the service user to a group that can read the files (`sudo usermod -aG music melodico`), then restart. On NixOS, give the folder to a group in `extraGroups` (`chgrp -R music /srv/music`, `chmod -R g+rX /srv/music`); in a container, check the volume |
 | "The music folder seems empty or not mounted" | A scan found the folder empty or missing a quarter of its tracks, and stopped without removing anything: a share not mounted, a disk off. Mount it, then **Settings → Library → Scan now**. If you did remove the music, confirm it as [scan.md](scan.md) says |
 | New files do not show up | The file watcher sees local changes within seconds; on a network share (NFS, SMB) it sees nothing from other machines, so the nightly scan or **Scan now** finds them. Past the Linux limit of watched folders, the log says so and gives the `sysctl` to raise it ([scan.md](scan.md#file-watcher)) |
 | `transcoding is off: tracks play as their original files` | ffmpeg or ffprobe is missing, or ffmpeg lacks the encoders `libmp3lame` and `libopus`. Install a full ffmpeg, or set `ffmpeg_path` and `ffprobe_path`. The NixOS module brings its own |

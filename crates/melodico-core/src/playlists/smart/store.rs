@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use super::eval::draw;
 use super::name::{Names, named, propose};
-use super::{Checked, Context, Definition, evaluate, tracks};
+use super::{Checked, Cond, Context, Definition, evaluate, tracks};
 use crate::db::Db;
 use crate::library::tracks::Track;
 use crate::playlists::read::{Entry, Playlist, Summary};
@@ -36,16 +36,26 @@ pub struct Preview {
 }
 
 /// `def` checked: `Error::Rules` with its problems.
-pub(crate) fn checked(def: &Definition) -> Result<Checked, Error> {
+fn checked(def: &Definition) -> Result<Checked, Error> {
     def.check().map_err(Error::Rules)
 }
 
-/// The columns `rules`, `sort` and `limit_n` of `def`.
-pub(crate) fn columns(def: &Definition) -> (String, String, Option<i64>) {
-    let rules = serde_json::to_string(def).expect("a definition serializes");
+/// Store the checked ids in selection order, using a scalar for a single choice.
+pub(crate) fn columns(def: &Definition) -> Result<(String, String, Option<i64>), Error> {
+    let smart = checked(def)?;
+    let mut def = def.clone();
+    for (rule, cond) in def.rules.iter_mut().zip(smart.conds) {
+        if let Cond::Genre(_, ids) | Cond::Artist(_, ids) = cond {
+            rule.value = match ids.as_slice() {
+                [id] => (*id).into(),
+                _ => ids.into(),
+            };
+        }
+    }
+    let rules = serde_json::to_string(&def).expect("a definition serializes");
     let sort = serde_json::to_value(def.order).expect("an order serializes");
     let sort = sort.as_str().unwrap_or_default().to_owned();
-    (rules, sort, def.limit.map(i64::from))
+    Ok((rules, sort, def.limit.map(i64::from)))
 }
 
 /// A new smart playlist of `user` with the rules `def`, not shared: its id.
@@ -57,8 +67,7 @@ pub async fn create(
     def: &Definition,
 ) -> Result<i64, Error> {
     let (title, about) = (write::name(title)?, write::description(about)?);
-    checked(def)?;
-    let (rules, sort, limit) = columns(def);
+    let (rules, sort, limit) = columns(def)?;
     let mut tx = db.begin_write().await?;
     let id = sqlx::query!(
         "INSERT INTO playlists (owner_id, name, description, kind, rules, sort, limit_n)
@@ -80,18 +89,25 @@ pub async fn create(
 
 /// The rules of the smart playlist `id`, as saved and checked.
 async fn stored(db: &Db, id: i64) -> Result<(Definition, Checked), Error> {
+    decoded(db, id)
+        .await?
+        .ok_or_else(|| Error::Internal(format!("unreadable rules for smart playlist {id}")))
+}
+
+/// Unreadable definitions are distinct from a missing playlist or a database error.
+async fn decoded(db: &Db, id: i64) -> Result<Option<(Definition, Checked)>, Error> {
     let rules = sqlx::query_scalar!(
         "SELECT rules FROM playlists WHERE id = ? AND kind = 'smart'",
         id
     )
     .fetch_optional(db.read())
     .await?
-    .flatten()
     .ok_or(Error::NotFound)?;
-    let broken = |e: String| Error::Internal(format!("the rules of the smart playlist {id}: {e}"));
-    let def: Definition = serde_json::from_str(&rules).map_err(|e| broken(e.to_string()))?;
-    let smart = def.check().map_err(|p| broken(format!("{p:?}")))?;
-    Ok((def, smart))
+    Ok(rules.and_then(|rules| {
+        let def: Definition = serde_json::from_str(&rules).ok()?;
+        let smart = def.check().ok()?;
+        Some((def, smart))
+    }))
 }
 
 /// The page of a smart playlist, from its `summary` as `reader` sees it: its tracks now, with the
@@ -134,7 +150,11 @@ pub(crate) async fn page(
 
 /// `summary` of a smart playlist with its tracks and their length now, as its page has them.
 pub(crate) async fn count(db: &Db, summary: &mut Summary) -> Result<(), Error> {
-    let (_, smart) = stored(db, summary.id).await?;
+    let Some((_, smart)) = decoded(db, summary.id).await? else {
+        summary.track_count = 0;
+        summary.duration_ms = 0;
+        return Ok(());
+    };
     let ctx = Context::today(summary.owner_id, summary.id);
     let outcome = evaluate(db, ctx, &smart, 0, 0).await?;
     summary.track_count = outcome.total;

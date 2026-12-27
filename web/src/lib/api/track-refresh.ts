@@ -68,6 +68,8 @@ export function refreshLibrary(client: QueryClient, change?: UserDataChange) {
     void client.cancelQueries({ queryKey: [...keys.library, 'summary'], exact: true });
     void client.cancelQueries({ queryKey: keys.genres, exact: true });
     cancelInitialBooks(client, keys.playlists);
+    // A scan may replace the audio while the first calculation is still running.
+    cancelInitialBooks(client, [...keys.library, 'waveform']);
   }
   // A second event can arrive before /me. Resync will reconcile all book views on grant.
   const readBooks = bookReadsAllowed(client);
@@ -104,7 +106,7 @@ function trackData({ queryKey: key }: Query) {
     key[0] === keys.tracks[0] ||
     key[0] === keys.genres[0] ||
     key[0] === keys.playlists[0] ||
-    (key[0] === keys.library[0] && key[1] === 'summary')
+    (key[0] === keys.library[0] && (key[1] === 'summary' || key[1] === 'waveform'))
   );
 }
 

@@ -15,8 +15,8 @@ export async function artistRadio(id: number): Promise<QueueTrack[]> {
 /** An item of the library to play: `target` is the album of a track. */
 export type Playable = { kind: Kind; id: number; target: number };
 
-async function album(id: number): Promise<QueueTrack[]> {
-  const { data } = await api.GET('/api/albums/{id}', { params: { path: { id } } });
+async function album(id: number, signal?: AbortSignal): Promise<QueueTrack[]> {
+  const { data } = await api.GET('/api/albums/{id}', { signal, params: { path: { id } } });
   return data ? data.discs.flatMap((disc) => disc.tracks) : [];
 }
 
@@ -35,19 +35,22 @@ export async function playlistTracks(id: number, random?: boolean): Promise<Queu
  * The tracks that play for `item`: an album by disc and number, a playlist in its order, the albums of
  * an artist from the newest (the collaborations of an artist who is only a guest), a track alone.
  */
-export async function tracksOf(item: Playable): Promise<QueueTrack[]> {
+export async function tracksOf(item: Playable, signal?: AbortSignal): Promise<QueueTrack[]> {
   switch (item.kind) {
     case 'album':
-      return album(item.id);
+      return album(item.id, signal);
     case 'track':
-      return (await album(item.target)).filter((t) => t.id === item.id);
+      return (await album(item.target, signal)).filter((t) => t.id === item.id);
     case 'playlist':
       return playlistTracks(item.id);
     case 'artist': {
-      const { data } = await api.GET('/api/artists/{id}', { params: { path: { id: item.id } } });
+      const { data } = await api.GET('/api/artists/{id}', {
+        signal,
+        params: { path: { id: item.id } }
+      });
       if (!data) return [];
       if (!data.albums.length) return data.collaborations;
-      const albums = await Promise.all(data.albums.map((a) => album(a.id)));
+      const albums = await Promise.all(data.albums.map((a) => album(a.id, signal)));
       return albums.flat();
     }
   }

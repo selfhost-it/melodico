@@ -75,6 +75,7 @@ it('gives a scan or library change precedence, refreshing the active list once',
 it.each([
   { source: 'first page', queryKey: list },
   { source: 'library summary', queryKey: [...keys.library, 'summary'] },
+  { source: 'waveform', queryKey: [...keys.library, 'waveform', 9] },
   { source: 'genre list', queryKey: keys.genres },
   { source: 'playlist', queryKey: [...keys.playlists, 7] },
   { source: 'list of bookmarks', queryKey: [...keys.library, 'bookmarks', 1] }

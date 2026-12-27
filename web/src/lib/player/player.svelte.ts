@@ -17,6 +17,8 @@ export type PlayerOptions = Omit<EngineOptions, 'onadvance' | 'onfailed'> & {
  */
 export class Player {
   readonly queue: Queue;
+  /** Reads started by Play next and Add to queue belong to this player alone. */
+  readonly queueReads = new AbortController();
   readonly engine: AudioEngine;
   /** After each change of the queue, of the current track or of the position. */
   onchange?: (change: Change) => void;

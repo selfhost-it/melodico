@@ -29,6 +29,12 @@
       command: 'docker compose up -d'
     },
     {
+      key: 'linux',
+      label: m.guide_linux(),
+      file: '/etc/melodico/melodico.env',
+      command: 'sudo systemctl restart melodico'
+    },
+    {
       key: 'nixos',
       label: m.guide_nixos(),
       file: m.guide_nixos_file(),
@@ -164,6 +170,7 @@
   }
   header :global(.install) {
     display: inline-flex;
+    max-width: 100%;
     gap: 2px;
     border-radius: var(--radius-full);
     border: 1px solid var(--white-12);

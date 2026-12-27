@@ -8,7 +8,7 @@ use crate::db::Db;
 use crate::search;
 
 /// The longest name and description, in characters.
-const NAME_MAX: usize = 200;
+pub(super) const NAME_MAX: usize = 200;
 const DESCRIPTION_MAX: usize = 2000;
 
 /// What a change of a playlist sets; what is `None` stays.
@@ -89,14 +89,13 @@ pub async fn update_with(
 ) -> Result<Changed, Error> {
     let title = edit.name.as_deref().map(name).transpose()?;
     let about = edit.description.as_deref().map(description).transpose()?;
-    edit.smart.as_ref().map(smart::checked).transpose()?;
+    let columns = edit.smart.as_ref().map(smart::columns).transpose()?;
     let mut tx = db.begin_write().await?;
     let before = owned(&mut tx, user, id).await?;
-    if let Some(def) = &edit.smart {
+    if let Some((rules, sort, limit)) = columns {
         if !before.smart {
             return Err(Error::Invalid("only a smart playlist has rules"));
         }
-        let (rules, sort, limit) = smart::columns(def);
         sqlx::query!(
             "UPDATE playlists SET rules = ?, sort = ?, limit_n = ? WHERE id = ?",
             rules,

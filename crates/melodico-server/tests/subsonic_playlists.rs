@@ -220,7 +220,8 @@ async fn a_smart_playlist_is_computed_with_the_data_of_its_owner_and_read_only()
     library::rate(&app.db, giulia_id, "track", 3, 5).await;
     library::rate(&app.db, giulia_id, "track", 1, 4).await;
     let rules = json!({ "v": 1, "match": "all", "order": "title",
-                        "rules": [{ "field": "rating", "op": "gte", "value": 4 }] });
+                        "rules": [{ "field": "artist", "op": "is", "value": [2,3] },
+                                  { "field": "rating", "op": "gte", "value": 4 }] });
     let rules = serde_json::from_value(rules).unwrap();
     let smart = playlists::smart::create(&app.db, giulia_id, "Best", "Top", &rules)
         .await

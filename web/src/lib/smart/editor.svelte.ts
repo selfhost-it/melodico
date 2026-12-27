@@ -1,4 +1,11 @@
-import type { Preset, SmartMatch, SmartOrder, SmartRule, SmartRules } from './rules';
+import {
+  hasValue,
+  type Preset,
+  type SmartMatch,
+  type SmartOrder,
+  type SmartRule,
+  type SmartRules
+} from './rules';
 
 /** A rule of the editor, with a key of its own for its row. */
 export type Row = { key: number; rule: SmartRule };
@@ -33,12 +40,33 @@ export class Editor {
     return { key: this.#next++, rule };
   }
 
+  /** A late default must not replace edits, even if the user removed every row. */
+  get pristine(): boolean {
+    return (
+      this.#next === 0 &&
+      this.name === null &&
+      this.match === 'all' &&
+      this.order === 'rating' &&
+      !this.limitOn &&
+      this.limit === 50
+    );
+  }
+
+  /** Only rows with a complete value enter the preview and receive a count. */
+  get ready(): Row[] {
+    return this.rows.filter(({ rule }) => hasValue(rule));
+  }
+
+  get incomplete(): boolean {
+    return this.ready.length !== this.rows.length;
+  }
+
   /** The rules as the API takes them. */
   get rules(): SmartRules {
     return {
       v: 1,
       match: this.match,
-      rules: this.rows.map((r) => r.rule),
+      rules: this.ready.map((r) => r.rule),
       order: this.order,
       limit: this.limitOn ? this.limit : null
     };
@@ -70,6 +98,7 @@ export class Editor {
     this.match = 'all';
     this.rows = preset.rules.map((rule) => this.#row(rule));
     this.preset = preset.key;
+    if (preset.order) this.order = preset.order;
     this.name = null;
   }
 }

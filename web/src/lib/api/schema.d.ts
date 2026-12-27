@@ -2441,6 +2441,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/smart/artists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Artists available to smart rules, including guests and artists on compilations. */
+        get: operations["smart_artists"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/smart/preview": {
         parameters: {
             query?: never;
@@ -2531,6 +2548,26 @@ export interface paths {
          *     is 404, a disabled one plays. `X-Melodico-Stream` tells what plays, `X-Melodico-Duration` how long.
          */
         get: operations["tracks_stream"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tracks/{id}/waveform": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One calculation at a time for the server. Closing the panel leaves a running
+         *     job to finish and save its result for the next listener.
+         */
+        get: operations["tracks_waveform"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5071,8 +5108,8 @@ export interface components {
         SmartRule: {
             field: string;
             op: string;
-            /** @description An integer, a bool or a string, by field; null for `plays` `never`. */
-            value?: number | boolean | string | null;
+            /** @description An integer, bool or string by field, null for plays never, or 1 to 50 ids for genre and artist. */
+            value?: (number | boolean | string | null) | number[];
         };
         /** @description The rules of a smart playlist, its order and its limit. */
         SmartRules: {
@@ -5249,6 +5286,10 @@ export interface components {
          * @enum {string}
          */
         WatcherState: "starting" | "running" | "waiting" | "off" | "failed";
+        Waveform: {
+            /** @description The 56 RMS levels from 0 to 100 relative to the loudest bar, or null if unavailable. */
+            bars: number[] | null;
+        };
         /** @description "La tua settimana", from Monday in the time zone of the user. */
         Week: {
             /**
@@ -10562,6 +10603,35 @@ export interface operations {
             };
         };
     };
+    smart_artists: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Named"][];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     smart_preview: {
         parameters: {
             query?: {
@@ -10842,6 +10912,51 @@ export interface operations {
             };
             /** @description Every transcode slot is taken (try again after Retry-After), or the user's maximum quality needs ffmpeg and there is none */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    tracks_waveform: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Waveform"];
+                };
+            };
+            /** @description Music library unavailable to this user */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing track */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

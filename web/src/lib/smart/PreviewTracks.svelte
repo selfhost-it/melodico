@@ -284,4 +284,13 @@
       display: none;
     }
   }
+  @media (max-width: 480px) {
+    .row {
+      grid-template-columns: 28px minmax(0, 1fr) 80px 48px;
+      gap: var(--space-2);
+    }
+    .art {
+      display: none;
+    }
+  }
 </style>

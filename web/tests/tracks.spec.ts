@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { mute, newUser } from './accounts';
 import { checkA11y, expect, test } from './fixtures';
 import { trackId } from './library';
+import { PAGE, track } from './track-pages';
 
 // The Tracks page against the test server (tests/server.sh), with a user of
 // its own in each test: columns, favorites and disabled tracks are per user. The track "Blu" is on the
@@ -173,4 +174,150 @@ test('a listener sees no rating, favorite or "Disable"', async ({ page, browserN
   await expect(bar.getByRole('button', { name: 'Add to queue' })).toBeVisible();
   await expect(bar.getByRole('button', { name: 'Disable' })).toHaveCount(0);
   await checkA11y(page);
+});
+
+test('an active Tracks filter opens a smart draft and cancel restores the selection', async ({
+  page,
+  browserName
+}) => {
+  const table = await open(page, browserName, 'draft');
+  const openDraft = page.getByRole('button', { name: 'Save as smart playlist' });
+  await expect(openDraft).toHaveCount(0);
+  const creations: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().endsWith('/api/playlists'))
+      creations.push(request.url());
+  });
+  await table.getByRole('button', { name: /^Sort by album,/ }).click();
+  await expect(openDraft).toHaveCount(0);
+  const status = page.getByRole('group', { name: 'Filter by status' });
+  await status.getByRole('button', { name: /^Never played/ }).press('Space');
+  await expect(openDraft).toBeVisible();
+  const decade = Math.floor(new Date().getFullYear() / 10) * 10;
+  await page.getByRole('combobox', { name: /^Year/ }).click();
+  await page.getByRole('option', { name: `${decade}–${decade + 9}` }).click();
+  await page.getByRole('combobox', { name: /^Quality/ }).click();
+  await page.getByRole('option', { name: 'Lossless', exact: true }).click();
+  const search = `?status=unplayed&decade=${decade}&quality=lossless&sort=album`;
+  await expect(page).toHaveURL('/tracks' + search);
+  await page.reload();
+  await expect(openDraft).toBeEnabled();
+  await checkA11y(page);
+  const preview = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/smart/preview');
+  await openDraft.press('Enter');
+  const answer = await preview;
+  expect(answer.status()).toBe(200);
+  expect(answer.request().postDataJSON()).toEqual({
+    v: 1,
+    match: 'all',
+    order: 'artist_album',
+    limit: null,
+    rules: [
+      { field: 'plays', op: 'never', value: null },
+      { field: 'year', op: 'gte', value: decade },
+      { field: 'quality', op: 'not', value: 'lossy' }
+    ]
+  });
+  await expect(page).toHaveURL('/playlists/new-smart' + search);
+  const note = page.getByText(/Disabled tracks are always left out/);
+  await expect(note).toContainText('Lossless includes Hi-Res');
+  await expect(note).toContainText(`from ${decade}`);
+  await expect(note).toContainText('The Tracks sort is unavailable');
+  await expect(page.getByRole('button', { name: 'Save smart playlist' })).toBeEnabled();
+  await checkA11y(page);
+  await page.getByRole('button', { name: 'Cancel' }).press('Enter');
+  await expect(page).toHaveURL('/tracks' + search);
+  await expect(status.getByRole('button', { name: /^Never played/ })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  await expect(page.getByRole('combobox', { name: /^Year/ })).toContainText(String(decade));
+  await expect(page.getByRole('combobox', { name: /^Quality/ })).toContainText('Lossless');
+  await expect(page.getByRole('columnheader', { name: /^Sort by album,/ })).toHaveAttribute(
+    'aria-sort',
+    'ascending'
+  );
+  expect(creations).toEqual([]);
+});
+
+test('disabled tracks and invalid draft addresses explain why saving is unavailable', async ({
+  page,
+  browserName
+}) => {
+  await open(page, browserName, 'blocked');
+  await page
+    .getByRole('group', { name: 'Filter by status' })
+    .getByRole('button', { name: /^Disabled/ })
+    .click();
+  const button = page.getByRole('button', { name: 'Save as smart playlist' });
+  await expect(button).toBeDisabled();
+  await expect(button).toHaveAccessibleDescription(/exclude disabled tracks/);
+  await checkA11y(page);
+  await page.goto('/playlists/new-smart?status=disabled&genre=1');
+  await expect(page.getByText(/Smart playlists exclude disabled tracks/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save smart playlist' })).toHaveCount(0);
+  await page.goto('/playlists/new-smart?status=favorites&decade=1940');
+  await expect(page.getByText(/Check the filters and sort order/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save smart playlist' })).toHaveCount(0);
+  await checkA11y(page);
+});
+
+test('a listener cannot create a smart playlist from Tracks or a direct address', async ({
+  page,
+  browserName
+}) => {
+  await open(page, browserName, 'draft-ro', 'listener');
+  await page
+    .getByRole('group', { name: 'Filter by status' })
+    .getByRole('button', { name: /^Never played/ })
+    .click();
+  await expect(page).toHaveURL('/tracks?status=unplayed');
+  await expect(page.getByRole('button', { name: 'Save as smart playlist' })).toHaveCount(0);
+  for (const query of ['?status=unplayed', '']) {
+    await page.goto('/playlists/new-smart' + query);
+    await expect(
+      page.getByText('With the Listen only role you cannot change anything.')
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save smart playlist' })).toHaveCount(0);
+  }
+  await checkA11y(page);
+});
+
+test('opening a draft leaves the next Tracks cursor untouched', async ({ page }) => {
+  await newUser(page, 'draft-pages');
+  await trackId(page, 'Blu');
+  const pages: (string | null)[] = [];
+  await page.route('**/api/images/**', (route) => route.fulfill({ status: 204 }));
+  await page.route(
+    (url) => url.pathname === '/api/tracks',
+    (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      pages.push(params.get('cursor'));
+      const items = Array.from({ length: PAGE }, (_, i) => ({
+        ...track(i),
+        plays: 0,
+        last_played_at: null,
+        disabled: false
+      }));
+      return route.fulfill({
+        json: { items, next: params.has('cursor') ? null : 'second', total: PAGE * 2 }
+      });
+    }
+  );
+  await page.goto('/tracks?status=unplayed');
+  await expect(page.getByRole('table', { name: 'Tracks' })).toHaveAttribute(
+    'aria-rowcount',
+    String(PAGE + 1)
+  );
+  const preview = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/smart/preview');
+  await page.getByRole('button', { name: 'Save as smart playlist' }).click();
+  expect((await preview).postDataJSON()).toEqual({
+    v: 1,
+    match: 'all',
+    order: 'artist_album',
+    limit: null,
+    rules: [{ field: 'plays', op: 'never', value: null }]
+  });
+  await expect(page.getByRole('button', { name: 'Save smart playlist' })).toBeEnabled();
+  expect(pages).toEqual([null]);
 });

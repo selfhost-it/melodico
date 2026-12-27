@@ -111,6 +111,8 @@ pub struct AppState {
     pub audiobooks_dir: Option<PathBuf>,
     /// The ffmpeg of the configuration, which the settings show.
     pub ffmpeg_path: PathBuf,
+    /// Serialize waveform calculations independently of stream slots.
+    pub waveforms: Arc<tokio::sync::Mutex<()>>,
     /// The address of the metrics, when they are on.
     pub metrics: Option<SocketAddr>,
     /// The images of the library, resized and cached.

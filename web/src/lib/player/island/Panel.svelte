@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
+  import { tick, untrack } from 'svelte';
   import { api, keys } from '../../api';
   import Cover from '../../components/Cover.svelte';
   import Slider from '../../components/Slider.svelte';
@@ -48,14 +49,62 @@
   }));
   const ambient = $derived(ambientOn ? panelTint(album.data?.ambient_color) : undefined);
 
-  // While the progress is dragged it stays where the pointer is; letting go seeks there.
-  let held: number | null = $state(null);
-  // The 56 bars of the progress, in the accent up to the position.
-  const BARS = Array.from(
-    { length: 56 },
-    (_, i) => 6 + Math.round(Math.abs(Math.sin(i * 0.7) * Math.cos(i * 0.23)) * 22 + (i % 3) * 2)
-  );
-  const played = $derived((BARS.length * (held ?? engine.position)) / Math.max(engine.duration, 1));
+  // The request runs only with the panel open. A server may finish and cache it
+  // after the panel closes, so a failed read need not automatically start over.
+  const wave = createQuery(() => {
+    const id = track.id;
+    return {
+      queryKey: [...keys.library, 'waveform', id],
+      queryFn: async ({ signal }) => {
+        const { data } = await api.GET('/api/tracks/{id}/waveform', {
+          signal,
+          params: { path: { id } }
+        });
+        return data?.bars ?? null;
+      },
+      retry: false,
+      refetchOnWindowFocus: false
+    };
+  });
+  // A scan can replace the file under the same id. Ignore the previous data
+  // during a refetch, including when that fetch is paused or has failed.
+  const levels = $derived(wave.isSuccess && wave.fetchStatus === 'idle' ? wave.data : null);
+  const bars = $derived(Array.from({ length: 56 }, (_, i) => 4 + 0.26 * (levels?.[i] ?? 0)));
+  let held = $state<number | null>(null);
+  // A key commits synchronously inside keydown. During a drag it adjusts the
+  // preview, but only the pointer release should finish the gesture.
+  let keydown = false;
+  let seek: HTMLDivElement | undefined = $state();
+  let sliderKey = $state(0);
+  const trackId = $derived(track.id);
+  $effect.pre(() => {
+    void trackId;
+    untrack(cancelDrag);
+  });
+  function cancelDrag() {
+    if (held === null) return;
+    // The slider listens on the document until pointerup. Discard its active
+    // gesture too, so a late move and release cannot seek another track.
+    const focused = seek?.contains(document.activeElement);
+    held = null;
+    sliderKey++;
+    if (focused)
+      void tick().then(() =>
+        seek?.querySelector<HTMLElement>('[role="slider"]')?.focus({ preventScroll: true })
+      );
+  }
+  // The slider also writes back when it snaps fractional playback ticks to its
+  // step. Keep those writes and keyboard input local until a pointer starts a drag.
+  let slider = $derived(held ?? engine.position);
+  function drag(event: PointerEvent) {
+    if (event.button === 0 && event.target instanceof Element && event.target.closest('.slider'))
+      held = slider;
+  }
+  function preview(value: number) {
+    if (held !== null) held = value;
+    else slider = value;
+  }
+  const played = $derived((bars.length * (held ?? engine.position)) / Math.max(engine.duration, 1));
   const at = (seconds: number) =>
     m.player_position({ position: formatClock(seconds), duration: formatClock(engine.duration) });
 </script>
@@ -96,25 +145,33 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       class="seek"
-      onpointerdown={() => (held = engine.position)}
-      onpointercancel={() => (held = null)}
+      bind:this={seek}
+      onpointerdowncapture={drag}
+      onpointercancel={cancelDrag}
+      onkeydowncapture={() => (keydown = true)}
+      onkeydown={() => (keydown = false)}
     >
       <!-- The bars draw the progress; the slider over them, unseen but for its focus, takes it. -->
-      <div class="bars" aria-hidden="true">
-        {#each BARS as height, i (i)}
-          <span class:played={i < played} style:height="{height}px"></span>
-        {/each}
-      </div>
-      <Slider
-        value={held ?? engine.position}
-        max={Math.max(engine.duration, 1)}
-        label={m.player_progress()}
-        valueText={at}
-        onchange={(seconds) => {
-          held = null;
-          player.seek(seconds);
-        }}
-      />
+      {#key track.id}
+        <div class="bars" class:measured={!!levels} aria-hidden="true">
+          {#each bars as height, i (i)}
+            <span class:played={i < played} style:height="{height}px"></span>
+          {/each}
+        </div>
+      {/key}
+      {#key sliderKey}
+        <Slider
+          bind:value={() => slider, preview}
+          max={Math.max(engine.duration, 1)}
+          label={m.player_progress()}
+          valueText={at}
+          onchange={(seconds) => {
+            if (held !== null && keydown) return;
+            held = null;
+            player.seek(seconds);
+          }}
+        />
+      {/key}
     </div>
     <span>{formatClock(engine.duration)}</span>
   </div>
@@ -191,17 +248,23 @@
   .bars {
     position: absolute;
     inset: 0;
-    display: flex;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     align-items: center;
     gap: 2px;
-    overflow: hidden;
   }
 
   .bars span {
-    flex: 1 1 0;
-    min-width: 2px;
+    min-width: 0;
     border-radius: 1px;
     background: rgba(255, 255, 255, 0.22);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .bars.measured span {
+      transition: height 200ms ease;
+    }
   }
 
   .bars .played {
@@ -224,6 +287,11 @@
 
   /* On a phone a smaller cover leaves the title its room: it breaks between words, not inside one. */
   @media (max-width: 600px) {
+    /* Keep gaps on whole pixels so rounding cannot push the last bar out. */
+    .bars {
+      gap: 1px;
+    }
+
     .art {
       width: 80px;
       height: 80px;

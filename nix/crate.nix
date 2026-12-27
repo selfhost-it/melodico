@@ -29,6 +29,7 @@ let
       # Read by the tests that keep the docs in step with the code.
       ../docs/configuration.md
       ../deploy/melodico.toml.example
+      ../deploy/melodico.env.example
     ];
   };
 

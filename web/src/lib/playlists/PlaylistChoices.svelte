@@ -70,8 +70,8 @@
   }
 
   async function add(id: number, name: string) {
-    const tracks = await ids();
-    if (await change(() => addTracks(id, tracks))) toast(m.playlist_added_to({ name, title }));
+    if (await change(async () => addTracks(id, await ids())))
+      toast(m.playlist_added_to({ name, title }));
   }
 
   async function remove(id: number, name: string, positions: number[]) {

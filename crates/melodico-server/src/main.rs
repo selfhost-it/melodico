@@ -38,8 +38,8 @@ const VERSION: &str = concat!(
 #[derive(Parser)]
 #[command(name = "melodico", version = VERSION, about = "melodico, a self-hosted music server")]
 struct Cli {
-    /// Configuration file [default: ./melodico.toml, if it exists].
-    #[arg(long, global = true, env = "MELODICO_CONFIG", value_name = "FILE")]
+    /// Configuration file [env: `MELODICO_CONFIG`] [default: ./melodico.toml, if it exists].
+    #[arg(long, global = true, value_name = "FILE")]
     config: Option<PathBuf>,
     #[command(subcommand)]
     command: Option<Command>,
@@ -83,7 +83,12 @@ fn main() -> ExitCode {
         );
         return ExitCode::SUCCESS;
     }
-    let config = match Config::load(cli.config.as_deref()) {
+    let file = cli.config.or_else(|| {
+        std::env::var_os("MELODICO_CONFIG")
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from)
+    });
+    let config = match Config::load(file.as_deref()) {
         Ok(config) => config,
         Err(e) => {
             // Not in the health check, which a container runs every 30 seconds.
@@ -174,6 +179,21 @@ fn images(config: &Config) -> Arc<Images> {
     Arc::new(Images::new(&config.data_dir, max_bytes))
 }
 
+fn start_collages(
+    config: &Config,
+    db: &Db,
+    events: &Events,
+    stopping: &CancellationToken,
+) -> Collages {
+    Collages::start(
+        db.clone(),
+        events.clone(),
+        &config.data_dir,
+        config.music_dir.clone(),
+        stopping.clone(),
+    )
+}
+
 /// Serves the metrics on their own listener, until `stopping`.
 fn serve_metrics(
     config: &Config,
@@ -249,15 +269,10 @@ async fn serve(config: &Config) -> ExitCode {
         music_dir: config.music_dir.clone(),
         audiobooks_dir: config.audiobooks_dir.clone(),
         ffmpeg_path: config.ffmpeg_path.clone(),
+        waveforms: Arc::default(),
         metrics: config.metrics.enabled.then_some(config.metrics.listen),
         images: images(config),
-        collages: Collages::start(
-            db.clone(),
-            events.clone(),
-            &config.data_dir,
-            config.music_dir.clone(),
-            stopping.clone(),
-        ),
+        collages: start_collages(config, &db, &events, &stopping),
         logos,
         streams,
         clicks: Clicks::new(config.radio_browser.servers.clone()),

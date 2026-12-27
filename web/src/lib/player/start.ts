@@ -10,13 +10,14 @@ import { tracksOf, type Playable } from './sources';
 /** What the server gives; undefined when it does not, and a toast says so with `message`. */
 export async function given<T>(
   answer: T | Promise<T>,
-  message: string = m.error_generic()
+  message: string = m.error_generic(),
+  signal?: AbortSignal
 ): Promise<T | undefined> {
   try {
     return await answer;
   } catch (e) {
     // The API client has already said why it refused a 403.
-    if (!(e instanceof ApiError && e.status === 403)) toast(message);
+    if (!signal?.aborted && !(e instanceof ApiError && e.status === 403)) toast(message);
   }
 }
 

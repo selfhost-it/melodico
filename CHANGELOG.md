@@ -3,6 +3,47 @@
 Every release of melodico: what changed for the people who install and use it. Versions follow
 [SemVer](https://semver.org).
 
+## [0.1.0-rc.18] - 2026-12-27
+
+### Before you upgrade
+
+- Keep a [backup](https://github.com/selfhost-it/melodico/blob/v0.1.0-rc.18/docs/upgrade.md)
+  if you may need to go back. This version updates the database to store waveforms.
+  Earlier versions cannot open smart playlists with several values in one rule.
+
+### Installation
+
+- [Install or update melodico on Linux with systemd](https://github.com/selfhost-it/melodico/blob/v0.1.0-rc.18/docs/deployment/linux.md) with one
+  command. The installer asks for your folders and server address, verifies the download
+  and keeps your settings on upgrade. The Linux tab in Settings shows where to edit the
+  environment file and how to restart the service.
+- You can leave environment variables empty in an example configuration. melodico uses
+  the value from the configuration file or the default, just as if you had left them out.
+
+### Smart playlists
+
+- Pick several genres or artists in one rule. Match any of them or exclude them all,
+  then combine the rule with others, such as a minimum rating.
+- **Rediscoveries** brings back tracks you played before but have not heard in the last
+  90 days. The highest rated come first. You can change the time period.
+- Choose **Save as smart playlist** on the Tracks page to turn your active filters into
+  editable rules. Preview the matches before saving. New tracks appear automatically
+  when they match, even if they were outside the first page of results.
+
+### Playback and browsing
+
+- Open the music player to see the shape of the track. Drag across the waveform to
+  preview the time and release to jump there. You can still seek while the waveform loads
+  or if the server cannot calculate it.
+- Audiobooks resume at the same point when the network returns or a transcoding slot
+  becomes available. Pausing cancels the wait.
+- Signing out cancels pending requests to add tracks to the queue, so they cannot affect
+  the next account.
+- If melodico cannot load the tracks of an album you want to add to a playlist, it tells
+  you and lets you try again.
+- Switching between list and grid views in Albums keeps your scroll position. Covers stay
+  evenly spaced when you resize the window.
+
 ## [0.1.0-rc.17] - 2026-12-27
 
 ### Before you upgrade

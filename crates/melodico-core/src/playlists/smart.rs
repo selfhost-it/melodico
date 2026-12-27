@@ -11,14 +11,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use eval::{Context, Outcome, evaluate, seed, tracks, until_midnight};
-pub use name::Names;
+pub use name::{Names, artists};
 pub use store::{PREVIEW, Preview, create, preview};
-pub(crate) use store::{checked, collage_tracks, columns, count, ordered_ids, page};
+pub(crate) use store::{collage_tracks, columns, count, ordered_ids, page};
 
 /// The version of the schema of the rules.
 pub const VERSION: u32 = 1;
 /// The most rules of a playlist.
 pub const MAX_RULES: usize = 50;
+/// The most ids in a genre or artist rule.
+const MAX_IDS: usize = 50;
 /// The largest "Solo i primi".
 pub const MAX_LIMIT: u32 = 1000;
 /// The first year a rule may name; the last is the current year.
@@ -80,16 +82,18 @@ pub struct Rule {
     pub value: Value,
 }
 
-/// The `OpenAPI` schema of [`Rule::value`]: an integer, a bool, a string or null.
-fn value_schema() -> utoipa::openapi::schema::Object {
-    use utoipa::openapi::schema::{ObjectBuilder, SchemaType, Type};
+/// The `OpenAPI` schema of [`Rule::value`].
+fn value_schema() -> utoipa::openapi::schema::OneOfBuilder {
+    use utoipa::openapi::schema::{ArrayBuilder, ObjectBuilder, OneOfBuilder, SchemaType, Type};
     let types = [Type::Integer, Type::Boolean, Type::String, Type::Null];
-    ObjectBuilder::new()
-        .schema_type(types.into_iter().collect::<SchemaType>())
-        .description(Some(
-            "An integer, a bool or a string, by field; null for `plays` `never`.",
-        ))
-        .build()
+    OneOfBuilder::new()
+        .description(Some("An integer, bool or string by field, null for plays never, or 1 to 50 ids for genre and artist."))
+        .item(ObjectBuilder::new().schema_type(types.into_iter().collect::<SchemaType>()).build())
+        .item(ArrayBuilder::new()
+            .items(ObjectBuilder::new().schema_type(Type::Integer).build())
+            .min_items(Some(1))
+            .max_items(Some(MAX_IDS))
+            .build())
 }
 
 /// The rules of a smart playlist, its order and its limit.
@@ -142,14 +146,14 @@ pub enum Quality {
 }
 
 /// A checked rule. A `bool` is true for "è", "negli ultimi" or "sì".
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Cond {
     /// The rating of the owner, 0 when not rated.
     Rating(Cmp, i64),
-    /// The genre id, main or not.
-    Genre(bool, i64),
-    /// The artist id, main or guest.
-    Artist(bool, i64),
+    /// The genre ids, main or not.
+    Genre(bool, Vec<i64>),
+    /// The artist ids, main or guest.
+    Artist(bool, Vec<i64>),
     /// The year of the track, else of its album.
     Year(Cmp, i64),
     /// The plays of the owner: "mai ascoltato" is `Eq` 0.
@@ -225,6 +229,24 @@ impl Definition {
 const BAD_OP: &str = "this operator does not apply to this field";
 
 impl Rule {
+    fn ids(&self, invalid: &'static str) -> Result<Vec<i64>, &'static str> {
+        let values = self
+            .value
+            .as_array()
+            .map_or_else(|| std::slice::from_ref(&self.value), Vec::as_slice);
+        if !(1..=MAX_IDS).contains(&values.len()) {
+            return Err("select 1 to 50 ids");
+        }
+        let mut ids = Vec::with_capacity(values.len());
+        for value in values {
+            let id = value.as_i64().filter(|id| *id > 0).ok_or(invalid)?;
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        Ok(ids)
+    }
+
     fn check(&self, this_year: i64) -> Result<Cond, &'static str> {
         use Cmp::{Eq, Gt, Gte, Lt, Lte};
         let op = self.op.as_str();
@@ -254,14 +276,8 @@ impl Rule {
         let order = [("gte", Gte), ("lte", Lte), ("eq", Eq)];
         Ok(match self.field.as_str() {
             "rating" => Cond::Rating(cmp(&order)?, int(1, 5, "a rating has 1 to 5 stars")?),
-            "genre" => Cond::Genre(
-                pick("is", "not")?,
-                int(1, i64::MAX, "a genre is a genre id")?,
-            ),
-            "artist" => Cond::Artist(
-                pick("is", "not")?,
-                int(1, i64::MAX, "an artist is an artist id")?,
-            ),
+            "genre" => Cond::Genre(pick("is", "not")?, self.ids("a genre is a genre id")?),
+            "artist" => Cond::Artist(pick("is", "not")?, self.ids("an artist is an artist id")?),
             "year" => Cond::Year(
                 cmp(&order)?,
                 int(FIRST_YEAR, this_year, "a year goes from 1950 to this year")?,

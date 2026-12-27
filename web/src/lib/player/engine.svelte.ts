@@ -77,7 +77,7 @@ export class AudioEngine extends Transport {
     this.duration = track.duration_ms / 1000;
     this.position = 0;
     this.pendingSeek = null;
-    this.silent = 0;
+    this.silence.reset();
     this.seam = null;
     this.decoded.keep(track, this.next);
     this.callbacks.plays?.start(track);

@@ -14,6 +14,7 @@ pub(crate) mod stream;
 pub(crate) mod tracks;
 pub(crate) mod transcode;
 pub(crate) mod user_data;
+pub(crate) mod waveform;
 
 use axum::http::StatusCode;
 use melodico_core::library::Error;

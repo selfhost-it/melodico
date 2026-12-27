@@ -73,6 +73,7 @@ export function startPlayer({ queue }: { queue: boolean }): () => void {
     playback.play = undefined;
     userData.disabled = undefined;
     // Signed out: the music stops, and whoever signs in next in this tab gets a player of their own.
+    player.queueReads.abort();
     player.engine.stop();
     player.engine.dispose();
     counter?.dispose();

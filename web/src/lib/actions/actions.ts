@@ -43,9 +43,12 @@ function current(target: Target): Target {
 }
 
 /** The tracks of `target` and the name the toast gives them (a track names itself). */
-async function tracksFor(target: Target): Promise<[QueueTrack[], string | undefined]> {
+async function tracksFor(
+  target: Target,
+  signal?: AbortSignal
+): Promise<[QueueTrack[], string | undefined]> {
   if (target.kind === 'track') return [[target.track], undefined];
-  const tracks = await tracksOf({ kind: target.kind, id: target.id, target: target.id });
+  const tracks = await tracksOf({ kind: target.kind, id: target.id, target: target.id }, signal);
   return [tracks, target.kind === 'album' ? target.title : target.name];
 }
 
@@ -80,8 +83,10 @@ export async function playRadio(artist: number): Promise<void> {
 
 /** Puts the tracks of `target` in the queue; a toast says when the server does not give them. */
 async function enqueue(target: Target, place: 'playNext' | 'add'): Promise<void> {
-  const tracks = await given(tracksFor(target));
-  if (tracks) appPlayer()[place](...tracks);
+  const player = appPlayer();
+  const { signal } = player.queueReads;
+  const tracks = await given(tracksFor(target, signal), undefined, signal);
+  if (tracks && !signal.aborted && player === appPlayer()) player[place](...tracks);
 }
 
 const run: Run = {

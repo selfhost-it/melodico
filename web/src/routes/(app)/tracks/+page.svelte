@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import { page } from '$app/state';
   import { BitsConfig } from 'bits-ui';
   import { createQuery } from '@tanstack/svelte-query';
   import { can, shuffleTracks } from '../../../lib/actions/actions';
@@ -8,15 +11,8 @@
   import Page from '../../../lib/shell/Page.svelte';
   import PageState from '../../../lib/shell/PageState.svelte';
   import { meQuery, prefsQuery, savePrefs } from '../../../lib/shell/session';
-  import { defaultColumns, type Sorting } from '../../../lib/tracks/columns';
-  import {
-    noFilters,
-    queryOf,
-    statuses,
-    statusesFor,
-    type Filters,
-    type Status
-  } from '../../../lib/tracks/filters';
+  import { defaultColumns } from '../../../lib/tracks/columns';
+  import { queryOf, statuses, statusesFor, type Status } from '../../../lib/tracks/filters';
   import {
     drawTracks,
     trackCount,
@@ -25,6 +21,12 @@
   } from '../../../lib/tracks/queries';
   import { TrackRows } from '../../../lib/tracks/rows';
   import { noSelection, type Selection } from '../../../lib/tracks/selection';
+  import {
+    defaultSorting,
+    readState,
+    writeState,
+    type TrackState
+  } from '../../../lib/tracks/state';
   import SelectionBar from '../../../lib/tracks/SelectionBar.svelte';
   import TrackFilters from '../../../lib/tracks/TrackFilters.svelte';
   import TracksHeader from '../../../lib/tracks/TracksHeader.svelte';
@@ -38,8 +40,15 @@
   const contribute = $derived(can(me.data).contribute);
   const music = $derived(me.isSuccess && me.data.libraries.includes('music'));
   const chosen = $derived(prefs.data?.tracks_columns ?? defaultColumns);
-  let filters: Filters = $state({ ...noFilters });
-  let sorting: Sorting = $state({ sort: 'artist', order: 'asc' });
+  const address = $derived(readState(page.url.searchParams));
+  const filters = $derived(address.filters);
+  const sorting = $derived(address.sorting);
+
+  function set(change: Partial<TrackState>, replace = false) {
+    const search = writeState({ ...address, ...change });
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved, with its query
+    void goto(resolve('/(app)/tracks') + search, { reset: false, replace });
+  }
   let selection: Selection = $state.raw(noSelection);
   const owner = $derived(me.data?.id);
   $effect(() => {
@@ -51,8 +60,15 @@
   const hiddenStatus = $derived(!visible.includes(filters.status));
   const hiddenSort = $derived(!contribute && sorting.sort === 'rating');
   $effect(() => {
-    if (hiddenStatus) filters.status = 'all';
-    if (hiddenSort) sorting = { sort: 'artist', order: 'asc' };
+    if (!me.isSuccess || checking || (!hiddenStatus && !hiddenSort)) return;
+    // Back must skip the inaccessible URL, but still revisit filters the user chose.
+    set(
+      {
+        filters: hiddenStatus ? { ...filters, status: 'all' } : filters,
+        sorting: hiddenSort ? defaultSorting : sorting
+      },
+      true
+    );
   });
 
   // Do not fetch a hidden filter or sort while the controls reset after a role change.
@@ -152,7 +168,9 @@
               {counts}
               genres={genres.data ?? []}
               {contribute}
-              onchange={(next) => (filters = next)}
+              {sorting}
+              invalid={address.invalid}
+              onchange={(next) => set({ filters: next })}
             />
           {/if}
           <PageState
@@ -171,7 +189,7 @@
                 {selection}
                 picked={picked.length}
                 onsort={(next) => {
-                  sorting = next;
+                  set({ sorting: next });
                   // The rows move: a range starts again from the next click.
                   selection = { ids: selection.ids, anchor: null };
                 }}

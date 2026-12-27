@@ -8,11 +8,18 @@
   import { m } from '../paraglide/messages';
   import type { Editor } from './editor.svelte';
   import { FIELD_LABEL, orderLabel } from './labels';
-  import { FIELDS, LIMITS, newRule, ORDERS, type SmartMatch, type SmartOrder } from './rules';
+  import {
+    FIELDS,
+    LIMITS,
+    hasValue,
+    newRule,
+    ORDERS,
+    type Choice,
+    type SmartMatch,
+    type SmartOrder
+  } from './rules';
   import RuleRow from './RuleRow.svelte';
   import Segmented from './Segmented.svelte';
-
-  type Named = { id: number; name: string };
 
   /**
    * The rules of the editor: "tutte le regole" or "almeno una", a row for each
@@ -23,7 +30,7 @@
     hits,
     genres,
     artists
-  }: { editor: Editor; hits: Map<number, number>; genres: Named[]; artists: Named[] } = $props();
+  }: { editor: Editor; hits: Map<number, number>; genres: Choice[]; artists: Choice[] } = $props();
 
   const matches: { key: SmartMatch; label: string }[] = $derived([
     { key: 'all', label: m.smart_match_all() },
@@ -35,7 +42,6 @@
       : editor.match === 'all'
         ? m.smart_conj_all()
         : m.smart_conj_any();
-  const firstOf = (list: Named[]) => list[0]?.id;
   let list: HTMLElement | undefined = $state();
   let added = false;
 
@@ -52,12 +58,7 @@
       label: FIELD_LABEL[f](),
       onSelect: () => {
         added = true;
-        editor.add(
-          newRule(
-            f,
-            f === 'genre' ? firstOf(genres) : f === 'artist' ? firstOf(artists) : undefined
-          )
-        );
+        editor.add(newRule(f));
       }
     }))
   );
@@ -89,7 +90,7 @@
           rule={row.rule}
           n={i + 1}
           conj={conj(i)}
-          hits={hits.get(row.key)}
+          hits={hasValue(row.rule) ? hits.get(row.key) : undefined}
           {genres}
           {artists}
           onchange={(rule) => editor.update(row.key, rule)}
@@ -194,6 +195,14 @@
     align-self: stretch;
     padding-top: var(--space-4);
     border-top: 1px solid var(--white-08);
+  }
+
+  @media (max-width: 480px) {
+    .order :global(.select) {
+      max-width: 100%;
+      height: auto;
+      white-space: normal;
+    }
   }
 
   .limit {

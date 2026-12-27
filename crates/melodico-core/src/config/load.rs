@@ -86,18 +86,26 @@ impl Config {
                 ));
             }
         }
+        // Figment filters by name, before it parses values. Skip empty assignments
+        // here so they neither replace the file nor create an incomplete section.
+        let variables = Env::prefixed("MELODICO_");
+        let empty: Vec<String> = variables
+            .clone()
+            .lowercase(false)
+            .iter()
+            .filter(|(_, value)| value.is_empty())
+            .map(|(key, _)| key.as_str().to_owned())
+            .collect();
+        let variables = variables.filter(move |key| !empty.iter().any(|k| k == key.as_str()));
         let mut figment = figment
             .merge(
-                Env::prefixed("MELODICO_")
+                variables
+                    .clone()
                     .ignore(&["LOG"])
                     .split("__")
                     .filter(|key| is_key(key.as_str())),
             )
-            .merge(
-                Env::raw()
-                    .only(&["MELODICO_LOG"])
-                    .map(|_| "log.level".into()),
-            );
+            .merge(variables.only(&["LOG"]).map(|_| "log.level".into()));
         // As text, as given: a secret made of digits is not a number. An empty variable is not set.
         for (key, variable, _) in every_secret() {
             match env::var(variable) {

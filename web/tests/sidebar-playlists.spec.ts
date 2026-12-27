@@ -144,12 +144,15 @@ test('only the rows scroll and a long name leaves room for SMART', async ({ page
 
 test('collapsed playlists have only a cover and an accessible name', async ({ page }) => {
   await page.route('**/api/me/prefs', async (route) => {
+    if (route.request().method() === 'PUT')
+      return route.fulfill({ json: route.request().postDataJSON() });
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), nav_collapsed: true } });
   });
   await page.route('**/api/playlists', (route) =>
     route.fulfill({ json: [playlist(8, 'Mai ascoltati', 'smart')] })
   );
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/albums');
   const nav = sidebar(page);
   await expect(nav).toHaveCSS('width', '76px');
@@ -157,6 +160,19 @@ test('collapsed playlists have only a cover and an accessible name', async ({ pa
   await expect(smart).toHaveAttribute('title', 'Mai ascoltati');
   await expect(smart.locator('.cover')).toHaveCSS('width', '28px');
   await expect(nav.getByText('SMART')).toHaveCount(0);
+
+  // Exercise the resize with a populated grid, even when the preference loaded first.
+  const row = page.getByRole('list', { name: 'Album' }).locator('.row').first();
+  const columns = () => row.getByRole('listitem').count();
+  await expect.poll(columns).toBeGreaterThan(3);
+  const wide = await columns();
+  await nav.getByRole('button', { name: 'Espandi il menu' }).click();
+  await expect(nav).toHaveCSS('width', '232px');
+  await page.setViewportSize({ width: 960, height: 900 });
+  await expect.poll(columns).toBeLessThan(wide);
+  await nav.getByRole('button', { name: 'Riduci il menu' }).click();
+  await expect(nav).toHaveCSS('width', '76px');
+  await expect(smart).toHaveAttribute('title', 'Mai ascoltati');
   await checkA11y(page);
 });
 

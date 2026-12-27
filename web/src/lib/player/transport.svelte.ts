@@ -1,19 +1,12 @@
-import { LAST_DELAY } from '../api/events.svelte';
 import { toast } from '../components/toast.svelte';
 import { m } from '../paraglide/messages';
 import { Decoded } from './decoded';
 import { Output } from './output.svelte';
-import { Recovery, TIMEOUT } from './recovery';
+import { DECODE_ERROR, Recovery, Silence } from './recovery';
 import { Seams } from './seams';
 import { OFF, gainOf, isPlaybackActive, type Playback } from './playback';
 import { moveTo, release, type Voice } from './slot';
 import type { EngineOptions, Track, PlayerState } from './engine-types';
-
-/**
- * `MediaError.MEDIA_ERR_DECODE`: the audio itself is broken, or, in Safari, the stream failed after its metadata
- * for any reason, a lost network included.
- */
-const DECODE_ERROR = 3;
 
 type Cue = { track: Track; at: number; transcoded?: boolean; replay?: boolean };
 
@@ -53,9 +46,7 @@ export abstract class Transport extends Output {
   protected callbacks: Pick<EngineOptions, 'onadvance' | 'onfailed' | 'plays' | 'onchange'>;
   #cued: Cue | null = null;
   #recovery: Recovery;
-  #silence?: ReturnType<typeof setTimeout>;
-  /** How many streams went silent since one played, or since the last track or Play. */
-  protected silent = 0;
+  protected silence = new Silence();
   /** Ignore stale position events while a seek waits for HEAD. */
   protected pendingSeek: object | null = null;
 
@@ -130,21 +121,10 @@ export abstract class Transport extends Output {
     this.#watch();
   }
 
-  /** WebKit says nothing when the connection of a stream ends: neither its time nor its data move on. */
   #watch() {
-    clearTimeout(this.#silence);
+    this.silence.stop();
     if (!isPlaybackActive(this.state) || this.cued || this.decoded.current) return;
-    const { audio } = this.current;
-    const at = audio.currentTime;
-    // ffmpeg has 30 seconds for its first data, and Safari tells of none before the metadata: with a network a
-    // silent start may only be slow. With twice the time at each attempt it ends up playing.
-    const slow = !audio.readyState && navigator.onLine;
-    const wait = (slow ? LAST_DELAY : TIMEOUT) * 2 ** this.silent;
-    this.#silence = setTimeout(() => {
-      if (audio.currentTime !== at) return this.#watch();
-      this.silent++;
-      this.#broke();
-    }, wait);
+    this.silence.watch(this.current.audio, () => this.#broke());
   }
 
   pause(): void {
@@ -156,7 +136,7 @@ export abstract class Transport extends Output {
 
   resume(): void {
     if (!this.track) return;
-    this.silent = 0;
+    this.silence.reset();
     this.unlockPlayback();
     const cued = this.cued;
     if (!cued) {
@@ -251,7 +231,7 @@ export abstract class Transport extends Output {
         if (slot === this.current && slot.track && !this.cued) handler();
       });
     on('playing', () => {
-      this.silent = 0;
+      this.silence.reset();
       this.state = 'playing';
       this.seams.playing(slot, this.gain);
       slot.retried = false;

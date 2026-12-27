@@ -1,12 +1,13 @@
 import type { Audiobook, AudiobookDetail } from '../src/lib/audiobooks/types';
 import { mute, newUser } from './accounts';
+import { watchBookAudio } from './audiobook-fixtures';
 import { checkA11y, expect, test } from './fixtures';
 import { countingProxy } from './proxy';
 
 test.use({
   locale: 'it-IT',
   expectedErrors: [
-    /^Failed to load resource: (net::ERR_INCOMPLETE_CHUNKED_ENCODING|Connection terminated unexpectedly)$/
+    /^Failed to load resource: |establish a connection to the server at \S+\/api\/events/
   ]
 });
 
@@ -32,13 +33,8 @@ for (const { codec, kind, quality, bytes } of [
         HTMLMediaElement.prototype.canPlayType = function (type) {
           return type.startsWith('audio/mp4') ? '' : can.call(this, type);
         };
-        const Original = window.Audio;
-        window.Audio = function (src?: string) {
-          const audio = new Original(src);
-          audio.addEventListener('playing', () => Object.assign(window, { bookAudio: audio }));
-          return audio;
-        } as unknown as typeof Audio;
       });
+      const { read, arm } = await watchBookAudio(page);
       const list = await page.request.get('/api/audiobooks');
       const { items } = (await list.json()) as { items: Audiobook[] };
       const path = '/audiobooks/' + items.find((book) => book.title === 'The Lighthouse')!.id;
@@ -47,29 +43,29 @@ for (const { codec, kind, quality, bytes } of [
         .getByRole('button', { name: /^Inizia/ })
         .first()
         .click();
-      const played = () =>
-        page.evaluate(
-          () => (window as Window & { bookAudio?: HTMLAudioElement }).bookAudio?.currentTime ?? 0
-        );
-      await expect.poll(played).toBeGreaterThan(1.2);
+      await expect.poll(async () => (await read()).heard).toBeGreaterThan(1.2);
       expect(proxy.log.find((hit) => hit.stream)?.stream).toBe(kind);
 
-      proxy.cut();
+      proxy.network(false);
+      await page.context().setOffline(true);
+      const resumed = await arm(true);
       const top = page.getByRole('banner');
-      if (browserName === 'chromium') {
-        // Chromium asks again, joins the new stream to the bytes it has and plays on.
-        await expect.poll(played, { timeout: 15_000 }).toBeGreaterThan(4);
-        await top.getByRole('button', { name: 'Pausa', exact: true }).click();
-      }
+      await expect(top.getByRole('button', { name: 'Pausa', exact: true })).toBeVisible();
+      proxy.network(true);
+      await page.context().setOffline(false);
+      const at = await resumed();
+      await expect.poll(async () => (await read()).time).toBeGreaterThan(0.5);
+      await top.getByRole('button', { name: 'Pausa', exact: true }).click();
       await expect(top.getByRole('button', { name: 'Riproduci', exact: true })).toBeVisible();
       const progress = async () => {
         const detail = await page.request.get('/api' + path);
         return ((await detail.json()) as AudiobookDetail).book.progress;
       };
-      await expect.poll(async () => (await progress())?.position_ms).toBeGreaterThan(500);
+      await expect
+        .poll(async () => (await progress())?.position_ms)
+        .toBeGreaterThan((at + 0.25) * 1000);
       const { position_ms, finished } = (await progress())!;
-      // Of 24 seconds. The other browsers stop at the cut.
-      expect(position_ms).toBeLessThan(browserName === 'chromium' ? 20_000 : 4000);
+      expect(position_ms).toBeLessThan(24_000);
       expect(finished).toBe(false);
       await checkA11y(page);
     } finally {

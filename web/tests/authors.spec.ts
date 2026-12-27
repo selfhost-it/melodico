@@ -238,3 +238,29 @@ test('the result count and letters follow search while the library totals stay p
   await expect(page.getByRole('button', { name: /^Jazz/ })).toContainText('52');
   await checkA11y(page);
 });
+
+test('a letter jump stays aligned when clearing a genre restores featured authors', async ({
+  page
+}) => {
+  await signIn(page);
+  await longAuthors(page);
+  const jump = async () => {
+    await expect(featured(page).getByRole('link')).toHaveCount(3);
+    await index(page).getByRole('button', { name: 'T', exact: true }).click();
+    const row = page.locator('[data-index]:focus-within');
+    await expect(row).toHaveAttribute('data-index', '456');
+    await expect(row).toBeInViewport({ ratio: 0.9 });
+    return (await row.boundingBox())!.y;
+  };
+
+  await page.goto('/authors?view=list');
+  const top = await jump();
+  await page.goto('/authors?genre=Jazz&view=list');
+  await expect(page.getByText('52 autori', { exact: true })).toBeVisible();
+  await expect(featured(page)).toHaveCount(0);
+  await scroll(page, 1500);
+  await page.getByRole('button', { name: 'Rimuovi il filtro di genere Jazz' }).click();
+  await expect(page).not.toHaveURL(/genre=/);
+  expect(Math.abs((await jump()) - top)).toBeLessThanOrEqual(1);
+  await checkA11y(page);
+});

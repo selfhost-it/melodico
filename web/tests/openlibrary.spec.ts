@@ -4,10 +4,16 @@ import { hold } from './long-lists';
 
 test.use({ locale: 'it-IT' });
 
+// A refresh can still be reading the new book details when the toast appears.
+// Finish its route before Playwright disposes the response. A failed test can hold a route.
+test.afterEach(async ({ page }, info) => {
+  if (info.status === 'passed') await page.unrouteAll({ behavior: 'wait' });
+});
+
 test('choose a work, edition and mode by keyboard, import the synopsis and refresh', async ({
   page
 }) => {
-  const { searches, previews, imports } = await bookPage(page);
+  const { searches, previews, imports, provider } = await bookPage(page);
   const panel = await viaMenu(page);
   const field = panel.getByRole('searchbox', {
     name: 'Titolo, autore o ISBN da cercare su Open Library'
@@ -67,10 +73,12 @@ test('choose a work, edition and mode by keyboard, import the synopsis and refre
   await viaMenu(page);
   await expect(panel.getByText(/Dati di Open Library del .* · Il faro/)).toBeVisible();
   await expect(button(page, 'Aggiorna da Open Library')).toBeEnabled();
+  provider.plot = 'Una luce fra le onde.';
   await button(page, 'Aggiorna da Open Library').press('Enter');
   await expect(panel).toBeHidden();
   expect(imports[1]).toEqual({ ...body, refresh: true });
   await expect(page.getByText('Metadati aggiornati da Open Library.')).toBeVisible();
+  await expect(page.locator('.plot')).toContainText(provider.plot);
 });
 
 test('pagination, absent cover, return focus and an ISBN on a phone', async ({ page }) => {

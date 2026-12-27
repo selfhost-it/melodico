@@ -183,6 +183,7 @@ impl Modify for Errors {
         crate::library::tracks::count,
         crate::library::tracks::genres,
         crate::library::stream::stream,
+        crate::library::waveform::show,
         crate::library::download::track,
         crate::library::download::album,
         crate::library::folders::show,
@@ -220,6 +221,7 @@ impl Modify for Errors {
         crate::playlists::covers::thumbnail,
         crate::playlists::ai_cover::prompt,
         crate::playlists::ai_cover::generate,
+        crate::playlists::smart::artists,
         crate::playlists::smart::preview,
     ),
     // The schemas that only parameters use, which utoipa does not collect.

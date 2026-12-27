@@ -1,7 +1,6 @@
 import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
 import { api, keys } from '../api';
 import type { components } from '../api/schema';
-import { allArtists } from '../artists/list';
 import type { SmartRules } from './rules';
 
 export type SmartPreview = components['schemas']['SmartPreview'];
@@ -13,11 +12,11 @@ export const genresQuery = () =>
     queryFn: async () => (await api.GET('/api/genres')).data ?? []
   }));
 
-/** Every main artist, by name, for the menu of the rule "Artista". */
+/** Artists including guests and those found only on compilations. */
 export const artistNamesQuery = () =>
   createQuery(() => ({
-    queryKey: [...keys.artists, 'names'],
-    queryFn: () => allArtists('name')
+    queryKey: [...keys.artists, 'smart'],
+    queryFn: async () => (await api.GET('/api/smart/artists')).data ?? []
   }));
 
 /** The summary of the library, for its tracks: "di 4.812 brani". Shared with the library pages. */

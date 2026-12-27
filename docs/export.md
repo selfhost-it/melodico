@@ -56,6 +56,9 @@ Each kind of user data has its section, with the tables it covers:
 | `audiobook_favorites` | user and book ids, title and creation time (Unix seconds) |
 | `audiobook_ratings` | user and book ids, title, rating (1 to 5) and last update (Unix seconds) |
 
+Smart playlist rules store genre and artist ids, individually or in arrays. The export omits the
+corresponding names. An id from one library can refer to a different artist or genre on another server.
+
 The section `users` holds one object per user with `id`, `username`, `display_name`, `email`,
 `role`, `perm_overrides` and `prefs` (JSON objects), `lib_music`, `lib_audiobooks` and `lib_radio` (1 or
 0), `max_quality`, `oidc_issuer`, `oidc_subject`, `oidc_linked_at`, `disabled` (1 or 0), `created_at`,

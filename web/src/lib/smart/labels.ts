@@ -1,5 +1,5 @@
 import { m } from '../paraglide/messages';
-import type { Field, SmartOrder, SmartRule } from './rules';
+import { selectedIds, type Field, type SmartOrder, type SmartRule } from './rules';
 
 // The texts of the rules, in the language of the interface.
 
@@ -32,6 +32,9 @@ const OP_LABEL: Record<string, () => string> = {
 
 /** The operator `op` of `field`: the year reads "dal", "fino al", "è". */
 export function opLabel(field: string, op: string): string {
+  if (field === 'genre' || field === 'artist') {
+    return op === 'is' ? m.smart_op_one_of() : m.smart_op_none_of();
+  }
   if (field === 'year') {
     if (op === 'gte') return m.smart_op_from();
     if (op === 'lte') return m.smart_op_up_to();
@@ -76,6 +79,16 @@ export const orderLabel = (order: SmartOrder): string => ORDER_LABEL[order]();
 /** The names of genres and artists by id, for the rules that name them. */
 export type Names = { genres: Map<number, string>; artists: Map<number, string> };
 
+/** Names in selection order, including ids no longer known to the library. */
+export function choiceLabel(ids: number[], names: Map<number, string>): string {
+  const values = ids
+    .slice(0, 3)
+    .map((id) => names.get(id) ?? m.smart_missing_id({ id }))
+    .join(', ');
+  if (ids.length === 4) return m.smart_choice_one_more({ values });
+  return ids.length <= 3 ? values : m.smart_choice_rest({ values, count: ids.length - 3 });
+}
+
 /** The value of `rule` as text: "4 stelle", "Jazz", "30 giorni", "Sì", "5 min". */
 export function valueLabel(rule: SmartRule, names: Names): string {
   const v = rule.value;
@@ -83,9 +96,8 @@ export function valueLabel(rule: SmartRule, names: Names): string {
     case 'rating':
       return m.rating_stars({ count: Number(v) });
     case 'genre':
-      return names.genres.get(Number(v)) ?? '';
     case 'artist':
-      return names.artists.get(Number(v)) ?? '';
+      return choiceLabel(selectedIds(rule), rule.field === 'genre' ? names.genres : names.artists);
     case 'last_played':
     case 'added':
       return dayLabel(Number(v));
@@ -103,7 +115,10 @@ export function valueLabel(rule: SmartRule, names: Names): string {
 /** A rule of the page of a smart playlist: "Voto" and "almeno 4 stelle", "Preferito" and "Sì". */
 export function ruleText(rule: SmartRule, names: Names): { field: string; value: string } {
   const field = FIELD_LABEL[rule.field as Field]?.() ?? rule.field;
-  const op = rule.field === 'favorite' ? '' : opLabel(rule.field, rule.op);
+  const single =
+    (rule.field === 'genre' || rule.field === 'artist') && selectedIds(rule).length === 1;
+  const op =
+    rule.field === 'favorite' ? '' : single ? OP_LABEL[rule.op]() : opLabel(rule.field, rule.op);
   return { field, value: [op, valueLabel(rule, names)].filter(Boolean).join(' ') };
 }
 

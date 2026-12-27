@@ -142,6 +142,15 @@ or a ZIP of an album, to save; they need the permission `download_originals`
 `GET /api/genres`: the genres of the present tracks, by name, each with `album_count`,
 `artist_count` and `track_count`: the items the `genre` filter of albums, artists and tracks keeps.
 
+### Track waveform
+
+`GET /api/tracks/{id}/waveform` returns `{"bars": [...]}` with 56 integer RMS levels from 0 to
+100, relative to the loudest bar. This endpoint uses the same music library access as streaming,
+including listeners. It returns 403 without the Music library and 404 for a missing track.
+An unavailable decoder, unreadable audio or a calculation timeout gives 200 with
+`{"bars": null}`. The [waveform calculation](streaming.md#track-waveforms) may take longer
+than the normal API timeout.
+
 ## Folders
 
 `GET /api/folders?path=`: a folder of the music folder (`music_dir`) as the disk has it, for the

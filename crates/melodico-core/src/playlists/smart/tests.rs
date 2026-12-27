@@ -16,7 +16,7 @@ fn one(field: &str, op: &str, value: Value) -> Result<Cond, String> {
         limit: None,
     };
     match def.check_in(2026) {
-        Ok(checked) => Ok(checked.conds[0]),
+        Ok(checked) => Ok(checked.conds[0].clone()),
         Err(problems) => {
             assert_eq!(problems.len(), 1);
             assert_eq!(problems[0].rule, Some(0));
@@ -48,10 +48,19 @@ fn rating_takes_1_to_5_stars() {
 
 #[test]
 fn genre_and_artist_take_an_id() {
-    assert_eq!(one("genre", "is", json!(3)), Ok(Cond::Genre(true, 3)));
-    assert_eq!(one("genre", "not", json!(3)), Ok(Cond::Genre(false, 3)));
-    assert_eq!(one("artist", "is", json!(7)), Ok(Cond::Artist(true, 7)));
-    assert_eq!(one("artist", "not", json!(7)), Ok(Cond::Artist(false, 7)));
+    assert_eq!(one("genre", "is", json!(3)), Ok(Cond::Genre(true, vec![3])));
+    assert_eq!(
+        one("genre", "not", json!(3)),
+        Ok(Cond::Genre(false, vec![3]))
+    );
+    assert_eq!(
+        one("artist", "is", json!(7)),
+        Ok(Cond::Artist(true, vec![7]))
+    );
+    assert_eq!(
+        one("artist", "not", json!(7)),
+        Ok(Cond::Artist(false, vec![7]))
+    );
     assert_eq!(wrong("genre", "is", json!("Jazz")), "a genre is a genre id");
     assert_eq!(wrong("genre", "is", json!(0)), "a genre is a genre id");
     assert_eq!(
@@ -251,4 +260,31 @@ fn the_json_keeps_its_shape_and_refuses_unknown_keys() {
             .unwrap();
     assert_eq!(no_limit.limit, None);
     assert_eq!(no_limit.check_in(2026).unwrap().conds, []);
+}
+
+#[test]
+fn only_artist_and_genre_accept_one_to_fifty_positive_ids() {
+    for field in ["artist", "genre"] {
+        let ids = (1..=50).collect::<Vec<i64>>();
+        assert!(one(field, "is", json!(ids)).is_ok());
+        for value in [
+            json!([]),
+            json!(vec![1; 51]),
+            json!([1, 0]),
+            json!([true]),
+            json!([1.5]),
+            json!([[1]]),
+        ] {
+            assert!(one(field, "not", value).is_err());
+        }
+    }
+    assert!(one("rating", "gte", json!([4])).is_err());
+}
+
+#[test]
+fn smart_names_fit_even_when_a_single_genre_is_too_long() {
+    let names = name::phrase(Some(&"è".repeat(205)), Some(4));
+    for name in [names.it, names.en] {
+        assert_eq!(name.chars().count(), 200);
+    }
 }
