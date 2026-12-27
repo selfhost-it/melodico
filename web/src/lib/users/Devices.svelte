@@ -1,22 +1,25 @@
 <script lang="ts">
   import { api } from '../api';
   import Button from '../components/Button.svelte';
+  import { focusRow } from '../components/focus';
   import Icon from '../components/Icon.svelte';
   import { toast } from '../components/toast.svelte';
   import { m } from '../paraglide/messages';
+  import RevokeKey from '../profile/RevokeKey.svelte';
   import { deviceMeta, deviceWhen } from './labels';
   import { devicesQuery, failed, refresh, type Device } from './users';
 
   /**
    * "Dispositivi connessi" of a user: its browsers and the keys of its apps, each with a
-   * button that disconnects it, and "Disconnetti da tutti".
+   * button that disconnects it (a key asks first), and "Disconnetti da tutti".
    */
   let { id, name }: { id: number; name: string } = $props();
 
   const devices = devicesQuery(() => id);
   const list = $derived(devices.data ?? []);
+  let section = $state<HTMLElement>();
 
-  async function end(device: Device) {
+  async function end(device: Device, row: number) {
     try {
       if (device.kind === 'session') {
         await api.DELETE('/api/admin/users/{id}/sessions/{session}', {
@@ -32,6 +35,7 @@
       failed(error, m.users_failed());
     }
     await refresh();
+    await focusRow(section, row);
   }
 
   async function endAll() {
@@ -42,17 +46,20 @@
       failed(error, m.users_failed());
     }
     await refresh();
+    // The button leaves with the last row.
+    await focusRow(section, 0);
   }
 </script>
 
-<section aria-labelledby="devices-title">
+<section bind:this={section} aria-labelledby="devices-title">
   <h3 id="devices-title">{m.users_devices()}</h3>
   {#if devices.isSuccess && list.length === 0}
     <p class="muted">{m.users_no_devices()}</p>
   {:else}
     <ul>
-      {#each list as device (`${device.kind}-${device.id}`)}
+      {#each list as device, row (`${device.kind}-${device.id}`)}
         {@const label = device.device ?? m.session_unknown()}
+        {@const action = m.session_revoke_named({ device: label })}
         <li>
           <span class="icon"><Icon name={device.mobile ? 'phone' : 'desktop'} size={18} /></span>
           <span class="text">
@@ -60,9 +67,13 @@
             <span class="meta">{deviceMeta(device)}</span>
           </span>
           <span class="when">{deviceWhen(device)}</span>
-          <Button label={m.session_revoke_named({ device: label })} onclick={() => end(device)}>
-            {m.session_revoke()}
-          </Button>
+          {#if device.kind === 'session'}
+            <Button label={action} onclick={() => end(device, row)}>{m.session_revoke()}</Button>
+          {:else}
+            <RevokeKey name={label} label={action} onrevoke={() => end(device, row)}>
+              {m.session_revoke()}
+            </RevokeKey>
+          {/if}
         </li>
       {/each}
     </ul>

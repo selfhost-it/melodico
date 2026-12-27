@@ -1,5 +1,8 @@
+use std::time::Duration;
+
 use super::*;
 use crate::db::{FILE, testing::temp_db};
+use sqlx::{Connection, SqliteConnection};
 use sqlx::{SqlitePool, migrate::Migrator, sqlite::SqliteConnectOptions};
 
 // Exercise both branches of the scanner's upsert, including a change of credits.
@@ -144,4 +147,31 @@ async fn each_name_is_limited_to_two_hundred_characters_after_trimming() {
         ));
     }
     assert_eq!(detail(&db, 1).await.unwrap().name, name);
+}
+
+/// Another process is writing when a portrait is saved: the save waits for it. With a deferred `BEGIN` it read
+/// first, and its write failed at once with "database is locked".
+#[tokio::test]
+async fn a_portrait_waits_for_another_process_that_writes() {
+    let (dir, db) = temp_db().await;
+    scan(&db, r#"["Ada North"]"#).await;
+    let options = SqliteConnectOptions::new().filename(dir.path().join(FILE));
+    let mut other = SqliteConnection::connect_with(&options).await.unwrap();
+    let writing = other.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    let saving = tokio::spawn({
+        let db = db.clone();
+        async move {
+            let photo = CoverFile {
+                reference: "ada.jpg".to_owned(),
+                hash: "hash".to_owned(),
+            };
+            set_image(&db, 1, Some(&photo)).await
+        }
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    writing.commit().await.unwrap();
+    let previous = saving.await.unwrap().expect("the portrait is saved after");
+    assert_eq!(previous, None);
+    let saved = image(&db, 1).await.unwrap().expect("a portrait");
+    assert_eq!(saved.reference, "ada.jpg");
 }

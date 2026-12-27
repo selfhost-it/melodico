@@ -1,18 +1,23 @@
+import { LAST_DELAY } from '../api/events.svelte';
 import { toast } from '../components/toast.svelte';
 import { m } from '../paraglide/messages';
 import { Decoded } from './decoded';
 import { Output } from './output.svelte';
+import { Recovery, TIMEOUT } from './recovery';
 import { Seams } from './seams';
 import { OFF, gainOf, isPlaybackActive, type Playback } from './playback';
 import { moveTo, release, type Voice } from './slot';
 import type { EngineOptions, Track, PlayerState } from './engine-types';
 
-/** `MediaError.MEDIA_ERR_NETWORK`: the only error worth a second attempt. */
-const NETWORK_ERROR = 2;
+/**
+ * `MediaError.MEDIA_ERR_DECODE`: the audio itself is broken, or, in Safari, the stream failed after its metadata
+ * for any reason, a lost network included.
+ */
+const DECODE_ERROR = 3;
 
 type Cue = { track: Track; at: number; transcoded?: boolean; replay?: boolean };
 
-/** Transport of a single track, including restored positions, seeks and network retries. */
+/** Transport of a single track, including restored positions, seeks and the return of the network. */
 export abstract class Transport extends Output {
   protected abstract changed(): void;
   protected abstract show(track: Track): void;
@@ -46,8 +51,11 @@ export abstract class Transport extends Output {
   }
 
   protected callbacks: Pick<EngineOptions, 'onadvance' | 'onfailed' | 'plays' | 'onchange'>;
-  /** A restored or finished track. Only resume opens the stream at the requested position. */
-  protected cued: Cue | null = null;
+  #cued: Cue | null = null;
+  #recovery: Recovery;
+  #silence?: ReturnType<typeof setTimeout>;
+  /** How many streams went silent since one played, or since the last track or Play. */
+  protected silent = 0;
   /** Ignore stale position events while a seek waits for HEAD. */
   protected pendingSeek: object | null = null;
 
@@ -57,8 +65,19 @@ export abstract class Transport extends Output {
     this.seams = new Seams(this.graph);
     this.callbacks = options;
     this.decoded = new Decoded(this.graph, this.elements, options.fetch);
+    this.#recovery = new Recovery(options.fetch);
     this.listen(this.elements.current);
     this.listen(this.elements.spare);
+  }
+
+  /** A restored, finished or failed track. Only a new stream plays it, at the requested position. */
+  protected get cued() {
+    return this.#cued;
+  }
+  /** A new cue, or a stream that opens, ends the wait of a failed track. */
+  protected set cued(cue: Cue | null) {
+    this.#recovery.stop();
+    this.#cued = cue;
   }
 
   protected connected() {
@@ -100,10 +119,32 @@ export abstract class Transport extends Output {
   }
 
   set state(state: PlayerState) {
-    if (state === 'paused' || state === 'error' || state === 'idle') this.focus.pause();
-    if (state === this.#state) return;
-    this.#state = state;
-    this.changed();
+    if (!isPlaybackActive(state)) {
+      this.focus.pause();
+      this.#recovery.stop();
+    }
+    if (state !== this.#state) {
+      this.#state = state;
+      this.changed();
+    }
+    this.#watch();
+  }
+
+  /** WebKit says nothing when the connection of a stream ends: neither its time nor its data move on. */
+  #watch() {
+    clearTimeout(this.#silence);
+    if (!isPlaybackActive(this.state) || this.cued || this.decoded.current) return;
+    const { audio } = this.current;
+    const at = audio.currentTime;
+    // ffmpeg has 30 seconds for its first data, and Safari tells of none before the metadata: with a network a
+    // silent start may only be slow. With twice the time at each attempt it ends up playing.
+    const slow = !audio.readyState && navigator.onLine;
+    const wait = (slow ? LAST_DELAY : TIMEOUT) * 2 ** this.silent;
+    this.#silence = setTimeout(() => {
+      if (audio.currentTime !== at) return this.#watch();
+      this.silent++;
+      this.#broke();
+    }, wait);
   }
 
   pause(): void {
@@ -115,9 +156,16 @@ export abstract class Transport extends Output {
 
   resume(): void {
     if (!this.track) return;
+    this.silent = 0;
     this.unlockPlayback();
     const cued = this.cued;
-    if (!cued) return this.start();
+    if (!cued) {
+      // A finished track starts again: a stream that breaks now must not go back to the end.
+      if (this.current.audio.ended) this.position = 0;
+      // The sound can take a while to come: until then the controls offer Pause.
+      if (!isPlaybackActive(this.state)) this.state = 'loading';
+      return this.start();
+    }
     this.position = cued.at;
     if (!this.elements.selectQuality() && cued.transcoded !== undefined)
       return this.open(cued.track, cued.at, true, false, cued.transcoded);
@@ -137,14 +185,13 @@ export abstract class Transport extends Output {
   }
 
   /** A released element has no duration from which to infer the stream type. */
-  async #replay(cue: Cue, slot: Voice, retried = false): Promise<void> {
+  async #replay(cue: Cue, slot: Voice): Promise<void> {
     const kind = await this.elements.streamKind(slot);
     if (this.cued !== cue) return;
     if (kind) cue.transcoded = kind !== 'original';
     if (this.state !== 'loading') return;
-    if (kind === undefined && !retried) return this.#replay(cue, slot, true);
-    if (!kind) return this.#unplayable();
-    this.open(cue.track, cue.at, true, retried, cue.transcoded);
+    if (!kind) return this.#recover(cue);
+    this.open(cue.track, cue.at, true, false, cue.transcoded);
   }
 
   /**
@@ -165,7 +212,10 @@ export abstract class Transport extends Output {
     if (cued.at === 0) return;
     const slot = this.elements.current;
     slot.track = track;
-    void this.elements.transcoded(slot).then((transcoded) => (cued.transcoded = transcoded));
+    void this.elements.streamKind(slot).then((kind) => {
+      // Without an answer `resume` asks again.
+      if (kind) cued.transcoded = kind !== 'original';
+    });
   }
 
   /**
@@ -184,7 +234,8 @@ export abstract class Transport extends Output {
     }
     const pending = (this.pendingSeek = {});
     void this.elements.transcoded(slot).then((transcoded) => {
-      if (this.pendingSeek === pending) this.pendingSeek = null;
+      if (this.pendingSeek !== pending) return;
+      this.pendingSeek = null;
       if (slot !== this.current || slot.track?.id !== track.id) return;
       // Playing or paused as it is now: the user can pause while the server answers.
       if (transcoded) this.open(track, at, isPlaybackActive(this.state), slot.retried, true);
@@ -200,6 +251,7 @@ export abstract class Transport extends Output {
         if (slot === this.current && slot.track && !this.cued) handler();
       });
     on('playing', () => {
+      this.silent = 0;
       this.state = 'playing';
       this.seams.playing(slot, this.gain);
       slot.retried = false;
@@ -221,7 +273,9 @@ export abstract class Transport extends Output {
       if (this.state === 'buffering' && !audio.paused && audio.currentTime > stalledAt)
         this.state = 'playing';
       this.tick();
+      this.#watch();
     });
+    on('progress', () => this.#watch());
     on('ended', () => this.advance());
     on('error', () => this.#failed(slot));
   }
@@ -244,28 +298,39 @@ export abstract class Transport extends Output {
 
   protected start(): void {
     const { audio } = this.current;
+    this.#watch();
     audio.play().catch((error: DOMException) => {
       // Autoplay refused until the user acts on the page; an AbortError is a newer source.
       if (error.name === 'NotAllowedError' && audio === this.current.audio) this.state = 'paused';
     });
   }
 
-  /** One more attempt after a network error; else the toast, and the next track. */
-  #failed(slot: Voice): void {
+  #failed({ audio, retried }: Voice): void {
+    // Broken audio would play up to the same point again: it has no second attempt while the server gives it.
+    if (audio.error) this.#broke(retried || audio.error.code === DECODE_ERROR);
+  }
+
+  /** The stream broke: only a new one plays the track, from where it was. While paused it waits for Play. */
+  #broke(retried = false): void {
     this.cancel();
-    const error = slot.audio.error;
-    if (!error || !slot.track) return;
-    if (error.code === NETWORK_ERROR && !slot.retried) {
-      const [track, at] = [slot.track, this.position];
-      slot.retried = true;
-      void this.elements.transcoded(slot).then((transcoded) => {
-        if (slot === this.current && slot.track === track) {
-          this.open(track, at, this.state !== 'paused', true, transcoded);
-        }
-      });
-      return;
-    }
-    this.#unplayable();
+    this.pendingSeek = null;
+    const cue: Cue = { track: this.track!, at: this.position, replay: true };
+    this.cued = cue;
+    if (!isPlaybackActive(this.state)) return;
+    // A browser and a server have few streams: none stays open for this track, or for the next one.
+    this.releaseBuffers();
+    release(this.elements.current);
+    this.state = 'loading';
+    void this.#recover(cue, retried);
+  }
+
+  /** Opens `cue` where it was, as soon as the server gives its stream. */
+  async #recover(cue: Cue, retried = false): Promise<void> {
+    const found = await this.#recovery.find(this.elements.url(cue.track));
+    if (!found) return;
+    // A stream that breaks twice in a row while the server gives it is one the browser cannot play.
+    if (!found.kind || (retried && !found.waited)) return this.#unplayable();
+    this.open(cue.track, cue.at, true, !found.waited, found.kind !== 'original');
   }
 
   #unplayable(): void {

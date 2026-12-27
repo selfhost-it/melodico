@@ -21,6 +21,9 @@ fn queue(track_ids: &[i64], current_index: i64, position_ms: i64) -> NewQueue {
         track_ids: track_ids.to_vec(),
         current_index,
         position_ms,
+        client_id: None,
+        sequence: None,
+        automatic: false,
     }
 }
 

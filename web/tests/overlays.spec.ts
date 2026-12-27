@@ -1,5 +1,5 @@
 import { devURL } from './dev';
-import { checkA11y, expect, test } from './fixtures';
+import { checkA11y, expect, test, withinToastLife } from './fixtures';
 
 // Menus, dialogs, popovers, tooltips and toasts, from the keyboard.
 test.use({ baseURL: devURL });
@@ -29,7 +29,7 @@ test('the dropdown menu opens, picks with Enter and announces a toast', async ({
   await expect(status).toBeVisible();
   await page.getByRole('button', { name: 'Dismiss' }).focus();
   await page.keyboard.press('Enter');
-  await expect(status).toBeHidden();
+  await expect(status).toBeHidden(withinToastLife);
 });
 
 test('the context menu opens with Shift+F10 and closes with Escape', async ({ page }) => {

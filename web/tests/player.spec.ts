@@ -102,6 +102,7 @@ test('every format of the scan plays, transcoded where the browser cannot decode
   const titles = ['FLAC 16/44,1', 'FLAC 24/96', 'ALAC', 'AAC', 'MP3 CBR 320', 'MP3 VBR'];
   titles.push('Opus', 'Vorbis', 'WAV', 'AIFF', 'WavPack', 'APE');
   const ids = await open(page, titles, browserName, album);
+  const unplayable = page.getByText(/Brano non riproducibile|This track cannot be played/);
   for (const [i, title] of titles.entries()) {
     await page.getByRole('button', { name: `Play ${title}`, exact: true }).click();
     const played = async () =>
@@ -109,10 +110,9 @@ test('every format of the scan plays, transcoded where the browser cannot decode
         (e) => e.event === 'playing' && e.src.includes(`/tracks/${ids[i]}/`)
       );
     await expect.poll(played, { message: title }).toBe(true);
+    // At each format and without a wait: the toast of one that fails goes by itself after 6 s.
+    expect(await unplayable.count(), title).toBe(0);
   }
-  await expect(page.getByText(/Brano non riproducibile|This track cannot be played/)).toHaveCount(
-    0
-  );
 });
 
 test('a transcoded track seeks by opening the stream again at the offset', async ({

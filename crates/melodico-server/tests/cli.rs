@@ -70,9 +70,16 @@ fn config_check_prints_the_values_in_effect() {
     let env = [
         ("MELODICO_LISTEN", "127.0.0.1:9000"),
         ("MELODICO_LOG__FORMAT", "json"),
+        ("MELODICO_COLOUR", "s3cret-red"),
     ];
     let out = melodico(&["config", "check"], &env);
     assert!(out.status.success());
+    // The variable that sets no key: its name on stderr, never its value.
+    let warning = stderr(&out);
+    assert!(
+        warning.contains("MELODICO_COLOUR") && !warning.contains("s3cret"),
+        "{warning}"
+    );
     let printed: toml::Table = stdout(&out).parse().expect("TOML");
     assert_eq!(printed["listen"].as_str(), Some("127.0.0.1:9000"));
     assert_eq!(printed["log"]["format"].as_str(), Some("json"));
@@ -228,6 +235,30 @@ fn config_check_fails_on_an_invalid_value_and_names_it() {
     }
 }
 
+/// The missing key can be the one of a mistyped variable: the error comes with its name, never its value.
+#[test]
+fn a_wrong_configuration_names_the_unknown_variables_too() {
+    let issuer = ("MELODICO_OIDC__ISSUER_URL", "https://auth.example.org/");
+    let mistyped = ("MELODICO_OIDC_CLIENT_ID", "s3cret-id");
+    for (wrong, named) in [
+        (issuer, "client_id"),
+        (("MELODICO_LOG", "info,="), "log.level"),
+    ] {
+        for args in [&["serve"][..], &["config", "check"]] {
+            let out = melodico(args, &[wrong, mistyped]);
+            assert_eq!(out.status.code(), Some(1), "{args:?}");
+            let error = stderr(&out);
+            assert!(error.contains(named), "{args:?}: {error}");
+            assert_eq!(error.matches(mistyped.0).count(), 1, "{args:?}: {error}");
+            assert!(!error.contains(mistyped.1), "{args:?}: {error}");
+        }
+    }
+    // Never in the health check, which a container runs every 30 seconds.
+    let error = stderr(&melodico(&["healthcheck"], &[issuer, mistyped]));
+    assert!(error.contains("client_id"), "{error}");
+    assert!(!error.contains(mistyped.0), "{error}");
+}
+
 #[test]
 fn healthcheck_fails_when_no_server_listens() {
     // A port that was free a moment ago: nothing listens on it.
@@ -237,6 +268,12 @@ fn healthcheck_fails_when_no_server_listens() {
         .unwrap()
         .port();
     let listen = format!("127.0.0.1:{port}");
-    let out = melodico(&["healthcheck"], &[("MELODICO_LISTEN", &listen)]);
+    let env = [
+        ("MELODICO_LISTEN", listen.as_str()),
+        ("MELODICO_COLOUR", "red"),
+    ];
+    let out = melodico(&["healthcheck"], &env);
     assert_eq!(out.status.code(), Some(1));
+    // A container runs it every 30 seconds: no warning about the unknown variable.
+    assert_eq!(stderr(&out), "");
 }

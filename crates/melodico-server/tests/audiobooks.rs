@@ -1,5 +1,7 @@
 //! Real requests against the router, including the session, permission and CSRF middleware.
 mod common;
+#[path = "audiobooks/devices.rs"]
+mod devices;
 #[path = "audiobooks/fixture.rs"]
 mod fixture;
 #[path = "audiobooks/media.rs"]

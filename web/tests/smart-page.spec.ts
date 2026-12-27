@@ -114,3 +114,34 @@ test('a shared smart playlist has the tracks of its owner, and a copy those of t
   await expect(titles(page)).toHaveText([theirs.title]);
   await expect(editRules(page)).toBeVisible();
 });
+
+test('the rules name a genre and an artist that have no tracks now', async ({ page }) => {
+  await newUser(page, 'smart-gone');
+  await tracksWithoutCovers(page, 1);
+  const read = async (path: string) => (await page.request.get(path)).json();
+  const [genre] = await read('/api/genres');
+  const [artist] = (await read('/api/artists')).items;
+  const rules = [
+    { field: 'genre', op: 'is', value: genre.id },
+    { field: 'artist', op: 'not', value: artist.id }
+  ];
+  const made = await page.request.post('/api/playlists', {
+    data: { name: 'Tornano', smart: { v: 1, match: 'all', rules, order: 'title' } },
+    headers: origin
+  });
+  expect(made.status()).toBe(201);
+  // The lists of the library hold only what has tracks.
+  await page.route('**/api/genres', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/artists?**', (route) => route.fulfill({ json: { items: [] } }));
+  await page.goto(`/playlists/${(await made.json()).id}`);
+  await expect(
+    page.getByRole('list', { name: 'Regole della playlist' }).getByRole('listitem')
+  ).toHaveText([`Genere è ${genre.name}`, `Artista non è ${artist.name}`]);
+  await checkA11y(page);
+
+  await editRules(page).click();
+  const value = (n: number) => page.getByRole('combobox', { name: `Valore della regola ${n}` });
+  await expect(value(1)).toContainText(genre.name);
+  await expect(value(2)).toContainText(artist.name);
+  await checkA11y(page);
+});

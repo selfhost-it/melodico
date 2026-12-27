@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import { menu, play } from '../actions/actions';
+  import { menu } from '../actions/actions';
+  import { playButton, playFrom, playOnClick } from '../actions/row';
   import type { components } from '../api/schema';
   import ContextMenu from '../components/ContextMenu.svelte';
   import Cover from '../components/Cover.svelte';
@@ -14,7 +15,8 @@
 
   /**
    * "Brani più ascoltati": the five tracks of the artist the user played most, with a
-   * bar of their plays against the first; each opens the shared menu with a right click.
+   * bar of their plays against the first. A click on a row plays the list from there; a right click
+   * opens the shared menu.
    */
   let { tracks, me }: { tracks: Track[]; me?: Me } = $props();
 
@@ -26,19 +28,24 @@
   {#if tracks.length}
     <ol>
       {#each tracks as track, i (track.id)}
+        {@const button = playButton(track)}
         <li>
           <ContextMenu {...menu({ kind: 'track', track }, me)}>
-            <div class="row">
+            <div
+              class="row"
+              class:off={button.off}
+              {...playOnClick(track, () => playFrom(tracks, i))}
+            >
               <span class="rank num" class:first={i === 0}>{i + 1}</span>
               <span class="art">
                 <Cover src={trackCover(track)} seed={track.album} />
                 <button
                   type="button"
                   class="play"
-                  aria-label={m.action_play({ title: track.title })}
-                  onclick={() => void play({ kind: 'track', track })}
+                  aria-label={button.label}
+                  aria-disabled={button.off}
                 >
-                  <Icon name="play" size={16} />
+                  <Icon name={button.icon} size={16} />
                 </button>
               </span>
               <span class="title">
@@ -84,6 +91,11 @@
     min-height: 64px;
     padding: 0 var(--space-3);
     border-radius: var(--radius-lg);
+  }
+
+  .row:not(.off) {
+    cursor: pointer;
+    user-select: none;
   }
 
   .row:hover,
@@ -138,6 +150,14 @@
 
   .title {
     font-weight: 600;
+  }
+
+  .off .title {
+    color: var(--text-subtle);
+  }
+
+  .off .play {
+    cursor: not-allowed;
   }
 
   .with {

@@ -1,5 +1,6 @@
 use super::{Book, identity};
 use crate::audiobooks::metadata::File;
+use melodico_core::audiobooks::FINISH_WINDOW_MS;
 use sqlx::SqliteConnection;
 
 #[derive(sqlx::FromRow)]
@@ -60,7 +61,7 @@ pub(super) async fn save(
         && !previous.files.is_empty()
         && (timeline_changed || previous.duration_ms != duration)
     {
-        reconcile_positions(db, id, duration, previous.duration_ms).await?;
+        reconcile_positions(db, id, duration).await?;
     }
     Ok(())
 }
@@ -152,36 +153,37 @@ async fn update(db: &mut SqliteConnection, id: i64, file: &File) -> sqlx::Result
 /// Positions are absolute within the book. Rebuild their chapter references in the scan
 /// transaction without turning a rescan into listening activity. A marker edit alone
 /// must preserve completion, which can reflect the listener's auto-finish setting.
+///
+/// Files that went missing can come back. A position past the new end stays as saved, for the
+/// readers to limit, and a shorter book is never marked finished. Only a book that grew past
+/// the place where its listener finished it is in progress again.
 async fn reconcile_positions(
     db: &mut SqliteConnection,
     id: i64,
     duration: i64,
-    previous_duration: i64,
 ) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE audiobook_progress AS p SET
-            position_ms = min(p.position_ms, ?2),
-            finished = CASE WHEN ?2 = ?3 THEN p.finished ELSE p.position_ms >= ?2 END,
+            finished = p.finished AND
+                (p.position_ms >= ?2 OR (?2 > ?3 AND ?2 - p.position_ms < ?3)),
             chapter_idx = (SELECT idx FROM audiobook_chapters
-                           WHERE book_id = ?1 AND start_ms <= min(p.position_ms, ?2)
+                           WHERE book_id = ?1 AND start_ms <= p.position_ms
                            ORDER BY idx DESC LIMIT 1)
          WHERE p.book_id = ?1",
     )
     .bind(id)
     .bind(duration)
-    .bind(previous_duration)
+    .bind(FINISH_WINDOW_MS)
     .execute(&mut *db)
     .await?;
     sqlx::query(
         "UPDATE audiobook_bookmarks AS m SET
-            position_ms = min(m.position_ms, ?2),
             chapter_idx = (SELECT idx FROM audiobook_chapters
-                           WHERE book_id = ?1 AND start_ms <= min(m.position_ms, ?2)
+                           WHERE book_id = ?1 AND start_ms <= m.position_ms
                            ORDER BY idx DESC LIMIT 1)
          WHERE m.book_id = ?1",
     )
     .bind(id)
-    .bind(duration)
     .execute(db)
     .await?;
     Ok(())

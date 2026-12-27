@@ -1,12 +1,12 @@
-//! Missing tracks: marked with `missing_since`, hidden, and deleted after
-//! `scan.missing_days` days (30 by default). Albums without tracks and folders without
+//! Missing tracks: marked with `missing_since`, hidden, and deleted by a full scan after
+//! `scan.missing_days` days (365 by default). Albums without tracks and folders without
 //! anything go with them.
 
 use sqlx::SqliteConnection;
 
 /// The setting with the days a missing track is kept.
 pub const MISSING_DAYS: &str = "scan.missing_days";
-const DEFAULT_DAYS: i64 = 30;
+const DEFAULT_DAYS: i64 = 365;
 
 /// Marks the tracks `ids` missing since `now`.
 pub async fn mark_missing(db: &mut SqliteConnection, ids: &[i64], now: i64) -> sqlx::Result<()> {
@@ -22,7 +22,7 @@ pub async fn mark_missing(db: &mut SqliteConnection, ids: &[i64], now: i64) -> s
     Ok(())
 }
 
-/// The days a missing track is kept: the setting, or 30.
+/// The days a missing track is kept: the setting, or 365.
 pub async fn missing_days(db: &mut SqliteConnection) -> sqlx::Result<i64> {
     let value = sqlx::query_scalar!("SELECT value FROM settings WHERE key = ?", MISSING_DAYS)
         .fetch_optional(&mut *db)
@@ -33,23 +33,36 @@ pub async fn missing_days(db: &mut SqliteConnection) -> sqlx::Result<i64> {
     match value.trim().parse::<i64>() {
         Ok(days) if days >= 0 => Ok(days),
         _ => {
-            tracing::warn!(setting = MISSING_DAYS, %value, "invalid setting: 30 days apply");
+            tracing::warn!(setting = MISSING_DAYS, %value, "invalid setting: {DEFAULT_DAYS} days apply");
             Ok(DEFAULT_DAYS)
         }
     }
 }
 
-/// Deletes the tracks missing for more than `days` days, then the albums left without tracks
-/// and the folders left without albums, tracks or subfolders. Returns the tracks deleted.
-pub async fn purge(db: &mut SqliteConnection, days: i64, now: i64) -> sqlx::Result<u64> {
+/// Deletes the tracks missing for more than `days` days, and returns how many. The tracks `found`
+/// stay: their files are back, even if the scan stopped before it wrote them or could not read them.
+pub(crate) async fn purge(
+    db: &mut SqliteConnection,
+    days: i64,
+    now: i64,
+    found: &[i64],
+) -> sqlx::Result<u64> {
     let before = now - days * 86_400;
+    let found = serde_json::to_string(found).expect("track ids serialize");
     let removed = sqlx::query!(
-        "DELETE FROM tracks WHERE missing_since IS NOT NULL AND missing_since <= ?",
-        before
+        "DELETE FROM tracks WHERE missing_since IS NOT NULL AND missing_since <= ?
+           AND id NOT IN (SELECT value FROM json_each(?))",
+        before,
+        found
     )
     .execute(&mut *db)
     .await?
     .rows_affected();
+    Ok(removed)
+}
+
+/// Deletes the albums left without tracks and the folders left without albums, tracks or subfolders.
+pub(crate) async fn drop_empty(db: &mut SqliteConnection) -> sqlx::Result<()> {
     sqlx::query!(
         "DELETE FROM albums
          WHERE NOT EXISTS (SELECT 1 FROM tracks WHERE tracks.album_id = albums.id)"
@@ -68,5 +81,5 @@ pub async fn purge(db: &mut SqliteConnection, days: i64, now: i64) -> sqlx::Resu
     .rows_affected()
         > 0
     {}
-    Ok(removed)
+    Ok(())
 }

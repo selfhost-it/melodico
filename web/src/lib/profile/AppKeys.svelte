@@ -4,6 +4,7 @@
   import type { components } from '../api/schema';
   import Device from './Device.svelte';
   import Button from '../components/Button.svelte';
+  import { focusRow } from '../components/focus';
   import TextField from '../components/TextField.svelte';
   import { toast } from '../components/toast.svelte';
   import { formatRelative } from '../i18n/format';
@@ -11,6 +12,7 @@
   import PageState from '../shell/PageState.svelte';
   import Connect from './Connect.svelte';
   import NewKeyDialog from './NewKeyDialog.svelte';
+  import RevokeKey from './RevokeKey.svelte';
   import Section from './Section.svelte';
 
   /**
@@ -28,6 +30,7 @@
   let nameError = $state<string>();
   let busy = $state(false);
   let created = $state<components['schemas']['NewAppKey']>();
+  let section = $state<HTMLElement>();
 
   // A key joins the devices too (GET /api/me/sessions).
   const refresh = () =>
@@ -51,7 +54,7 @@
     }
   }
 
-  async function revoke(id: number, keyName: string) {
+  async function revoke(id: number, keyName: string, row: number) {
     try {
       await api.DELETE('/api/me/app-keys/{id}', { params: { path: { id } } });
       toast(m.key_revoked({ name: keyName }));
@@ -61,18 +64,19 @@
       if (status !== 404 && status !== 403) toast(m.key_revoke_failed({ name: keyName }));
     }
     await refresh();
+    await focusRow(section, row);
   }
 
   const lastUse = (at: number | null | undefined) =>
     at ? m.key_last_used({ when: formatRelative(new Date(at * 1000)) }) : m.key_never_used();
 </script>
 
-<Section title={m.keys_title()}>
+<Section bind:element={section} title={m.keys_title()}>
   <p class="intro">{m.keys_intro()}</p>
   <PageState loading={list.isPending} error={list.isError} onretry={() => list.refetch()}>
     {#if list.data?.length}
       <ul>
-        {#each list.data as key (key.id)}
+        {#each list.data as key, row (key.id)}
           <Device
             icon="key"
             name={key.name}
@@ -81,12 +85,13 @@
               .filter(Boolean)
               .join(' · ')}
           >
-            <Button
+            <RevokeKey
+              name={key.name}
               label={m.key_revoke_named({ name: key.name })}
-              onclick={() => revoke(key.id, key.name)}
+              onrevoke={() => revoke(key.id, key.name, row)}
             >
               {m.key_revoke()}
-            </Button>
+            </RevokeKey>
           </Device>
         {/each}
       </ul>

@@ -3,6 +3,64 @@
 Every release of melodico: what changed for the people who install and use it. Versions follow
 [SemVer](https://semver.org).
 
+## [0.1.0-rc.17] - 2026-12-27
+
+### Before you upgrade
+
+- Wait until nobody is listening. Stopping an older server during playback can mark a
+  transcoded audiobook as finished.
+- If you use nginx older than 1.29.7, add `proxy_http_version 1.1;` to the location that
+  forwards requests to melodico. Otherwise an interrupted stream can look complete.
+- melodico now keeps missing tracks for 365 days by default. If you previously saved
+  **Settings → Library**, even to change another field, your saved value still applies.
+  Check it there if you want to switch from 30 days to 365.
+- The first full scan after upgrading looks for album covers lost to earlier read errors.
+
+### Listening
+
+- Click a track row to play from there. Click the playing row to pause and click again to
+  resume. Links, ratings, favorites and menus still work independently.
+- Shuffle draws from the entire filtered list or smart playlist, up to 500 tracks, and
+  separates tracks by the same artist where possible. Play returns to the list order.
+- Music waits for the network or a free transcoding slot and resumes at the same point.
+  You can pause while a track loads. A paused player stays paused when the network returns.
+- Play reports a failed request without interrupting the music. A late reply can no longer
+  replace a newer choice. Play next and Add to queue also report errors.
+- The queue follows the last device where you pressed Play or edited it. Waking another
+  computer no longer brings its old queue back.
+- Radio shows when a station closes its stream and stops counting listening time.
+- Slow downloads get more time. Interrupted transcodes now signal an error, and Subsonic
+  apps that request an estimated length receive the end of the track.
+
+### Audiobooks
+
+- Continue on another device and the previous player pauses with a message. Its automatic
+  saves can no longer undo a rewind, a reset or a book you finished elsewhere.
+- If a pause fails to save because of a temporary connection problem, the player retries
+  while the book stays open.
+- When files disappear, your position and bookmarks stay saved. If the saved point is in
+  a missing file, Resume explains why it cannot play. Returning files restore the book
+  with its progress, bookmarks, rating and favorite, even after several scans.
+- If a scan adds or removes earlier files while you listen, your place follows the audio
+  you are hearing.
+- When replaying a finished book, a chapter selected in the player saves immediately.
+  Listen again starts on the first press even if the last chapter just ended.
+
+### Library and settings
+
+- File watching resumes automatically when the music or audiobook disk returns. Settings
+  shows when the music folder is missing or empty.
+- Moving an album preserves its details. A temporary read error no longer removes its cover.
+  Open playlists refresh after a scan.
+- A smart playlist keeps the genre or artist in its rules when the last matching track
+  disappears and finds the tracks again when they return.
+- Album and playlist covers stay beside the title in narrower desktop windows. The column
+  selector fits inside the tracks table again.
+- Revoking an app key now asks for confirmation. Keyboard focus stays in the list after
+  you revoke a key or sign out a device. You can show the new password while typing it.
+- At startup, the log names unrecognized `MELODICO_*` environment variables without
+  printing their values. Updating sort keys waits for other database writes to finish.
+
 ## [0.1.0-rc.16] - 2026-12-24
 
 ### Changes

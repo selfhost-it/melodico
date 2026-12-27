@@ -142,8 +142,14 @@ reference (`cover_ref`: the image or the track, relative to the music folder, or
 the SHA-256 hash of the image (`cover_hash`) and its dominant color (`dominant_color`, `#rrggbb`;
 see [images.md](images.md#dominant-color)). What the files give is also kept in
 `file_values`, so "Undo Deezer import" can bring it back. An image larger than 32 MiB, or one that
-does not decode, is not a cover: the next level is tried. A scan whose albums give the same cover as
-before writes nothing.
+does not decode, is not a cover: the next level is tried. The same goes for a file or a folder the system
+cannot read at that moment (an error of the disk or of the network share, a missing permission), but not for
+good: if no other level gives a cover the album keeps the one it had, and without a stamp it gets another
+choice at the next scan. A scan whose albums give the same cover as before writes nothing.
+
+Versions before 0.1.0-rc.17 kept the outcome of such an error. Migration `0051_cover_rescan` removes the stamp
+of the albums without a cover, and of those that show an embedded picture although their folder has an
+image: the next full scan chooses their cover again.
 
 ## Artists
 
@@ -188,7 +194,8 @@ artist of that have present tracks (`artists.album_count`), the present tracks i
 values and counts zero.
 
 An artist or a genre that no link and no album refers to any more is deleted, in the same transaction.
-An artist a user rated or saved as a favourite stays. A missing track keeps its links, so its artists and
+An artist a user rated or saved as a favourite stays, and so does an artist or a genre that a rule of a
+[smart playlist](smart-playlists.md) names. A missing track keeps its links, so its artists and
 genres stay until the purge deletes it; after the purge the scan deletes every artist and genre left
 orphan.
 
@@ -209,8 +216,10 @@ or moves. The rules, in order:
 5. Otherwise: a new track.
 
 The fingerprint is the file size and the xxh3-128 hash of three 32 KiB blocks at 25%, 50% and 75% of
-the file (`<size>:<hash>`), so a change to the tags at the head or the tail of the file keeps it. Rule 3
-also matches tracks missing since earlier scans; rule 4 only those missing since this one.
+the file (`<size>:<hash>`). A change to the tags at the head or the tail keeps it only if the file keeps its
+size, as when the new tags fit in the padding of the old ones: a tag that changes the size of the file changes
+the fingerprint too. Rule 3 also matches tracks missing since earlier scans; rule 4 only those missing since
+this one.
 
 On a changed or moved track the scan writes the file values again, except the fields the owner
 imported (`override_values`): its artists too stay those of the import (`override_values.artists`), and
@@ -224,8 +233,19 @@ The tracks it left behind join the album of their own folder.
 
 A track whose file is gone gets `missing_since` and is hidden. If its file comes back, at the same path
 or elsewhere, the track is present again with all its data. After `scan.missing_days` days (setting,
-30 by default) the scan deletes it. Albums left without tracks and folders left without albums, tracks
-or subfolders go with it.
+365 by default) the next full scan deletes it, with the ratings, favorites and plays of every user: a
+file that comes back later is a new track, with a new id. Albums left without tracks and folders left
+without albums, tracks or subfolders go with it.
+
+A track stays past its days while its file may be back:
+
+- A partial scan deletes no track: it does not look for those outside its folders.
+- A full scan keeps the tracks whose file it found, even if it stopped before it wrote them or could
+  not read their tags. A later scan brings them back.
+- A full scan that cannot list a folder, reach a file or fingerprint a new one deletes no track: any of
+  them may be there under a new name. The log names what it could not read (`scan: cannot read`). A
+  folder that the server can never read, such as the recycle bin of a NAS, holds back every deletion
+  until the server can read it or it leaves the music folder.
 
 ## Unmounted folder
 
@@ -239,7 +259,12 @@ Before it marks any track missing, the scan stops without touching anything when
 It logs a warning and sends the admins the event `library.unmounted` with `reason`, `missing` and
 `known` (tracks present until now). The web app shows a banner "La cartella della musica sembra vuota o non
 montata" / "The music folder seems empty or not mounted", which says to check the mount and has a
-"Scan now" button. The admin's user menu and Settings → Library show that the scan stopped.
+"Scan now" button. In an open page it goes once a full scan of the music folder ends well (event
+`library.mounted`), even if the audiobook part of that scan stops: the [file watcher](#file-watcher) starts
+one when the disk is back. A partial scan does not clear it: it does not see whether the other folders are
+back. A page that loads again, or connects again after a break,
+follows the last scan of any kind, as the admin's user menu and Settings → Library do: there a partial scan
+that ended well hides the one that stopped.
 The error of the scan and the log say why in words: "the folder has no audio file; 83 of 83 tracks
 missing".
 
@@ -315,10 +340,17 @@ the `notify` crate):
   or later, the server logs a warning with the command that raises it,
   `sudo sysctl fs.inotify.max_user_watches=524288`, and turns the watcher off until the next start;
 - network shares (NFS, SMB) send no change events from other machines: there the nightly scan finds
-  the changes.
+  the changes;
+- every 5 seconds the server looks at the music folder itself. When its disk is unmounted, or was not
+  mounted at the start, the watcher waits. Once the disk is back it watches the folder again, without a
+  restart, and a scan of the whole folder finds what changed meanwhile. If setting up the watches
+  fails temporarily, the next check tries again. After a disk mounted on a folder inside it comes
+  back, restart the server. With Docker restart the container in any case
+  ([deployment/docker.md](deployment/docker.md#music-on-a-network-share)).
 
 The settings page shows what the watcher does now (`watcher` in `GET /api/server/info`,
-[settings.md](settings.md#server-information)): starting, running, off by the setting, or failed.
+[settings.md](settings.md#server-information)): starting, running, waiting for a folder that is missing
+or empty, off by the setting, or failed.
 
 The nightly and the manual scans stay full in any case.
 
@@ -343,9 +375,9 @@ before the scan has ended. It goes to the clients as `job.progress` (at most 4 a
 
 Cancelling the job stops the scan at the next batch boundary, or during the walk. Each batch is written
 in one transaction, with the albums, artists and genres it touched brought up to date, and the end of the
-scan still runs (albums that moved take their tracks along, orphans are deleted). The files not read yet
-are left as they were: the next scan finds them unchanged, changed or new, as if this one had not run. A
-track found at a new path but not written yet stays in its album, even when the album already took its
+scan still runs (orphans are deleted). The files not read yet are left as they were: the next scan finds
+them unchanged, changed or new, as if this one had not run. A track found at a new path but not written,
+after a stop or because its file cannot be read, stays in its album, even when the album already took its
 new folder, so the album keeps its id and data. The covers come last and stop too, between chunks of 64
 albums: the albums left lose their stamp, so the next scan chooses their cover.
 The job ends `cancelled`.
@@ -368,7 +400,7 @@ well ([metrics.md](metrics.md)).
 ## Audiobook catalog
 
 Set `audiobooks_dir` to a separate read-only library root. A full scan also discovers that root,
-and its file watcher queues a scan limited to the changed audiobook folders. The
+and its [file watcher](#file-watcher) queues a scan limited to the changed audiobook folders. The
 configured `ffprobe_path` reads additional metadata from the files. The scanner releases the
 probe output after extracting playback properties, book tags and chapter markers. Cancellation
 is checked between files, including inside large books. A book is a folder, with its
@@ -407,11 +439,22 @@ of the known files needs confirmation. If a file in a book cannot be read, that 
 The scan commits the entire catalog in one transaction. With the same file IDs in the same
 order it updates only changed files and chapters. A change to the ID sequence rebuilds that
 book's files and chapters using the matched IDs. Chapter timing or duration changes realign
-saved positions and bookmarks without recording a new play. If the book's duration stays
-the same, each listener keeps their completion status, including automatic completion near
-the end. If the duration changes, the scanner clamps positions to the new end and marks
-the book finished only for listeners who reached or passed that point. A change to just
-the cover or the title leaves playback positions untouched.
+the chapters of saved positions and bookmarks without recording a new play. The positions
+themselves stay as saved. When some files of a book go missing, a position can lie past the
+end of what is left. The web app and the Subsonic apps then get the end of the book. Resuming
+from that end, or deleting it from an app, leaves the saved position alone. Listening from
+another point moves it as usual. A browser that plays the book during the scan saves its place
+[in the file](streaming.md#audiobook-playback), which stays right on the new times.
+
+Once the files are back everything is where it was: positions, bookmarks, rating and favorite. A
+hidden book is recognized by the files it had when it disappeared: all of them in any folder, or
+some of them in its own, as when they went missing in more than one scan. Without any of these
+files, a book in that folder is a new one.
+
+The scanner never marks a book finished, however short it becomes. Listeners who finished it
+keep that status, including automatic completion near the end. A book that grows is in progress
+again for those whose place is no longer near its end. A change to just the cover or the title
+leaves playback positions untouched.
 
 MP4 audiobook containers and MP3 files can contain embedded chapters. Otherwise each file contributes
 one chapter, using its tagged title when available. Chapter start and end are milliseconds from the

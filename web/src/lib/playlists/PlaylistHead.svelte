@@ -60,25 +60,27 @@
     </p>
     <h1 class="page-title" tabindex="-1">{playlist.name}</h1>
     {#if playlist.description}<p class="description">{playlist.description}</p>{/if}
-    {#if playlist.smart}<RuleChips smart={playlist.smart} />{/if}
+    <RuleChips {playlist} />
     <p class="meta">{headMeta(playlist)}</p>
     <PlaylistActions {playlist} {me} changeCover={editable ? changeCover : undefined} />
   </div>
 </section>
 
 <style>
+  /* The cover stays at the top beside the title, however tall the column of the title grows. */
   .head {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-end;
+    align-items: flex-start;
     gap: var(--space-8);
     margin-bottom: var(--space-10);
   }
 
+  /* On a narrow page the cover shrinks to leave 320 px to the name; on a phone it goes above it. */
   .art {
     position: relative;
     flex: none;
-    width: min(236px, 100%);
+    width: min(236px, 100% - 352px);
     border-radius: var(--radius-xl);
     box-shadow: var(--shadow-cover);
   }
@@ -139,5 +141,11 @@
     margin: 0 0 var(--space-4);
     color: var(--text-muted);
     font-size: var(--font-size-md);
+  }
+
+  @media (max-width: 600px) {
+    .art {
+      width: min(236px, 100%);
+    }
   }
 </style>

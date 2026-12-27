@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coverUrl, formatAverage, formatOf, shuffleStart, type Album } from './album';
-
-const track = (id: number, disabled = false) => ({
-  id,
-  duration_ms: 1000,
-  title: `T${id}`,
-  disabled
-});
+import { coverUrl, formatAverage, formatOf, type Album } from './album';
 
 describe('album page', () => {
   it('asks for the cover by its hash, and for none without one', () => {
@@ -27,12 +20,5 @@ describe('album page', () => {
     expect(formatAverage(4.25, 'it')).toBe('4,3');
     expect(formatAverage(4, 'en')).toBe('4.0');
     expect(formatAverage(null, 'it')).toBe('–');
-  });
-
-  it('shuffles from a playable track', () => {
-    const tracks = [track(1, true), track(2), track(3, true), track(4)];
-    expect(shuffleStart(tracks, () => 0)).toBe(1);
-    expect(shuffleStart(tracks, () => 0.99)).toBe(3);
-    expect(shuffleStart([track(1, true)], () => 0.5)).toBe(0);
   });
 });

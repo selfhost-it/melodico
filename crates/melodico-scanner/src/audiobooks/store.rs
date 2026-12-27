@@ -28,7 +28,8 @@ pub(super) struct StoredFile {
 pub(super) async fn read(db: &mut SqliteConnection) -> sqlx::Result<Vec<Stored>> {
     let books = sqlx::query_as::<_, (i64, String, bool, String, String, i64)>(
         "SELECT id, folder_path, missing_since IS NULL, title,
-         coalesce(json_extract(file_values, '$.authors'), authors), duration_ms FROM audiobooks",
+         coalesce(json_extract(file_values, '$.authors'), authors), duration_ms FROM audiobooks
+         ORDER BY id",
     )
     .fetch_all(&mut *db)
     .await?;

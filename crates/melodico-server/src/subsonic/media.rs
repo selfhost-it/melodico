@@ -28,10 +28,10 @@ pub(super) async fn answer(
     me: &CurrentUser,
     method: &str,
     params: &Params,
-    headers: &HeaderMap,
+    (headers, head): (&HeaderMap, bool),
 ) -> Option<Result<Response, Error>> {
     let answer = match method {
-        "stream" => play(state, me, params, headers).await,
+        "stream" => play(state, me, params, (headers, head)).await,
         "download" => save(state, me, params, headers).await,
         "getCoverArt" => cover::cover_art(state, me, params, headers).await,
         "hls.m3u8" => Err(Error::new(
@@ -49,18 +49,19 @@ async fn play(
     state: &AppState,
     me: &CurrentUser,
     params: &Params,
-    headers: &HeaderMap,
+    (headers, head): (&HeaderMap, bool),
 ) -> Result<Response, Error> {
     music(me)?;
     let Id::Song(id) = Id::parse(params.require("id")?)? else {
         return Err(not_found());
     };
-    stream::play(state, me, id, asked(params)?, headers)
+    stream::play(state, me, id, asked(params, head)?, headers)
         .await
         .map_err(subsonic)
 }
 
-pub(super) fn asked(params: &Params) -> Result<Play, Error> {
+/// What `params` ask of a stream, and whether only for its headers (`head`).
+pub(super) fn asked(params: &Params, head: bool) -> Result<Play, Error> {
     Ok(Play {
         request: Request {
             max_bitrate: number(params, "maxBitRate")?,
@@ -70,7 +71,7 @@ pub(super) fn asked(params: &Params) -> Result<Play, Error> {
         unplayable: Vec::new(),
         offset: number(params, "timeOffset")?,
         estimate: params.get("estimateContentLength") == Some("true"),
-        head: false,
+        head,
     })
 }
 

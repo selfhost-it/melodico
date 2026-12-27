@@ -1,8 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import { can } from '../actions/actions';
-  import { shuffleStart } from '../album/album';
+  import { can, shuffleTracks } from '../actions/actions';
   import Button from '../components/Button.svelte';
   import Icon from '../components/Icon.svelte';
   import DropdownMenu from '../components/DropdownMenu.svelte';
@@ -10,6 +9,7 @@
   import { toast } from '../components/toast.svelte';
   import { m } from '../paraglide/messages';
   import { appPlayer } from '../player/app';
+  import { playlistTracks } from '../player/sources';
   import type { Me } from '../shell/session';
   import AddTracks from './AddTracks.svelte';
   import DeleteDialog from './DeleteDialog.svelte';
@@ -38,11 +38,15 @@
   let editing = $state(false);
   let deleting = $state(false);
 
-  function play(shuffle: boolean) {
-    const player = appPlayer();
-    if (shuffle) player.setShuffle(true);
-    // "Casuale" starts from a track at random, as on the album page, so the first one changes too.
-    if (player.play(available, shuffle ? shuffleStart(available) : 0)) void markPlayed(playlist.id);
+  function play() {
+    if (appPlayer().play(available)) void markPlayed(playlist.id);
+  }
+
+  async function shuffle() {
+    const { id, tracks, track_count } = playlist;
+    // The page of a long smart playlist holds only its first tracks: the server draws from all of them.
+    const whole = tracks.length >= track_count;
+    if (await shuffleTracks(whole ? available : playlistTracks(id, true))) void markPlayed(id);
   }
 
   async function share() {
@@ -73,16 +77,10 @@
 </script>
 
 <div class="actions">
-  <Button
-    variant="primary"
-    size="lg"
-    icon="play"
-    disabled={!available.length}
-    onclick={() => play(false)}
-  >
+  <Button variant="primary" size="lg" icon="play" disabled={!available.length} onclick={play}>
     {m.playlist_play()}
   </Button>
-  <Button size="lg" icon="shuffle" disabled={!available.length} onclick={() => play(true)}>
+  <Button size="lg" icon="shuffle" disabled={!available.length} onclick={() => void shuffle()}>
     {m.playlist_shuffle()}
   </Button>
   {#if editable && manual}

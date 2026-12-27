@@ -1049,7 +1049,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Last write wins. Save only active playback, every 15 seconds, on pause and on leaving. */
+        /**
+         * The last device where the user chose a point counts, also further back. Save only active
+         *     playback: every 15 seconds, on pause and on leaving, as `automatic`.
+         */
         put: operations["audiobooks_progress"];
         post?: never;
         /** Clear the saved position without removing bookmarks. */
@@ -1634,8 +1637,9 @@ export interface paths {
         /** `GET /api/me/queue`: the saved queue, empty if never saved. */
         get: operations["queue_get"];
         /**
-         * `PUT /api/me/queue`: replaces the saved queue. A `current_index` outside the tracks, or a
-         *     negative position, is a 422 `invalid_request`.
+         * `PUT /api/me/queue`: replaces the saved queue, unless the save is `automatic` and another device
+         *     changed the queue last. A `current_index` outside the tracks, or a negative position, is a 422
+         *     `invalid_request`.
          */
         put: operations["queue_put"];
         /** `POST /api/me/queue`: as `PUT`, for `navigator.sendBeacon` when the page closes. */
@@ -2962,6 +2966,12 @@ export interface components {
             /** Format: int64 */
             ord: number;
         };
+        AudiobookFilePosition: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            position_ms: number;
+        };
         /** @description Direct children of a directory inside the audiobook library. */
         AudiobookFolder: {
             entries: components["schemas"]["AudiobookEntry"][];
@@ -2992,6 +3002,7 @@ export interface components {
             total: number;
         };
         AudiobookPosition: {
+            file?: components["schemas"]["AudiobookFilePosition"] | null;
             order?: components["schemas"]["PlaybackOrder"] | null;
             /**
              * Format: int64
@@ -3999,6 +4010,16 @@ export interface components {
         /** @description A queue as a client saves it. */
         NewQueue: {
             /**
+             * @description The page saves on its own: a track ended, a pause, a page hidden or closed. Ignored if the last
+             *     change has a different `client_id`. Without it the user changed the queue, which always counts.
+             */
+            automatic?: boolean;
+            /**
+             * Format: int64
+             * @description A random number for this page. An app has none.
+             */
+            client_id?: number | null;
+            /**
              * Format: int64
              * @description The current track in `track_ids`, from 0; 0 for an empty queue.
              */
@@ -4008,6 +4029,11 @@ export interface components {
              * @description Milliseconds into the current track.
              */
             position_ms: number;
+            /**
+             * Format: int64
+             * @description Increasing number of each save on this page, including beacons.
+             */
+            sequence?: number | null;
             /** @description The tracks in the order they play; a track can be there twice. */
             track_ids: number[];
         };
@@ -4353,6 +4379,11 @@ export interface components {
         Place: "home" | "away";
         /** @description Order of requests from one page. No device clocks or persistent browser identifiers. */
         PlaybackOrder: {
+            /**
+             * @description The page saves on its own: a timer, a pause, a page hidden or closed. Ignored if the last
+             *     change came from another device. Without it the user chose the point, which always counts.
+             */
+            automatic?: boolean;
             /** Format: int64 */
             client_id: number;
             /** Format: int64 */
@@ -4365,6 +4396,10 @@ export interface components {
         PlayerStatus: "playing" | "paused" | "stopped";
         /** @description The page of a playlist. */
         Playlist: components["schemas"]["PlaylistSummary"] & {
+            /** @description The artists that the rules of a smart playlist name, also those without tracks now. */
+            rule_artists: components["schemas"]["Named"][];
+            /** @description The genres that the rules of a smart playlist name, also those without tracks now. */
+            rule_genres: components["schemas"]["Named"][];
             smart?: components["schemas"]["SmartRules"] | null;
             /** @description In order; for a smart playlist, those of the page asked for, computed now. */
             tracks: components["schemas"]["PlaylistEntry"][];
@@ -5213,7 +5248,7 @@ export interface components {
          * @description What the file watcher does now: the settings page shows it.
          * @enum {string}
          */
-        WatcherState: "starting" | "running" | "off" | "failed";
+        WatcherState: "starting" | "running" | "waiting" | "off" | "failed";
         /** @description "La tua settimana", from Monday in the time zone of the user. */
         Week: {
             /**
@@ -7553,6 +7588,13 @@ export interface operations {
                     "application/json": components["schemas"]["AudiobookProgress"];
                 };
             };
+            /** @description Ignored: an automatic save after a change on another device */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description An error: 4xx or 5xx, with its code */
             default: {
                 headers: {
@@ -8781,7 +8823,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Saved */
+            /** @description Saved, or ignored */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -8812,7 +8854,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Saved */
+            /** @description Saved, or ignored */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -9156,6 +9198,11 @@ export interface operations {
             query?: {
                 offset?: number;
                 limit?: number;
+                /**
+                 * @description Draws the tracks at random from the whole smart playlist, for "Shuffle", without those the
+                 *     user disabled; `offset` does not count.
+                 */
+                random?: boolean;
             };
             header?: never;
             path: {
@@ -10581,6 +10628,11 @@ export interface operations {
                 folder?: string;
                 cursor?: string;
                 limit?: number;
+                /**
+                 * @description Draws the page at random from the whole list, for "Shuffle", without the tracks the user
+                 *     disabled: the only page, in the order of `sort`, and `total` counts its tracks.
+                 */
+                random?: boolean;
             };
             header?: never;
             path?: never;
@@ -10633,6 +10685,11 @@ export interface operations {
                 folder?: string;
                 cursor?: string;
                 limit?: number;
+                /**
+                 * @description Draws the page at random from the whole list, for "Shuffle", without the tracks the user
+                 *     disabled: the only page, in the order of `sort`, and `total` counts its tracks.
+                 */
+                random?: boolean;
             };
             header?: never;
             path?: never;

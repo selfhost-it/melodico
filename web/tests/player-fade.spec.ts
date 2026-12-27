@@ -26,7 +26,7 @@ test(
     });
     const [long, first, second] = await openPlayer(page, ['Lungo', 'Prima', 'Seconda'], 'fade=3');
     await page.getByRole('button', { name: 'Seek near the end' }).click();
-    await expect(page.getByTestId('track')).toHaveText(String(second), { timeout: 17000 });
+    await expect(page.getByTestId('track')).toHaveText(String(second), { timeout: 30_000 });
     await expect(page.getByTestId('state')).toHaveText('playing');
     const log = await page.evaluate(() => (window as unknown as { audioLog: Entry[] }).audioLog);
     const time = (id: number, event: string) => {

@@ -137,6 +137,7 @@ async fn the_generated_image_enters_history_without_changing_the_cover() {
     // The fixed rules end the prompt, whatever the user wrote.
     let sent = prompts(&server).await;
     assert_eq!(sent, [format!("{written}\n\n{COVER_RULES}")]);
+    app.ai_calls_past_midnight().await;
     let used = usage::used(&app.db, admin_id, Function::CoverImage, &usage::today()).await;
     assert_eq!(used.unwrap(), 1);
 
@@ -175,6 +176,7 @@ async fn an_empty_prompt_another_s_playlist_and_the_daily_limit_stop_before_the_
         .await
         .unwrap();
     assert_eq!(generate(&app, &admin, id, "A fox").await.0, 201);
+    app.ai_calls_past_midnight().await;
     assert_eq!(
         generate(&app, &admin, id, "A fox").await,
         (429, "ai_user_limit".to_owned())

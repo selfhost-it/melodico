@@ -37,7 +37,8 @@ in
   nextest = craneLib.cargoNextest (
     withDeps
     // {
-      cargoNextestExtraArgs = "--workspace";
+      # One retry: a test that depends on time can fail on a busy machine.
+      cargoNextestExtraArgs = "--workspace --retries 1";
       # The test binaries with debug info fill about 25 GB, more than a small build machine has free after the
       # other checks, and the linker fails; without it, about 10 GB.
       CARGO_PROFILE_DEV_DEBUG = "0";

@@ -302,15 +302,15 @@ async fn missing_tracks_go_after_the_days_of_the_setting() {
     let report = lib.scan().await;
     assert_eq!((report.missing, report.removed), (2, 0));
 
-    // 29 days later nothing goes; after 31 both do, with album and folder B.
+    // 364 days later nothing goes; after 366 both do, with album and folder B.
     lib.exec(
-        "UPDATE tracks SET missing_since = unixepoch() - 29 * 86400
+        "UPDATE tracks SET missing_since = unixepoch() - 364 * 86400
               WHERE missing_since IS NOT NULL",
     )
     .await;
     assert_eq!(lib.scan().await.removed, 0);
     lib.exec(
-        "UPDATE tracks SET missing_since = unixepoch() - 31 * 86400
+        "UPDATE tracks SET missing_since = unixepoch() - 366 * 86400
               WHERE missing_since IS NOT NULL",
     )
     .await;
@@ -323,7 +323,7 @@ async fn missing_tracks_go_after_the_days_of_the_setting() {
 #[tokio::test]
 async fn the_setting_changes_the_days() {
     let lib = Lib::new().await;
-    for n in 0..4 {
+    for n in 0..8 {
         lib.add(
             &format!("A/0{n}.flac"),
             300 + 10 * n,
@@ -332,9 +332,21 @@ async fn the_setting_changes_the_days() {
         );
     }
     lib.scan().await;
-    lib.exec("INSERT INTO settings (key, value) VALUES ('scan.missing_days', '0')")
+    lib.exec("INSERT INTO settings (key, value) VALUES ('scan.missing_days', '30')")
         .await;
     std::fs::remove_file(lib.path("A/00.flac")).unwrap();
+    let report = lib.scan().await;
+    assert_eq!((report.missing, report.removed), (1, 0));
+    lib.exec(
+        "UPDATE tracks SET missing_since = unixepoch() - 31 * 86400
+              WHERE missing_since IS NOT NULL",
+    )
+    .await;
+    assert_eq!(lib.scan().await.removed, 1);
+
+    lib.exec("UPDATE settings SET value = '0' WHERE key = 'scan.missing_days'")
+        .await;
+    std::fs::remove_file(lib.path("A/01.flac")).unwrap();
     let report = lib.scan().await;
     assert_eq!((report.missing, report.removed), (1, 1));
 }

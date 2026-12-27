@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import type { Audiobook, AudiobookDetail } from '../src/lib/audiobooks/types';
 import { mute, newUser } from './accounts';
 import { bookView, lighthouse } from './audiobook-fixtures';
-import { checkA11y, expect, test } from './fixtures';
+import { checkA11y, expect, test, withinToastLife } from './fixtures';
 import { hold } from './long-lists';
 
 test.use(bookView);
@@ -81,25 +81,42 @@ test('named chapters retain their titles and numbers, a single part has no table
   await expect(table).toHaveCount(0);
 });
 
+/**
+ * Stops the book where it starts to play. Each chapter lasts one second, so on a slow machine the next one would
+ * start before the test reads the position or clicks. Returns the check of the position the page asked for: the
+ * offset of the stream, and the jump in it.
+ */
 async function captureCues(page: Page) {
-  // Each chapter lasts one second. Record the start before playback can reach its neighbor.
   await page.addInitScript(() => {
     const Original = window.Audio;
     window.Audio = function (src?: string) {
       const audio = new Original(src);
-      audio.addEventListener('playing', () => {
-        if (audio.src.includes('/audiobooks/')) {
-          const offset = Number(new URL(audio.src).searchParams.get('offset'));
-          document.body.dataset.cue = String(offset + audio.currentTime);
-        }
+      let jump = 0;
+      let playing = false;
+      const stop = () => {
+        if (!playing || audio.seeking) return;
+        audio.playbackRate = 0;
+        const offset = Number(new URL(audio.src).searchParams.get('offset'));
+        document.body.dataset.cue = String(offset + jump);
+      };
+      audio.addEventListener('loadstart', () => {
+        jump = 0;
+        playing = false;
       });
+      audio.addEventListener('seeking', () => (jump = audio.currentTime));
+      audio.addEventListener('playing', () => {
+        playing = audio.src.includes('/audiobooks/');
+        stop();
+      });
+      // WebKit tells "playing" before the jump.
+      audio.addEventListener('seeked', stop);
       return audio;
     } as unknown as typeof Audio;
   });
   return async (seconds: number) =>
     expect
-      .poll(() => page.evaluate((at) => Math.abs(Number(document.body.dataset.cue) - at), seconds))
-      .toBeLessThan(0.2);
+      .poll(() => page.evaluate(() => Number(document.body.dataset.cue)))
+      .toBeCloseTo(seconds, 1);
 }
 
 test('chapter jumps, undo and restart cue the requested book time', async ({
@@ -107,7 +124,7 @@ test('chapter jumps, undo and restart cue the requested book time', async ({
   browserName
 }) => {
   // Keep chapters 12 and 7 in view across undo. An automatic scroll can put the
-  // restart button behind the sticky tabs until the one-second chapter ends.
+  // restart button behind the sticky tabs.
   await page.setViewportSize({ width: 1440, height: 1440 });
   await mute(page, browserName === 'firefox');
   const cue = await captureCues(page);
@@ -123,6 +140,81 @@ test('chapter jumps, undo and restart cue the requested book time', async ({
   await cue(6);
   await table.getByRole('button', { name: /Metti in pausa il capitolo/ }).click();
   await expect(table.getByRole('button', { name: /Riprendi il capitolo/ })).toBeVisible();
+});
+
+/** The page of a book that lost the files from the listener's place on, with a bookmark in them. */
+async function missingFiles(page: Page) {
+  const { hero, path } = await lighthouse(page, 6300);
+  const api = '/api' + path;
+  const saved = async (): Promise<Audiobook> => (await (await page.request.get(api)).json()).book;
+  const { duration_ms } = await saved();
+  const marked = await page.request.post(api + '/bookmarks', {
+    headers: { 'sec-fetch-site': 'same-origin' },
+    data: { position_ms: duration_ms }
+  });
+  expect(marked.ok()).toBe(true);
+  await page.route('**' + api, async (route) => {
+    const response = await route.fetch();
+    const detail: AudiobookDetail = await response.json();
+    detail.book.progress!.position_ms = duration_ms;
+    detail.book.progress!.chapter_idx = detail.chapters.length - 1;
+    await route.fulfill({ response, json: detail });
+  });
+  const saves: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().endsWith('/progress')) saves.push(r.method());
+  });
+  await page.reload();
+  const message = /^Il libro finisce qui, forse perché mancano dei file/;
+  await expect(hero.getByText(message)).toBeVisible();
+  const told = page.getByRole('status').getByText(message);
+  /** Leaving the page saves what is left to save. */
+  async function placeKept() {
+    await page.reload();
+    expect(saves).toEqual([]);
+    expect(await saved()).toMatchObject({
+      status: 'in_progress',
+      progress: { position_ms: 6300 }
+    });
+  }
+  return { hero, told, placeKept };
+}
+
+test('resume and a chapter undone leave a place in missing files as it is', async ({
+  page,
+  browserName
+}) => {
+  await mute(page, browserName === 'firefox');
+  const cue = await captureCues(page);
+  const { hero, told, placeKept } = await missingFiles(page);
+  const table = page.getByRole('table', { name: 'Capitoli' });
+  await expect(table.locator('[aria-current]')).toHaveCount(0);
+  await checkA11y(page);
+  const resume = hero.getByRole('button', { name: 'Riprendi', exact: true });
+  await resume.click();
+  await expect(told).toBeVisible();
+  await table.getByRole('button', { name: /^Mostra i .* capitoli precedenti$/ }).click();
+  await table
+    .getByRole('button', { name: "Ascolta dall'inizio il capitolo 1, già ascoltato", exact: true })
+    .click();
+  await cue(0);
+  await expect(resume).toHaveCount(0);
+  // Hiding the page saves at once, as a pause does, without using up the 6 s of the undo.
+  await page.evaluate(() => dispatchEvent(new Event('pagehide')));
+  await page.getByRole('button', { name: 'Torna', exact: true }).click();
+  await expect(resume).toBeVisible();
+  await placeKept();
+});
+
+test('a bookmark in missing files leaves the place as it is', async ({ page }) => {
+  const { told, placeKept } = await missingFiles(page);
+  await page.getByRole('tab', { name: /Segnalibri/ }).click();
+  await page
+    .getByRole('tabpanel', { name: /Segnalibri/ })
+    .getByRole('button', { name: /^Cap\. 24/ })
+    .click();
+  await expect(told).toBeVisible();
+  await placeKept();
 });
 
 test('a double click saves one bookmark and subsequent notes stay separate', async ({
@@ -182,5 +274,5 @@ test('starting at a later chapter without earlier progress has no return point',
   const table = page.getByRole('table', { name: 'Capitoli' });
   await table.getByRole('button', { name: "Ascolta dall'inizio il capitolo 5" }).click();
   await expect(table.getByRole('button', { name: /Metti in pausa il capitolo/ })).toBeVisible();
-  await expect(page.getByText('Posizione precedente')).toHaveCount(0);
+  await expect(page.getByText('Posizione precedente')).toHaveCount(0, withinToastLife);
 });

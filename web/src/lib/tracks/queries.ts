@@ -38,6 +38,17 @@ export function trackList(query: () => TracksQuery, enabled: () => boolean) {
   });
 }
 
+/**
+ * "Casuale": 500 tracks drawn from the whole list of `query` as it is now, not from the pages loaded, in
+ * its order: the queue shows it again when shuffle goes off.
+ */
+export async function drawTracks(query: TracksQuery) {
+  const { data } = await api.GET('/api/tracks', {
+    params: { query: { ...query, random: true, limit: PAGE } }
+  });
+  return data!.items;
+}
+
 const countKey = (query: TracksQuery) => [...keys.tracks, 'count', query];
 
 /** Plays in another tab send no events. While selection hides Never played,

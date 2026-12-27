@@ -15,6 +15,9 @@ pub(crate) const CONFIRM_AUDIOBOOK_REMOVAL: &str = "scan.confirm_audiobook_remov
 /// The event for the admins when a scan stops.
 pub const EVENT: &str = "library.unmounted";
 
+/// The event for the admins when a scan of the whole folder ends well: what [`EVENT`] told is over.
+pub const MOUNTED: &str = "library.mounted";
+
 /// Why a scan stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

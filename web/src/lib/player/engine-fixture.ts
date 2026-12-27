@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { toasts } from '../components/toast.svelte';
 import { AudioEngine, type EngineOptions, type Track } from './engine.svelte';
 import { FakeAudio } from './fake-audio';
@@ -28,6 +29,9 @@ export function fixture() {
   const heads: string[] = [];
   /** X-Melodico-Stream returned by HEAD. A null value simulates a failed request. */
   const server: { kind: string | null } = { kind: 'original' };
+  /** The window: the browser tells it that the network is back. */
+  const page = new EventTarget();
+  vi.stubGlobal('addEventListener', page.addEventListener.bind(page));
 
   /** An engine on simulated audio elements: audios[0] is the first current one, audios[1] the spare. */
   function engine(options: EngineOptions = {}, opus?: string[]): AudioEngine {
@@ -51,5 +55,5 @@ export function fixture() {
     });
   }
 
-  return { engine, audios, advanced, stored, heads, server };
+  return { engine, audios, advanced, stored, heads, server, page };
 }

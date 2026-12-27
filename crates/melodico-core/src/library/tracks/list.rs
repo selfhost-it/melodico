@@ -46,6 +46,10 @@ pub enum QualityClass {
 /// The request of a page of the list.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent switches of the request, as the API has them"
+)]
 pub struct TrackQuery {
     #[serde(default)]
     pub sort: TrackSort,
@@ -72,6 +76,10 @@ pub struct TrackQuery {
     pub folder: String,
     pub cursor: Option<String>,
     pub limit: Option<u16>,
+    /// Draws the page at random from the whole list, for "Shuffle", without the tracks the user
+    /// disabled: the only page, in the order of `sort`, and `total` counts its tracks.
+    #[serde(default)]
+    pub random: bool,
 }
 
 impl TrackSort {
@@ -173,7 +181,7 @@ pub async fn count(db: &Db, user: i64, query: &TrackQuery) -> Result<i64, Error>
     Ok(q.build_query_scalar().fetch_one(db.read()).await?)
 }
 
-/// A page of the tracks of `query`, for `user`.
+/// A page of the tracks of `query`, for `user`; with `random`, a draw from all of them.
 pub async fn list(db: &Db, user: i64, query: &TrackQuery) -> Result<Page<Track>, Error> {
     let order = query.sort.order(query.order);
     let after = query
@@ -188,18 +196,28 @@ pub async fn list(db: &Db, user: i64, query: &TrackQuery) -> Result<Page<Track>,
     let mut q = QueryBuilder::new("");
     select(&mut q, user, order.expr);
     q.push(" AND t.id IN (SELECT id FROM (");
-    select_ids(&mut q, user, order.expr);
+    let key = if query.random { "random()" } else { order.expr };
+    select_ids(&mut q, user, key);
     filter(&mut q, query);
     if let Some(after) = &after {
         order.push_after(&mut q, "t.id", after);
     }
-    order.push_sort(&mut q, "t.id", limit);
+    if query.random {
+        // Not the one more of `push_sort`: the page would cut off the last in its order, not one at random.
+        q.push(" AND d.track_id IS NULL ORDER BY sort_key LIMIT ")
+            .push_bind(i64::from(limit));
+    } else {
+        order.push_sort(&mut q, "t.id", limit);
+    }
     q.push("))");
     let (total, page) = tokio::try_join!(
         count(db, user, query),
         order.page::<Track>(db, q, "t.id", limit, 0),
     )?;
     let mut page = Page { total, ..page };
+    if query.random {
+        page.total = i64::try_from(page.items.len()).unwrap_or(i64::MAX);
+    }
     credit(db, &mut page.items).await?;
     Ok(page)
 }

@@ -122,6 +122,7 @@
 
 <style>
   .hero {
+    container: album-hero / inline-size;
     position: relative;
     overflow: hidden;
     isolation: isolate;
@@ -141,22 +142,24 @@
     );
   }
 
+  /* The cover stays at the top beside the title, however tall the column of the title grows. */
   .body {
     display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
+    align-items: flex-start;
     gap: 36px;
     padding: 36px;
   }
 
+  /* In a narrow header the cover shrinks, down to 128 px, to leave about 320 px to the title. */
   .cover {
-    flex: 0 0 264px;
-    max-width: 100%;
+    flex: none;
+    width: clamp(128px, 100% - 356px, 264px);
     --shadow-card: 0 30px 60px rgba(0, 0, 0, 0.5);
   }
 
   .info {
-    flex: 1 1 400px;
+    container-type: inline-size;
+    flex: 1;
     min-width: 0;
     display: flex;
     flex-direction: column;
@@ -184,7 +187,8 @@
   h1 {
     margin: 0;
     font-family: var(--font-display);
-    font-size: clamp(2.5rem, 6vw, var(--font-size-hero));
+    /* At most 13% of its column: a long word, such as "Communication", fits on one line. */
+    font-size: clamp(2.5rem, min(6vw, 13cqw), var(--font-size-hero));
     line-height: 0.92;
     font-weight: 700;
     letter-spacing: -0.04em;
@@ -258,8 +262,9 @@
     margin-top: 6px;
   }
 
-  /* On a phone the actions fit in two rows: smaller buttons, less room around them. */
-  @media (max-width: 600px) {
+  /* On a phone, or beside the sidebar of a small window, the actions fit in two rows: smaller buttons, less
+     room around them. */
+  @container album-hero (max-width: 720px) {
     .body {
       gap: 24px;
       padding: 20px;
@@ -277,6 +282,21 @@
 
     .actions :global(.btn-icon.btn-lg) {
       width: var(--control-height);
+    }
+  }
+
+  /* On a phone the cover goes above the title. */
+  @media (max-width: 600px) {
+    .body {
+      flex-wrap: wrap;
+    }
+
+    .cover {
+      width: min(264px, 100%);
+    }
+
+    .info {
+      flex-basis: 100%;
     }
   }
 </style>

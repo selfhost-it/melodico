@@ -38,8 +38,12 @@ given but missing is an error, and so is an unknown key.
 - Values are read like TOML values: `3` is a number, `true` a boolean, and a list is written
   `["10.0.0.0/8", "fd00::/8"]`. Text made only of digits must be quoted to stay text:
   `MELODICO_OIDC__CLIENT_ID='"12345"'`. Secrets are the exception: they are read as text, as given.
-- A `MELODICO_*` variable whose first part names no key is ignored, so other tools can use the prefix.
-  An unknown key inside a section, such as `MELODICO_LOG__COLOUR`, is an error.
+- A `MELODICO_*` variable whose first part names no key, such as `MELODICO_PUBLICURL`, is ignored, so other
+  tools can use the prefix. At start one warning in the log names all of them, never their values, and leaves
+  out the empty ones; `melodico config check` prints the same warning on stderr. If a wrong setting stops
+  melodico before the log starts, the warning is on stderr too, above the error: the missing key can be the
+  one of a mistyped variable.
+- An unknown key inside a section, such as `MELODICO_LOG__COLOUR`, is an error.
 - The Docker image is configured with environment variables only.
 
 ## Memory
@@ -100,7 +104,9 @@ Each secret comes from its environment variable, or from a file named by its `*_
 
 - A missing required key, an invalid value or an unknown key stops melodico with exit code 1 and a message
   that names the key and the reason, for example
-  `melodico: configuration: public_url: must have no path, for example https://musica.example.org`.
+  `melodico: configuration: public_url: must have no path, for example https://musica.example.org`. For an
+  unknown key it names the variable, or the file, and the keys of the section:
+  `melodico: configuration: MELODICO_LOG__COLOUR (log.colour): unknown key; [log] has level and format`.
 - `data_dir` is created if missing. If melodico cannot write there, it stops.
 - If `music_dir` or `audiobooks_dir` cannot be read, melodico logs a warning and starts without it.
 - `melodico config check` checks the values and prints the configuration in effect as TOML. It does not

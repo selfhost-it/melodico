@@ -113,7 +113,8 @@ fn read(
         }
         if let Some((_, meta)) = first {
             files.sort_by(File::order);
-            let cover = covers::choose(root, &folder, Some(&files[0].path));
+            // Every scan of the book chooses again, also after a file that could not be read.
+            let (cover, _) = covers::choose(root, &folder, Some(&files[0].path));
             catalog.books.push(Book {
                 folder,
                 files,

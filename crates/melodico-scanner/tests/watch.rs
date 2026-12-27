@@ -6,25 +6,44 @@ use std::time::{Duration, Instant};
 
 use common::{Lib, tags};
 use melodico_core::jobs::Jobs;
-use melodico_scanner::KIND;
 use melodico_scanner::watch::{self, State, Status, Watcher};
+use melodico_scanner::{KIND, job};
+use tokio::sync::oneshot;
 
 async fn jobs(lib: &Lib) -> Jobs {
-    let work =
-        melodico_scanner::job::job(lib.db.clone(), lib.events.clone(), Some(lib.root.clone()));
+    let work = job::job(lib.db.clone(), lib.events.clone(), Some(lib.root.clone()));
     Jobs::new(lib.db.clone(), lib.events.clone(), [(KIND, work)])
         .await
         .unwrap()
+}
+
+/// Waits until `status` is `state`: within one look at the folder.
+async fn becomes(status: &Status, state: State) {
+    let started = Instant::now();
+    while status.get() != state {
+        let now = status.get();
+        assert!(started.elapsed() < Duration::from_secs(15), "still {now:?}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Waits until a scan of the watcher makes `sql` count `n`.
+async fn counts(lib: &Lib, sql: &'static str, n: i64) {
+    let started = Instant::now();
+    while lib.count(sql).await != n {
+        assert!(started.elapsed() < Duration::from_secs(15), "no scan");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 #[tokio::test]
 async fn an_album_added_to_the_watched_folder_appears_within_5_seconds() {
     let lib = Lib::new().await;
     std::fs::create_dir_all(&lib.root).unwrap();
-    let watcher = Watcher::start(lib.root.clone(), jobs(&lib).await)
+    let watcher = Watcher::start(lib.root.clone(), jobs(&lib).await, Status::default())
         .await
         .unwrap();
-    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let (stop, stopped) = oneshot::channel::<()>();
     let watching = tokio::spawn(watcher.run(async {
         let _ = stopped.await;
     }));
@@ -65,27 +84,18 @@ async fn the_setting_turns_the_watcher_off() {
     assert_eq!(status.get(), State::Off);
 }
 
+/// A rename stands for the disk of the folder that is mounted and unmounted: the same folder goes and
+/// comes back at its path.
 #[tokio::test]
-async fn the_status_tells_whether_the_watcher_runs() {
+async fn a_music_folder_that_comes_back_is_watched_again() {
     let lib = Lib::new().await;
+    lib.add("A/01.flac", 440, 1, &tags("Uno", "Lena Varo", "A"));
+    let disk = lib.root.with_file_name("disk");
+    let mount = || std::fs::rename(&disk, &lib.root).unwrap();
+    let unmount = || std::fs::rename(&lib.root, &disk).unwrap();
+    unmount();
     let status = Status::default();
-    let missing = lib.root.join("not-there");
-    let failed = watch::run(
-        lib.db.clone(),
-        jobs(&lib).await,
-        missing,
-        status.clone(),
-        std::future::pending(),
-    );
-    tokio::time::timeout(Duration::from_secs(5), failed)
-        .await
-        .expect("a watcher without its folder");
-    assert_eq!(status.get(), State::Failed);
-
-    std::fs::create_dir_all(&lib.root).unwrap();
-    let status = Status::default();
-    assert_eq!(status.get(), State::Starting);
-    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let (stop, stopped) = oneshot::channel::<()>();
     let watching = tokio::spawn(watch::run(
         lib.db.clone(),
         jobs(&lib).await,
@@ -95,17 +105,63 @@ async fn the_status_tells_whether_the_watcher_runs() {
             let _ = stopped.await;
         },
     ));
-    let started = Instant::now();
-    while status.get() != State::Running {
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "{:?}",
-            status.get()
-        );
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    let tracks = "SELECT count(*) FROM tracks WHERE missing_since IS NULL";
+    becomes(&status, State::Waiting).await;
+    mount();
+    becomes(&status, State::Running).await;
+    // The scan finds what came with the disk, then the new file.
+    counts(&lib, tracks, 1).await;
+    lib.add("B/01.flac", 550, 1, &tags("Due", "Lena Varo", "B"));
+    counts(&lib, tracks, 2).await;
+
+    unmount();
+    // The mount point is there, empty.
+    std::fs::create_dir(&lib.root).unwrap();
+    becomes(&status, State::Waiting).await;
+    std::fs::remove_dir(&lib.root).unwrap();
+    mount();
+    becomes(&status, State::Running).await;
+    lib.add("C/01.flac", 660, 1, &tags("Tre", "Lena Varo", "C"));
+    counts(&lib, tracks, 3).await;
     stop.send(()).unwrap();
     watching.await.unwrap();
+}
+
+#[tokio::test]
+async fn an_audiobook_folder_that_comes_after_the_start_is_watched() {
+    let lib = Lib::new().await;
+    let books = Some((lib.root.clone(), "ffprobe".into()));
+    let work = job::with_audiobooks(lib.db.clone(), lib.events.clone(), None, books);
+    let jobs = Jobs::new(lib.db.clone(), lib.events.clone(), [(KIND, work)])
+        .await
+        .unwrap();
+    let stop = std::future::pending();
+    let watching = watch::run_audiobooks(lib.db.clone(), jobs, lib.root.clone(), stop);
+    let watching = tokio::spawn(watching);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let books = "SELECT count(*) FROM audiobooks";
+    lib.add("One/01.flac", 440, 1, &tags("Uno", "Lena Varo", "One"));
+    counts(&lib, books, 1).await;
+    lib.add("Two/01.flac", 550, 1, &tags("Due", "Lena Varo", "Two"));
+    counts(&lib, books, 2).await;
+    watching.abort();
+}
+
+#[tokio::test]
+async fn an_empty_music_folder_waits_for_its_first_file() {
+    let lib = Lib::new().await;
+    std::fs::create_dir_all(&lib.root).unwrap();
+    let status = Status::default();
+    assert_eq!(status.get(), State::Starting);
+    let watcher = Watcher::start(lib.root.clone(), jobs(&lib).await, status.clone())
+        .await
+        .unwrap();
+    assert_eq!(status.get(), State::Waiting);
+    let watching = tokio::spawn(watcher.run(std::future::pending()));
+    lib.add("A/01.flac", 440, 1, &tags("Uno", "Lena Varo", "A"));
+    counts(&lib, "SELECT count(*) FROM tracks", 1).await;
+    becomes(&status, State::Running).await;
+    watching.abort();
 }
 
 #[tokio::test]
@@ -118,7 +174,7 @@ async fn removing_only_the_watched_cover_updates_its_album_without_walking_track
     let covered = "SELECT count(*) FROM albums WHERE cover_source = 'folder'";
     assert_eq!(lib.count(covered).await, 1);
 
-    let watcher = Watcher::start(lib.root.clone(), jobs(&lib).await)
+    let watcher = Watcher::start(lib.root.clone(), jobs(&lib).await, Status::default())
         .await
         .unwrap();
     let mut events = lib.events.subscribe();

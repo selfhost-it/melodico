@@ -1,4 +1,4 @@
-import { checkA11y, expect, test } from './fixtures';
+import { checkA11y, expect, test, withinToastLife } from './fixtures';
 import { bookPage, button, viaMenu } from './openlibrary-fake';
 
 test.use({ locale: 'it-IT' });
@@ -166,7 +166,7 @@ for (const scenario of ['no cover on first import', 'kept cover', 'failed downlo
     );
     const success = page.getByText('Metadati aggiornati da Open Library.', { exact: true });
     await expect(failed ? warning : success).toBeVisible();
-    await expect(failed ? success : warning).toHaveCount(0);
+    await expect(failed ? success : warning).toHaveCount(0, withinToastLife);
     if (imported) await expect(image).toHaveAttribute('src', /v=imported/);
     else await expect(image).toHaveCount(0);
   });

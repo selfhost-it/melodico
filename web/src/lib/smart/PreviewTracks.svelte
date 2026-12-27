@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import { playButton, playFrom, playOnClick } from '../actions/row';
   import Cover from '../components/Cover.svelte';
   import Icon from '../components/Icon.svelte';
   import { formatClock, formatDuration, formatNumber } from '../i18n/format';
@@ -13,7 +14,7 @@
 
   /**
    * "Brani della playlist": the tracks the rules give now, the first `shown`,
-   * with "Mostra altri"; or why there are none.
+   * with "Mostra altri"; or why there are none. A click on a row plays it.
    */
   let {
     preview,
@@ -69,16 +70,18 @@
       </div>
       {#each tracks as track, i (track.id)}
         {@const quality = qualityOf(track.quality, track.file_size)}
-        <div class="row" role="row" class:current={player.queue.current?.id === track.id}>
+        {@const button = playButton(track)}
+        <div
+          class="row"
+          role="row"
+          class:off={button.off}
+          class:current={player.queue.current?.id === track.id}
+          {...playOnClick(track, () => playFrom(tracks, i))}
+        >
           <span role="cell" class="number">
             <span class="no">{i + 1}</span>
-            <button
-              type="button"
-              class="play"
-              aria-label={m.action_play({ title: track.title })}
-              onclick={() => player.play(tracks, i)}
-            >
-              <Icon name="play" size={16} />
+            <button type="button" class="play" aria-label={button.label} aria-disabled={button.off}>
+              <Icon name={button.icon} size={16} />
             </button>
           </span>
           <span role="cell" class="title">
@@ -163,6 +166,11 @@
     background: var(--white-05);
   }
 
+  .row:not(.header, .off) {
+    cursor: pointer;
+    user-select: none;
+  }
+
   .header {
     min-height: 36px;
     border-bottom: 1px solid var(--white-08);
@@ -206,6 +214,14 @@
 
   .current .name {
     color: var(--accent);
+  }
+
+  .off .name {
+    color: var(--text-subtle);
+  }
+
+  .off .play {
+    cursor: not-allowed;
   }
 
   .title {

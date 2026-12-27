@@ -67,6 +67,7 @@ describe('errors', () => {
     expect([player.position, player.state, player.track]).toEqual([30, 'loading', first]);
     expect(toasts).toEqual([]);
     audios[0].fail(2);
+    await settle();
     expect(toasts.map((t) => t.message)).toEqual([m.player_unplayable()]);
     expect(player.track).toBe(second);
     expect(advanced).toEqual([second]);
@@ -96,35 +97,44 @@ describe('errors', () => {
     player.pause();
     head.answer();
     await settle();
-    expect(audios[0].src).toContain('offset=30.000');
     expect([audios[0].plays, audios[0].paused, player.state]).toEqual([1, true, 'paused']);
+    player.resume();
+    head.answer();
+    await settle();
+    expect(audios[0].src).toContain('offset=30.000');
+    expect([audios[0].plays, player.state]).toEqual([2, 'loading']);
   });
 
-  it('a network error after the track played again has its own second attempt', () => {
+  it('a network error after the track played again has its own second attempt', async () => {
     const { engine, audios } = fixture();
     const player = engine();
     player.play(first);
-    audios[0].fail(2);
-    audios[0].emit('playing');
-    audios[0].fail(2);
+    for (const plays of [2, 3]) {
+      audios[0].fail(2);
+      await settle();
+      expect(audios[0].plays).toBe(plays);
+      audios[0].emit('playing');
+    }
     expect(toasts).toEqual([]);
   });
 
-  it('a track the browser cannot decode moves on at once', () => {
+  it('a track the browser cannot decode moves on without a second attempt', async () => {
     const { engine, audios } = fixture();
     const player = engine();
     player.play(first);
     player.next = second;
-    audios[0].fail(4);
+    audios[0].fail(3);
+    await settle();
     expect(toasts).toHaveLength(1);
-    expect(player.track).toBe(second);
+    expect([player.track, audios[0].plays]).toEqual([second, 2]);
   });
 
-  it('without a next track the error stays', () => {
+  it('without a next track the error stays', async () => {
     const { engine, audios } = fixture();
     const player = engine();
     player.play(first);
     audios[0].fail(3);
+    await settle();
     expect(player.state).toBe('error');
   });
 

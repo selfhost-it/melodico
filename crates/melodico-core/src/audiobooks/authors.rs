@@ -133,7 +133,7 @@ pub async fn set_image(
     id: i64,
     file: Option<&CoverFile>,
 ) -> Result<Option<String>, Error> {
-    let mut tx = db.write().begin().await?;
+    let mut tx = db.begin_write().await?;
     let previous = sqlx::query_scalar!(
         "SELECT image_ref FROM audiobook_authors WHERE id = ? AND EXISTS (
              SELECT 1 FROM audiobooks AS b JOIN json_each(b.authors) AS j

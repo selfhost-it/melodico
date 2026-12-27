@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { mute, newUser, saveQueue, signInAs, titles } from './accounts';
-import { checkA11y, expect, test } from './fixtures';
+import { checkA11y, expect, test, withinToastLife } from './fixtures';
 import { icecast, tone } from './icecast';
 import { trackId } from './library';
 import { catalog, personalStation } from './radio';
@@ -91,6 +91,41 @@ test('a station plays live in the player, then the music comes back', async ({
     if (media) await expect.poll(() => session(page)).toEqual({ title: 'Lungo', state: 'paused' });
     await top.getByRole('button', { name: 'Riproduci' }).click();
     await expect(top.getByRole('button', { name: 'Pausa' })).toBeVisible();
+  } finally {
+    await Promise.all([one.close(), two.close()]);
+  }
+});
+
+test('a station that closes its stream leaves the air with a message; a stop or a change has none', async ({
+  page,
+  browserName
+}) => {
+  const [one, two] = await Promise.all([icecast('Prima canzone'), icecast('Altra canzone')]);
+  const [uno, due] = [`Uno ${browserName}`, `Due ${browserName}`];
+  try {
+    await newUser(page, `radio-end-${browserName}`, 'admin');
+    await personalStation(page, uno, one.url);
+    await personalStation(page, due, two.url);
+    await mute(page, browserName === 'firefox');
+    await page.goto('/radio');
+    const favorites = page.getByRole('list', { name: 'Le tue preferite' });
+    await favorites.getByRole('button', { name: `Ascolta ${uno}` }).click();
+    const pill = page.getByRole('banner').locator('.pill');
+    await expect(pill).toContainText('Prima canzone');
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect(pill).toContainText('Altra canzone');
+    await pill.getByRole('button', { name: 'Ferma la radio' }).click();
+    await expect(pill.locator('.end')).toHaveText('Ferma');
+    await pill.getByRole('button', { name: 'Ascolta la radio' }).click();
+    await expect(pill.locator('.end')).toHaveText('Diretta');
+    await expect(pill).toContainText('Altra canzone');
+    await expect(page.getByText('non è raggiungibile ora')).toHaveCount(0, withinToastLife);
+
+    // The audio already sent plays to its end first.
+    two.end();
+    await expect(page.getByText(`${due} non è raggiungibile ora`)).toBeVisible();
+    await expect(pill.locator('.end')).toHaveText('Ferma');
+    await checkA11y(page);
   } finally {
     await Promise.all([one.close(), two.close()]);
   }

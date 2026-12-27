@@ -17,7 +17,7 @@ pub use model::{
     Audiobook, AudiobookChapter, AudiobookDetail, AudiobookFile, AudiobookImport, AudiobookKind,
     AudiobookPage, AudiobookQuery, AudiobookSort, AudiobookStatus,
 };
-pub use progress::{AudiobookProgress, PlaybackOrder, clear, save};
+pub use progress::{AudiobookPosition, AudiobookProgress, FINISH_WINDOW_MS, clear, save};
 pub use resources::{cover, file};
 
 use crate::library::Error;

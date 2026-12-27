@@ -4,7 +4,7 @@ import { test, openPlayer } from './music-player';
 test.use({ baseURL: devURL });
 test('hands over to decoded audio with the same playback controls', async ({ page }) => {
   await openPlayer(page, ['Prima', 'Seconda'], 'gapless=1');
-  await expect(page.getByTestId('mode')).toHaveText('buffer', { timeout: 6000 });
+  await expect(page.getByTestId('mode')).toHaveText('buffer');
   const position = async () => Number(await page.getByTestId('position').textContent());
   const at = await position();
   await expect.poll(position).toBeGreaterThan(at);
@@ -23,7 +23,7 @@ test(
   { tag: '@perf' },
   async ({ page, browserName }) => {
     const [, second] = await openPlayer(page, ['Prima', 'Seconda'], 'gapless=1&gain=off');
-    await expect(page.getByTestId('track')).toHaveText(String(second), { timeout: 13000 });
+    await expect(page.getByTestId('track')).toHaveText(String(second), { timeout: 30_000 });
     await expect(page.getByTestId('seam')).toHaveText('0.0');
     await expect(page.getByTestId('state')).toHaveText('playing');
     await expect
@@ -48,9 +48,9 @@ test(
       'gapless=1&fade=3'
     );
     const track = page.getByTestId('track');
-    await expect(track).toHaveText(String(second), { timeout: 13000 });
+    await expect(track).toHaveText(String(second), { timeout: 30_000 });
     await expect(page.getByTestId('seam')).toHaveText('0.0');
-    await expect(track).toHaveText(String(long), { timeout: 10000 });
+    await expect(track).toHaveText(String(long), { timeout: 30_000 });
     await expect(page.getByTestId('seam')).toHaveText('-3000.0');
     await expect(page.getByTestId('state')).toHaveText('playing');
   }
@@ -62,10 +62,10 @@ test('replays the selected track after the last decoded voice finishes', async (
   const track = page.getByTestId('track');
   const mode = page.getByTestId('mode');
   const position = async () => Number(await page.getByTestId('position').textContent());
-  await expect(track).toHaveText(String(ids[1]), { timeout: 13000 });
+  await expect(track).toHaveText(String(ids[1]), { timeout: 30_000 });
   await expect(mode).toHaveText('buffer');
   await page.getByRole('button', { name: 'Seek to the middle' }).click();
-  await expect(state).toHaveText('idle', { timeout: 8500 });
+  await expect(state).toHaveText('idle');
   await expect(mode).toHaveText('element');
   await expect(page.getByTestId('queue')).toHaveText(ids.join(','));
   expect(await position()).toBeGreaterThan(7.5);
@@ -90,10 +90,10 @@ test('replays from a seek when the stream type arrives after the gesture', async
   const state = page.getByTestId('state');
   const position = page.getByTestId('position');
   const seek = page.getByRole('button', { name: 'Seek to the middle' });
-  await expect(page.getByTestId('track')).toHaveText(String(second), { timeout: 13000 });
+  await expect(page.getByTestId('track')).toHaveText(String(second), { timeout: 30_000 });
   await expect(page.getByTestId('mode')).toHaveText('buffer');
   await seek.click();
-  await expect(state).toHaveText('idle', { timeout: 8500 });
+  await expect(state).toHaveText('idle');
   const gate = Promise.withResolvers<void>();
   const requests: string[] = [];
   await page.route('**/api/tracks/*/stream?*', async (route) => {

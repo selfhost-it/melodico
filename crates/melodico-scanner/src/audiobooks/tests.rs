@@ -1,3 +1,4 @@
+mod playing;
 mod positions;
 mod probe;
 mod reuse;

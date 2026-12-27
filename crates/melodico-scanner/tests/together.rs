@@ -12,7 +12,7 @@ use melodico_core::backup;
 use melodico_core::db::FILE;
 use melodico_core::jobs::{Jobs, Trigger};
 use melodico_scanner::KIND;
-use sqlx::sqlite::SqliteConnectOptions;
+use sqlx::sqlite::{SqliteConnectOptions, SqliteSynchronous};
 use sqlx::{Connection, SqliteConnection};
 
 /// The state and error of the job `id` once it has ended.
@@ -57,9 +57,13 @@ async fn a_scan_and_a_backup_end_well_while_another_process_writes() {
     .await
     .unwrap();
 
-    // Another process, as the `sqlite3` of web/tests/server.sh: a short write every millisecond until the jobs end.
+    // Another process, as the `sqlite3` of web/tests/server.sh: a short write every 20 ms until the jobs end.
+    // It commits as the server does (synchronous NORMAL). SQLite polls for a busy lock: with an fsync at every
+    // commit and a pause of 1 ms, this writer held the lock almost always on a loaded host, and the scan did not
+    // find it free within its busy_timeout.
     let options = SqliteConnectOptions::new()
         .filename(lib.data_dir().join(FILE))
+        .synchronous(SqliteSynchronous::Normal)
         .busy_timeout(Duration::from_secs(5));
     let done = Arc::new(AtomicBool::new(false));
     let other = tokio::spawn({
@@ -75,7 +79,7 @@ async fn a_scan_and_a_backup_end_well_while_another_process_writes() {
                 .execute(&mut conn)
                 .await?;
                 writes += 1;
-                tokio::time::sleep(Duration::from_millis(1)).await;
+                tokio::time::sleep(Duration::from_millis(20)).await;
             }
             conn.close().await?;
             Ok::<_, sqlx::Error>(writes)

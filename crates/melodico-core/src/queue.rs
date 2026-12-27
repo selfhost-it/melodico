@@ -19,6 +19,14 @@ pub struct NewQueue {
     pub current_index: i64,
     /// Milliseconds into the current track.
     pub position_ms: i64,
+    /// A random number for this page. An app has none.
+    pub client_id: Option<i64>,
+    /// Increasing number of each save on this page, including beacons.
+    pub sequence: Option<i64>,
+    /// The page saves on its own: a track ended, a pause, a page hidden or closed. Ignored if the last
+    /// change has a different `client_id`. Without it the user changed the queue, which always counts.
+    #[serde(default)]
+    pub automatic: bool,
 }
 
 /// The saved queue of a user, with the tracks still in the library.
@@ -76,7 +84,8 @@ pub async fn load(db: &Db, user: i64) -> Result<SavedQueue, Error> {
     })
 }
 
-/// Replaces the queue of `user`; `changed_by` names the client.
+/// Replaces the queue of `user`; `changed_by` names the client. An automatic save leaves the queue that
+/// a newer choice or an app changed last as it is.
 pub async fn save(db: &Db, user: i64, queue: &NewQueue, changed_by: &str) -> Result<(), Error> {
     let len = i64::try_from(queue.track_ids.len()).unwrap_or(i64::MAX);
     if queue.current_index < 0 || (len > 0 && queue.current_index >= len) {
@@ -89,6 +98,26 @@ pub async fn save(db: &Db, user: i64, queue: &NewQueue, changed_by: &str) -> Res
         return Err(Error::Invalid("position_ms cannot be negative"));
     }
     let ids = serde_json::to_string(&queue.track_ids).expect("ids serialize");
+    let mut tx = db.begin_write().await?;
+    let client = queue.client_id.unwrap_or(-1);
+    let sequence = queue.client_id.and(queue.sequence);
+    let pages: Vec<(i64, Option<i64>)> = sqlx::query_as(
+        "SELECT client_id,sequence FROM queue_save_order WHERE user_id=? ORDER BY rowid DESC",
+    )
+    .bind(user)
+    .fetch_all(&mut *tx)
+    .await?;
+    if queue.automatic && pages.first().is_some_and(|page| page.0 != client) {
+        return Ok(());
+    }
+    // A second choice or a closing beacon can arrive before an earlier PUT of the same page.
+    if sequence.is_some()
+        && pages
+            .iter()
+            .any(|page| page.0 == client && page.1 >= sequence)
+    {
+        return Ok(());
+    }
     sqlx::query!(
         "INSERT INTO play_queue (user_id, track_ids, current_index, position_ms, updated_at,
                                  changed_by)
@@ -103,8 +132,24 @@ pub async fn save(db: &Db, user: i64, queue: &NewQueue, changed_by: &str) -> Res
         queue.position_ms,
         changed_by
     )
-    .execute(db.write())
+    .execute(&mut *tx)
     .await?;
+    sqlx::query(
+        "INSERT OR REPLACE INTO queue_save_order(user_id,client_id,sequence) VALUES(?,?,?)",
+    )
+    .bind(user)
+    .bind(client)
+    .bind(sequence)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "DELETE FROM queue_save_order WHERE rowid IN (
+         SELECT rowid FROM queue_save_order WHERE user_id=? ORDER BY rowid DESC LIMIT -1 OFFSET 8)",
+    )
+    .bind(user)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
     Ok(())
 }
 

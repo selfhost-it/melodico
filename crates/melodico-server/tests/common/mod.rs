@@ -107,7 +107,7 @@ impl TestApp {
     /// Starts the app without ffmpeg: tracks play as their original files.
     pub async fn start_without_transcoding() -> TestApp {
         TestApp::launch(Launch {
-            transcoding: false,
+            slots: 0,
             ..Launch::default()
         })
         .await
@@ -215,11 +215,7 @@ impl TestApp {
             master_key: Arc::new(master_key),
             streams: Arc::new(streams),
             clicks,
-            transcoder: if launch.transcoding {
-                transcoder().await
-            } else {
-                None
-            },
+            transcoder: transcoder(launch.slots).await,
             watcher: melodico_scanner::watch::Status::default(),
             now_playing: NowPlaying::start(events.clone(), stopping.clone()),
             openlibrary: launch::books(db.clone(), launch.openlibrary, data_dir.path()),
@@ -342,6 +338,18 @@ impl TestApp {
 
     pub async fn get(&self, path: &str) -> reqwest::Response {
         self.client.get(self.url(path)).send().await.unwrap()
+    }
+
+    /// Counts the AI calls so far for the next day too: they count by day, and midnight may pass before
+    /// the test looks at them.
+    pub async fn ai_calls_past_midnight(&self) {
+        sqlx::query(
+            "INSERT INTO ai_usage (user_id, function, day, count)
+             SELECT user_id, function, date(day, '+1 day'), count FROM ai_usage",
+        )
+        .execute(self.db.write())
+        .await
+        .unwrap();
     }
 
     /// Shuts the app down as SIGTERM does and removes its files.

@@ -56,6 +56,19 @@ async fn a_queue_saved_in_an_app_comes_back_in_the_web_app() {
         web_queue(&app, &web).await,
         (vec![3, 1, 2], 1, 42_000, json!("Symfonium"))
     );
+    // A browser that still plays its own queue does not save over the one of the app.
+    let playing = json!({
+        "track_ids": [2], "current_index": 0, "position_ms": 0, "client_id": 42, "automatic": true
+    });
+    let ignored = web
+        .put(app.url("/api/me/queue"))
+        .header("sec-fetch-site", "same-origin")
+        .json(&playing)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ignored.status(), 204);
+    assert_eq!(web_queue(&app, &web).await.0, [3, 1, 2]);
     // A song twice: only the index tells which one plays.
     let query = "id=tr-1&id=tr-3&id=tr-1&currentIndex=2&position=5";
     ok(&app, &giulia, "savePlayQueueByIndex", query).await;

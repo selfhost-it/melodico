@@ -4,8 +4,9 @@
   import { dismiss, toast } from '../components/toast.svelte';
   import { m } from '../paraglide/messages';
   import { chapterLabel, chapterTitle, isGeneric, window as chapterWindow } from './chapters';
-  import { clock } from './format';
+  import { clock, placeMissing } from './format';
   import { listen, stateOf } from './listen.svelte';
+  import { UNDO_MS } from './playback.svelte';
   import { appBook } from './player.svelte';
   import type { AudiobookDetail } from './types';
 
@@ -16,6 +17,8 @@
   const playback = $derived(stateOf(detail.book));
   const chapters = $derived(detail.chapters);
   const range = $derived(chapterWindow(chapters.length, playback.idx, playback.status, expanded));
+  // The place is past every chapter here: none is the current one, and each starts when selected.
+  const missing = $derived(placeMissing(detail.book, playback));
 
   async function expand(index: number) {
     expanded = true;
@@ -24,13 +27,15 @@
   }
 
   function jump(at: number) {
-    const previous = playback.selected ? playback.position : detail.book.progress?.position_ms;
-    appBook().play(detail, at);
+    // The undo needs the place as it is now, not as the saves after the jump change it.
+    const from = detail;
+    const previous = playback.selected ? playback.position : from.book.progress?.position_ms;
+    appBook().play(from, at);
     if (undo !== undefined) dismiss(undo);
     if (previous !== undefined && previous !== at) {
-      undo = toast(m.book_jump_back(), 6000, {
+      undo = toast(m.book_jump_back(), UNDO_MS, {
         label: m.book_jump_undo(),
-        run: () => appBook().play(detail, previous)
+        run: () => appBook().play(from, previous)
       });
     }
   }
@@ -78,9 +83,10 @@
       {@render more(m.book_earlier_count({ count: range.start }), 0)}
     {/if}
     {#each chapters.slice(range.start, range.end) as ch (ch.idx)}
-      {@const current = playback.status === 'in_progress' && ch.idx === playback.idx}
+      {@const current = playback.status === 'in_progress' && !missing && ch.idx === playback.idx}
       {@const done =
         playback.status === 'finished' ||
+        missing ||
         (playback.status === 'in_progress' && ch.idx < playback.idx)}
       {@const length = ch.end_ms - ch.start_ms}
       <div role="row" class="grid chapter num" class:current class:done>

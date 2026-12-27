@@ -38,7 +38,10 @@ export const keys = {
   radio: ['radio']
 } as const satisfies Record<string, QueryKey>;
 
-/** TanStack otherwise reuses a pending first read and clears the invalidation on success. */
+/**
+ * TanStack otherwise reuses a pending first read and clears the invalidation on success. Of the
+ * books, unless `queryKey` names another resource.
+ */
 export function cancelInitialBooks(client: QueryClient, queryKey: QueryKey = keys.audiobooks) {
   void client.cancelQueries({ queryKey, predicate: (query) => query.state.data === undefined });
 }
@@ -53,7 +56,9 @@ const library = [
   keys.home,
   keys.folders,
   keys.library,
-  keys.search
+  keys.search,
+  // A track that went missing or came back shows in the playlists that hold it.
+  keys.playlists
 ];
 
 /** The queries each event of GET /api/events makes stale (docs/architecture.md, "Events"). */

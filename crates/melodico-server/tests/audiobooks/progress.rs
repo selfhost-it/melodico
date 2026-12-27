@@ -123,6 +123,25 @@ async fn devices_share_only_their_own_progress_and_resume_the_last_update() {
 }
 
 #[tokio::test]
+async fn a_save_counts_from_its_file_when_the_book_has_it() {
+    let (app, router, cookie) = start().await;
+    // Files 2, 3 and 4 of this book last two seconds each. File 1 is of another book.
+    for (file, at, saved) in [
+        (3, 500, 2500),
+        (4, 2000, 6000),
+        (1, 500, 1000),
+        (3, 2001, 1000),
+        (3, -1, 1000),
+    ] {
+        let body = json!({"position_ms": 1000, "file": {"id": file, "position_ms": at}});
+        let url = "/api/audiobooks/2/progress";
+        let answer = api(&router, &cookie, "PUT", url, body, 200).await;
+        assert_eq!(answer["position_ms"], saved, "file {file} at {at}");
+    }
+    app.stop().await;
+}
+
+#[tokio::test]
 async fn home_matches_three_status_queries_including_ties_and_the_seventh_book() {
     let (app, router, phone) = start().await;
     let desktop = app.cookie(1, None, None).await;

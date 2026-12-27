@@ -31,7 +31,8 @@ export type RadioTitle = { station_id: string; title: string };
  * What the events tell beyond stale queries: the latest progress of each running job by kind, until
  * its `job.finished`, how the last job of each kind ended since the page loaded (`job.finished`),
  * whether a scan stopped on a music folder that looks unmounted (`library.unmounted`, admins only)
- * since the last scan that ended well, and the latest title on air (`radio.title`).
+ * since the last full scan that ended well (`library.mounted`), and the latest title on air
+ * (`radio.title`).
  */
 export const live = $state({
   jobs: {} as Record<string, JobProgress>,
@@ -49,7 +50,7 @@ export const userData: {
 
 /** Applies the data of an event to `live`, and tells `userData` of track changes. */
 export function applyEvent(name: string, data: unknown): void {
-  const job = data as { kind?: string; state?: string };
+  const job = data as { kind?: string };
   const change = data as UserDataChange;
   if (name === 'userdata.changed' && change.kind === 'track' && change.id !== undefined) {
     userData.track?.({ ...change, id: change.id });
@@ -59,9 +60,9 @@ export function applyEvent(name: string, data: unknown): void {
   if (name === 'job.finished' && job.kind) {
     delete live.jobs[job.kind];
     live.ended[job.kind] = data as JobEnd;
-    if (job.kind === 'scan' && job.state === 'done') live.unmounted = false;
   }
   if (name === 'library.unmounted') live.unmounted = true;
+  if (name === 'library.mounted') live.unmounted = false;
   if (name === 'radio.title') live.radio = data as RadioTitle;
 }
 
@@ -69,6 +70,7 @@ const liveEvents = [
   'job.progress',
   'job.finished',
   'library.unmounted',
+  'library.mounted',
   'userdata.changed',
   'radio.title'
 ];
@@ -110,10 +112,12 @@ export function connectEvents(
       if (current !== source || stopped) return;
       connection.online = true;
       delay = FIRST_DELAY;
-      // The jobs may have ended while the stream was down: the reloaded queries tell how they are.
+      // The jobs may have ended while the stream was down, and the folder may be back: the reloaded
+      // queries tell how they are.
       if (retrying) {
         retrying = false;
         live.jobs = {};
+        live.unmounted = false;
         recover(false);
       }
     };

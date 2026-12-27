@@ -1,7 +1,7 @@
 <script lang="ts">
   import { BitsConfig } from 'bits-ui';
   import { createQuery } from '@tanstack/svelte-query';
-  import { can } from '../../../lib/actions/actions';
+  import { can, shuffleTracks } from '../../../lib/actions/actions';
   import { api, keys } from '../../../lib/api';
   import { m } from '../../../lib/paraglide/messages';
   import { appPlayer } from '../../../lib/player/app';
@@ -17,7 +17,12 @@
     type Filters,
     type Status
   } from '../../../lib/tracks/filters';
-  import { trackCount, trackList, watchHiddenUnplayed } from '../../../lib/tracks/queries';
+  import {
+    drawTracks,
+    trackCount,
+    trackList,
+    watchHiddenUnplayed
+  } from '../../../lib/tracks/queries';
   import { TrackRows } from '../../../lib/tracks/rows';
   import { noSelection, type Selection } from '../../../lib/tracks/selection';
   import SelectionBar from '../../../lib/tracks/SelectionBar.svelte';
@@ -111,14 +116,9 @@
     if (list.hasNextPage && !list.isFetching) void list.fetchNextPage({ cancelRefetch: false });
   }
 
-  // shortcut: "Riproduci" and "Casuale" queue the first 500 tracks loaded, not the whole list.
+  // shortcut: "Riproduci" queues the first 500 tracks of the list and "Casuale" 500 drawn from all of it;
+  // a longer queue only weighs on its sync.
   const QUEUE = 500;
-  function playAll(shuffle: boolean) {
-    const player = appPlayer();
-    const tracks = rows.slice(0, QUEUE);
-    player.setShuffle(shuffle);
-    player.play(tracks, shuffle ? Math.floor(Math.random() * tracks.length) : 0);
-  }
 </script>
 
 <!-- Menus and dialogs normally mount under body, outside the inert view. -->
@@ -139,8 +139,8 @@
           summary={summary.data}
           favorites={favorites.data}
           {contribute}
-          onplay={() => playAll(false)}
-          onshuffle={() => playAll(true)}
+          onplay={() => appPlayer().play(rows.slice(0, QUEUE))}
+          onshuffle={() => void shuffleTracks(drawTracks({ ...queryOf(filters), ...sorting }))}
         />
         <section aria-label={m.tracks_list()}>
           <!-- The selection bar of the Tracks page takes the place of the filters while tracks are selected. -->

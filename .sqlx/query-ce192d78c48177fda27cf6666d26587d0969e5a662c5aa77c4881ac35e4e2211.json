@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT t.id AS \"id!\", t.album_id, f.path AS dir, af.path AS album_dir\n               FROM tracks t\n               JOIN albums a ON a.id = t.album_id\n               JOIN folders f ON f.id = t.folder_id\n               JOIN folders af ON af.id = a.folder_id\n               WHERE t.folder_id != a.folder_id",
+  "query": "SELECT t.id AS \"id!\", t.album_id, f.path AS dir, af.path AS album_dir\n               FROM tracks t\n               JOIN albums a ON a.id = t.album_id\n               JOIN folders f ON f.id = t.folder_id\n               JOIN folders af ON af.id = a.folder_id\n               WHERE a.id IN (SELECT value FROM json_each(?)) AND t.folder_id != a.folder_id",
   "describe": {
     "columns": [
       {
@@ -49,7 +49,7 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Right": 1
     },
     "nullable": [
       false,
@@ -58,5 +58,5 @@
       false
     ]
   },
-  "hash": "f290196e0941f28230c876d75cda8d432198f6fa31671bf6b16f2f75e47fd15b"
+  "hash": "ce192d78c48177fda27cf6666d26587d0969e5a662c5aa77c4881ac35e4e2211"
 }

@@ -24,9 +24,10 @@ const TABLES: [(&str, &str); 3] = [
 ];
 
 /// Writes every sort key from its name, and the sort titles that an import keeps in the overrides,
-/// in one transaction, if migration 0023 asks for it.
+/// in one transaction, if migration 0023 asks for it. The transaction takes the write lock at once,
+/// as those of [`Db::begin_write`](crate::db::Db::begin_write): it reads first.
 pub(super) async fn rewrite(pool: &SqlitePool) -> sqlx::Result<()> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let pending: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'sort_keys_pending')",
     )

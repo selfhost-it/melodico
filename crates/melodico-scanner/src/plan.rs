@@ -29,7 +29,7 @@ pub struct Plan {
     /// (old album, new album folder) of each moved track.
     pub moved_to: Vec<(i64, String)>,
     /// Tracks found again at another path.
-    pub moved: usize,
+    pub moved: HashSet<i64>,
     /// Tracks missing since this scan.
     pub gone: Vec<i64>,
     /// New files that could not be read for their fingerprint.
@@ -82,7 +82,7 @@ pub async fn plan(
         return Ok(Plan {
             items,
             moved_to: Vec::new(),
-            moved: 0,
+            moved: HashSet::new(),
             gone: changes.missing,
             failed: 0,
         });
@@ -115,7 +115,7 @@ pub async fn plan(
     Ok(Plan {
         items,
         moved_to,
-        moved: found_again.len(),
+        moved: found_again,
         gone,
         failed,
     })

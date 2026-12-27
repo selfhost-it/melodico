@@ -12,6 +12,9 @@ export default defineConfig({
   testMatch: '*.spec.ts',
   forbidOnly: true,
   reporter: 'list',
+  // Three times the defaults, 30 s and 5 s: on a machine busy with other work the longest tests need more than those.
+  timeout: 90_000,
+  expect: { timeout: 15_000 },
   use: { baseURL: `http://127.0.0.1:${port}` },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: perf },

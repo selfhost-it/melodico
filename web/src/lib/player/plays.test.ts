@@ -34,6 +34,8 @@ function player(): AudioEngine {
   return new AudioEngine({
     create: () => {
       const audio = new FakeAudio();
+      // Its data keep coming: the engine opens a silent stream again.
+      setInterval(() => audio.emit('progress'), 1000);
       audios.push(audio);
       return audio as unknown as HTMLAudioElement;
     },

@@ -31,8 +31,8 @@ pub async fn refresh(db: &mut SqliteConnection, id: i64) -> sqlx::Result<()> {
     Ok(())
 }
 
-/// Deletes the genres of `ids` (every genre for `None`) that no track or album refers to.
-/// Returns the ids deleted.
+/// Deletes the genres of `ids` (every genre for `None`) that no track, album or rule of a smart
+/// playlist refers to. Returns the ids deleted.
 pub async fn delete_orphans(
     db: &mut SqliteConnection,
     ids: Option<&BTreeSet<i64>>,
@@ -46,6 +46,9 @@ pub async fn delete_orphans(
            AND NOT EXISTS (SELECT 1 FROM albums WHERE genre_primary_id = genres.id)
            AND NOT EXISTS (SELECT 1 FROM albums
                            WHERE json_extract(file_values, '$.genre_primary_id') = genres.id)
+           AND NOT EXISTS (SELECT 1 FROM playlists, json_each(playlists.rules, '$.rules') AS rule
+                           WHERE json_extract(rule.value, '$.field') = 'genre'
+                             AND json_extract(rule.value, '$.value') = genres.id)
          RETURNING id AS "id!""#,
         ids
     )

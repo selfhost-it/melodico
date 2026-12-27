@@ -101,8 +101,12 @@ if the user's maximum quality allows it, whatever the query asks; else the track
 `transcode_unavailable`.
 
 Every transcode runs `ffmpeg -nostdin -hide_banner -loglevel error -i <file> -map 0:a:0 -vn
--map_metadata -1` with the arguments of its profile, and writes to stdout: only the first audio
-stream, without tags, covers or video.
+-map_metadata -1 -fflags +bitexact` with the arguments of its profile, and writes to stdout: only the
+first audio stream, without tags, covers or video, and with the same bytes at each run ([The end of a
+transcode](#the-end-of-a-transcode)).
+
+MP3 also takes `-af aformat=sample_rates=44100|48000|32000`: a source below 32 kHz, as many
+audiobooks are, plays at 32 kHz. Below it the encoder has at most 160 kbit/s, and 64 below 16 kHz.
 
 A transcoded answer is 200 with `Accept-Ranges: none` and `Cache-Control: no-store`, without
 `Content-Length`: its size is known only at the end. `X-Melodico-Duration` gives the duration of the
@@ -125,22 +129,52 @@ this offset.
 
 - ffmpeg runs with `tokio::process`; its output goes to the client in chunks of up to 64 KiB, as the
   client takes them, so a paused player holds ffmpeg back.
-- If the client takes nothing for 30 seconds, as a paused player or a stalled connection, ffmpeg is
+- If the client takes nothing for 5 minutes, as a paused player or a stalled connection, ffmpeg is
   killed, its slot freed and the stream ends with an error: a client cannot keep a slot without
-  reading. On resume the player opens the stream again with `offset`.
+  reading. On resume the player opens the stream again with `offset`. The limit is long because a
+  client that plays takes the audio in steps: the socket accepts more only once a third of its buffer is
+  free, up to 1.4 MB, and a browser reads about 1 MB at a time. Chromium and Firefox, on the machine of
+  the server, played at 128 kbit/s and took nothing for up to 206 seconds.
 - When the client leaves, the server drops the stream and ffmpeg is killed (`kill_on_drop`): no
-  process outlives its client by more than a second. The same happens when the server shuts down.
+  process outlives its client by more than a second.
 - At most `transcode.max_concurrent` transcodes run at once (default: the number of cores). A request
   beyond it waits up to 2 seconds for a slot, then gets 503 `transcode_busy` with `Retry-After: 5`.
   One user runs half of the slots at most, and 2 at least (a track and the next one, which the web
   player loads before the end): a request beyond that waits for one of them the same way.
-  A `HEAD` request of the web player gets the headers of the transcode without ffmpeg and without a
-  slot.
-- If ffmpeg sends nothing for 30 seconds, it is killed and the stream ends.
-- If ffmpeg fails, the stream ends early and the log has a warning with the start of its stderr.
+  A `HEAD` request, of the web player or of an app, gets the headers of the transcode without
+  ffmpeg and without a slot.
+- If ffmpeg sends nothing for 30 seconds, it is killed and the stream ends with an error.
+- If ffmpeg fails, the stream ends with an error. The log keeps up to 4 KiB from the start of
+  stderr, giving priority to a line that reports a read failure even if it comes later.
+- When a read of the file fails halfway, as on a network disk that drops, ffmpeg stops as at the end of the
+  file and exits well. The stream ends with an error all the same, and the log has a warning with the
+  cause, such as `Input/output error`. The server finds it in the stderr of ffmpeg. When that says
+  something that can also be of a damaged file, the server reads the file again: a read that fails is the
+  cause, and a file that is only damaged or cut short plays to its end. If the client disconnects
+  during this check, the server releases the slot and requests no further reads.
+- When the server shuts down, ffmpeg is killed and the stream ends with an error. A client that reads
+  nothing cannot see it: its ffmpeg ends with the server, which waits up to 8 seconds for the requests
+  in flight.
 
 The metric `melodico_transcodes_active` counts the transcodes running; they also count in
 `melodico_streams_active` ([metrics.md](metrics.md)).
+
+### The end of a transcode
+
+Without a `Content-Length`, the client knows that it has the whole track only from how the answer ends.
+It ends well when ffmpeg exits well and could read the whole file, and in no other case: a stream that
+ends with an error closes the connection before the end of the answer. Over HTTP/1.1 that is a network
+error for the client. Over HTTP/1.0 every answer without a length ends when the connection closes, so a
+cut stream looks whole: a reverse proxy must speak HTTP/1.1 to melodico
+([deployment/reverse-proxy.md](deployment/reverse-proxy.md#another-proxy)).
+
+After a network error a browser fires `error` on the audio element: the web player waits for the network
+and opens the track again where it was ([Web player](#web-player)), and pauses an audiobook there.
+
+Chromium first asks for the rest, for about 30 seconds. A transcode has no ranges, so the answer is the
+whole stream again: Chromium skips the bytes it already has, joins the others to them and plays on.
+`-fflags +bitexact` gives both answers the same bytes. Without it each Ogg stream has a random serial
+number, and at the join Chromium fired `ended`.
 
 ## Quality policy
 
@@ -238,7 +272,8 @@ than asking for nothing.
 ## Web player
 
 The web player coordinates transitions in `AudioEngine` (`web/src/lib/player/engine.svelte.ts`).
-Its `Transport` base (`transport.svelte.ts`) manages playback state, controls and retries.
+Its `Transport` base (`transport.svelte.ts`) manages playback state and controls, and `Recovery`
+(`recovery.ts`) waits for the server when a stream breaks.
 `Elements` (`elements.ts`) manages two reusable `HTMLAudioElement`s. Each slot
 (`slot.ts`) pairs a streaming element or decoded voice with its track and stream details.
 
@@ -281,10 +316,9 @@ Its `Transport` base (`transport.svelte.ts`) manages playback state, controls an
   replay at a nonzero position obtains the new type with HEAD before
   opening the stream. The Play gesture activates audio focus while the
   request is pending. A released element has no duration to fall back on.
-  A network failure during HEAD gets one retry at the selected quality.
-  A second failure, a refused request or a response without a stream type
-  triggers the normal playback error and queue handling. At queue end,
-  the chosen position remains available for a new Play attempt.
+  A HEAD without a stream type is a stream that breaks (see below). After
+  a playback error at queue end, the chosen position remains available
+  for a new Play attempt.
   A pause keeps the buffer for resume. Repeat transitions continue to use
   the scheduled source.
 - Crossfade overlaps tracks from different known albums at a natural boundary. Equal-power
@@ -350,7 +384,7 @@ Its `Transport` base (`transport.svelte.ts`) manages playback state, controls an
   its `X-Melodico-Stream`; the server answers a `HEAD` of a transcode without starting ffmpeg, so it
   needs no slot. The original file seeks in the element, with `Range` requests, once the element has
   the metadata (before them WebKit drops the move and starts at 0); opened again at a position (a
-  restored queue, a second attempt), it starts there with a media fragment (`#t=30.000`). A
+  restored queue, a stream that broke), it starts there with a media fragment (`#t=30.000`). A
   transcode has no ranges, so the element opens the stream again with `offset` (seconds, three
   decimals), playing or paused as it is when the answer comes; the position is then `offset` plus the time of the element.
   Without an answer to `HEAD`, a stream of unknown length (`duration` Infinity) counts as a
@@ -358,9 +392,27 @@ Its `Transport` base (`transport.svelte.ts`) manages playback state, controls an
   element still has its old time, and Chromium can fire the `timeupdate` of a pause that late, so
   the next arrow key would seek from the old time. Only the last seek counts, and a new
   track drops it, so a slow `HEAD` holds back no other track.
-- A network error gets one more attempt, at the same position (a transcode with `offset`); a second one, or an error of another
-  kind (a format the browser cannot decode, a refused stream), shows the toast "Brano non riproducibile"
-  and plays the next track (`onfailed` lets the queue choose it).
+- A stream that breaks changes neither the track nor the position. It broke when the audio element fires
+  `error`, or when neither its data nor its position move for 10 seconds: WebKit does not tell that a
+  connection has ended. Before the metadata the limit is 30 seconds, as for the first data of ffmpeg, unless
+  the browser is offline: Safari does not tell of data that come before them. After each silent stream in a
+  row the limit of the next one doubles, so a slow start is not cut for ever.
+  The element does not say why the stream broke, so the player asks the server with a `GET` that ends at the
+  headers: the `HEAD` of a transcode answers well even with every slot taken.
+  - No answer within 10 seconds, one above 500 that is not `transcode_unavailable`, or an error without the
+    `code` that every error of melodico has, such as the 502 or the plain-text 404 of a proxy while the
+    server starts again: it waits `loading` and asks again after 1, 2, 4, 8 and 16 seconds, then every 30,
+    and at once when the browser says that the network is back (`online`). There is no last attempt.
+  - 503 `transcode_busy`: it waits the seconds of `Retry-After`.
+  - A stream: it opens where the music was (a transcode with `offset`).
+  - Any other answer, a second break before the stream plays, or audio that the browser cannot decode: the
+    toast "Brano non riproducibile" and the next track (`onfailed` lets the queue choose it). After an
+    error of decoding (`MEDIA_ERR_DECODE`) the player asks the server first, as after the others: once it has
+    the metadata, Safari gives that error for a lost network too.
+
+  Pause, Next and any other track end the wait; a seek moves the position in it. While paused an error
+  changes nothing: Play opens the stream again. `web/tests/player-network.spec.ts` cuts the network in
+  the three browsers.
 - The volume, from 0 to 1, stays in the browser (`localStorage`, key `melodico.volume`).
 - The player of the signed-in app (`appPlayer` in `web/src/lib/player/app.ts`) has both of the next
   two.
@@ -399,20 +451,35 @@ The queue of the web player is `Queue` in `web/src/lib/player/queue.svelte.ts`, 
 (`player.svelte.ts`) connects it to the engine: after each change the engine gets the track to
 preload as `next`.
 
-- Play now (an album, a playlist, an artist or tracks, from an index) replaces the queue. "Dopo questo
-  brano" puts tracks right after the current one, "Aggiungi alla coda" at the end, each with its toast
-  ("Dopo questo brano: …", "Aggiunto alla coda: …"). Entries can be removed, moved and cleared; a
-  track can be in the queue twice.
+- Play now (an album, a playlist, an artist, a mix or tracks, from an index) replaces the queue, in order,
+  and turns shuffle off. "Casuale" replaces it with the tracks shuffled, from a playable one at random, and
+  turns shuffle on; with nothing to play it says so. The button of the player mixes the queue as it is.
+- On Tracks, and on a smart playlist longer than its page, the server draws the tracks of "Casuale"
+  (`random=true`). They come in the order of the list, which turning shuffle off gives back.
+- "Riproduci" and "Casuale" wait when only the server knows the tracks (`web/src/lib/player/start.ts`). The
+  last gesture wins: the tracks are dropped if the user started something meanwhile, a station or a book
+  too, paused the music or pressed one of the two again. If the server does not give them, a toast says so
+  and the music goes on. "Dopo questo brano" and "Aggiungi alla coda" have the same toast.
+- "Dopo questo brano" puts tracks right after the current one, "Aggiungi alla coda" at the end, each with
+  its toast ("Dopo questo brano: …", "Aggiunto alla coda: …"). Entries can be removed, moved and cleared;
+  a track can be in the queue twice.
 - A track the user disabled stays in a list played now but is skipped; "Dopo questo brano" and
   "Aggiungi alla coda" leave it out. The event `userdata.changed` disables or enables it again in an
   open queue.
-- Shuffle keeps the current track first and mixes the others after it (Fisher-Yates); turning it off
-  gives back the order the queue had, with the changes made meanwhile.
+- Shuffle keeps the current track first and mixes all the others after it, the ones already played too
+  (Fisher-Yates); turning it off gives back the order the queue had, with the changes made meanwhile.
+- One more pass of the shuffle keeps the artists apart: a track that follows one of the same artist swaps
+  places with the next track of another artist. The first main artist counts, guests do not, and two
+  tracks without an artist are never alike. When only one artist is left its tracks play in a row, so an
+  album or an artist is mixed as before. Disabled tracks go last. The pass takes linear time and no
+  request: the artists come with the tracks. In 1,000 shuffles of 10 artists with 10 tracks each, 0.1 tracks
+  on average follow one of the same artist, against 9 without the pass; 10,000 tracks take 1 to 2 ms.
 - Repeat: `off`, `all` (after the last track the first), `one` (the track again at its end; Next
   still moves on).
 - A track that fails moves on as Next does, so "ripeti uno" does not play it again; once every playable
   track of the queue failed in a row, the player stops there.
-- Play now with no playable track at or after the chosen one leaves the queue and the music as they are.
+- Play now with no playable track at or after the chosen one, or "Casuale" with none at all, leaves the
+  queue, shuffle and the music as they are.
 - Shift+Enter in the search palette plays the result (`web/src/lib/player/app.ts`).
 
 The server keeps the queue of each user, so another browser or device finds it again:
@@ -423,12 +490,26 @@ The server keeps the queue of each user, so another browser or device finds it a
 - `PUT /api/me/queue` replaces it with `track_ids`, `current_index` and `position_ms` (204);
   `POST` does the same for `navigator.sendBeacon`. A `current_index` outside the tracks or a negative
   position is a 422. Shuffle and repeat stay in the page: the server keeps the play order.
-- The page (`sync.ts`) saves 2 s after the last change, at once on a pause, and with `sendBeacon`
-  when it closes or goes to the background. It saves only what it changed, the position of a pause, or
-  the position of a track playing, so a page left open elsewhere does not overwrite a newer queue.
-- On opening, the saved queue comes back paused at its position: nothing loads until Play, but for
-  the `HEAD` that tells a transcode (the stream then opens at its offset). A current track disabled
-  since gives its place to the next playable one, from its start.
+- On two devices the last one where the user changed something counts. Each page picks a random
+  `client_id` and increases `sequence` for every save, including beacons. The server ignores a save
+  with an old or repeated sequence for the eight most recently used pages. An automatic save
+  (`automatic: true`) also yields to a change on another page or in an app. Ignored saves return 204.
+  Clients without these fields still replace the queue as before.
+  Play, also after a pause, a jump, a seek, shuffle and an edit of the queue always count.
+  The end or failure of a track, a pause, a change of repeat and the page closing or hidden are automatic.
+  The music goes on while its saves are ignored. As for a [book](#audiobook-playback), only the first
+  request for a choice can claim the queue.
+- The page (`sync.ts`) sends a choice at the end of the action, before a page can sleep with it pending.
+  The seek slider commits on release. Automatic changes wait 2 s after the last change. A pause saves
+  at once. If it overlaps a pending choice, the page saves again automatically after the choice settles.
+  When the page closes or goes to the background it uses `sendBeacon` for unsaved changes or
+  a track playing. If the browser refuses the beacon, the page tries a PUT immediately. Queue PUTs
+  use HTTP keepalive up to a total of 64 KiB in flight. A larger queue uses a normal request, which
+  the browser can cancel if the page closes before delivery.
+- On opening, the saved queue comes back in the order it played, with shuffle off, as only that order is
+  saved. It is paused at its position: nothing loads until Play, but for the `HEAD` that tells a
+  transcode (the stream then opens at its offset). A current track disabled since gives its place to the
+  next playable one, from its start.
 - Signing out first saves what changed, or the position of a track playing, and waits for the
   saves on their way, so none goes after the session has ended; a save that fails is
   dropped, not sent again without a session. It then stops the music,
@@ -450,7 +531,8 @@ It disappears when there is nothing to control. The implementation lives in
 - Click the artwork or text, or press Enter or Space on the opener. The panel appears 8 px below
   the pill. Both stay aligned on the right as the page scrolls. A short window lets the panel
   scroll internally. Escape inside the panel or the collapse button returns focus to the opener.
-  The opener also closes the panel, as do an outside click, navigation and switching source.
+  The opener also closes the panel, as do an outside click, navigation and switching source. An
+  outside click on the row of a track does no more than that: the row plays at the next click.
 - From the top right the panel fades in, moves down 8 px and scales from 98% to full size in
   200 ms (`cubic-bezier(.2,.8,.2,1)`). Closing reverses the motion in 160 ms
   (`cubic-bezier(.4,0,1,1)`), then removes the panel. Reduced motion skips both animations
@@ -583,12 +665,45 @@ minus the chapter start plus its file offset. At an exact boundary the next chap
 position. An internal chapter uses the same stream. At the end of a file playback opens the next
 file at its first chapter. Seeking uses the same stream negotiation as music.
 
+The player keeps the chapters and times the book had at Play. A scan can find or lose files before the
+one that plays, so each save also names that file and the point in it, and the server works out the
+place in the book as it is by then.
+
 The browser writes changed progress every 15 seconds, on pause and on completion. Each PUT uses
 HTTP keepalive so it can finish during a reload. Normal writes run in order and update the
 catalogue and detail cache. When the page hides, the browser sends any remaining positions
 immediately and skips cache updates for those requests. A per-page sequence number lets the
 server ignore late writes. Resuming waits for pending saves and reads the latest position from
 the server, including changes made on another device. Viewing a book leaves progress unchanged.
+
+On two devices the last one where the user pressed Play counts. Each save tells whether the user
+chose the point or the page saved on its own (`automatic`):
+
+| On the page | Save | After a choice on another device |
+| --- | --- | --- |
+| Play, also after a pause or from the start | when the audio starts | counts, also further back |
+| A skip, a chapter, a bookmark or its undo | when the audio starts, or at once if paused | counts, also further back |
+| Mark as finished, reset progress | at once | counts |
+| 15 seconds of playback, a pause of the user or of the browser | automatic, if the position changed | ignored |
+| Page hidden or closed, another source, sign-out | automatic, if the position changed | ignored |
+| The end of the book | automatic | ignored |
+| Paused, or only open | none | the other device keeps the book |
+
+When the server ignores a save, playback here pauses without saving and a message says why. Play then
+continues from the place of the other device. If the book was finished there, Play shows the end and
+plays nothing: only the next Play starts the book over.
+
+A chapter, a bookmark or a restart chosen at the end of a book saves nothing for the first 7 seconds.
+**Go back** is there for 6 of them, and a place in missing files comes back only if no save has replaced
+it. A book closed sooner saves nothing. For an open book the position of the player decides, so the
+chapters chosen while a finished book is heard again are saved at once.
+
+For both books and music, while the first save of a choice waits for its answer, a pause or the
+page closing sends an automatic save. Only a new choice can take over from another device.
+A retry is automatic too. If the first response was lost after the server saved the choice, the retry
+must leave a more recent choice on another device intact.
+A failed save of a pause is tried again every 15 seconds while the book stays open, and before Play
+reads the position. A save the server refuses (a 4xx but 429) is not.
 
 The pill shows a portrait cover, chapter title, book title and chapter number with the total.
 Its fill tracks the current chapter. Open the panel to see the authors, narrator and format,

@@ -46,7 +46,7 @@ test('a playing media element and the system controls follow decoded music', asy
   });
 
   const [first, second] = await openPlayer(page, ['Prima', 'Seconda'], 'gapless=1&session');
-  await expect(page.getByTestId('mode')).toHaveText('buffer', { timeout: 6000 });
+  await expect(page.getByTestId('mode')).toHaveText('buffer');
   const active = () =>
     page.evaluate(() =>
       window.musicProbe.elements.some(

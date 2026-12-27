@@ -107,6 +107,41 @@ async fn a_smart_playlist_is_saved_with_valid_rules_and_computed_when_it_opens()
 }
 
 #[tokio::test]
+async fn a_random_draw_takes_any_track_of_the_playlist_that_plays() {
+    let app = TestApp::start().await;
+    load(&app.db).await;
+    let (_, anna) = app.user("anna", "user").await;
+    let (bruno_id, bruno) = app.user("bruno", "listener").await;
+    let body = json!({ "name": "All", "smart": smart(json!([])) });
+    let (_, page) = send(&app, &anna, M::POST, "/api/playlists", Some(body)).await;
+    assert_eq!(ids(&page), [2, 3, 1]);
+    let path = format!("/api/playlists/{}", page["id"]);
+    let shared = Some(json!({ "shared": true }));
+    send(&app, &anna, M::PATCH, &path, shared).await;
+    sqlx::query("INSERT INTO disabled_tracks (user_id, track_id) VALUES (?, 2)")
+        .bind(bruno_id)
+        .execute(app.db.write())
+        .await
+        .unwrap();
+    let draw = format!("{path}?random=true&limit=1");
+    for (client, expected) in [(&anna, vec![1, 2, 3]), (&bruno, vec![1, 3])] {
+        let mut seen = Vec::new();
+        // One draw in 3 gives each track: 60 draws miss one less than once in a billion runs.
+        for _ in 0..60 {
+            let (status, page) = send(&app, client, M::GET, &draw, None).await;
+            assert_eq!((status, &page["track_count"]), (200, &json!(3)));
+            assert_eq!(page["tracks"][0]["position"], 0);
+            seen.extend(ids(&page));
+        }
+        assert_eq!(seen.len(), 60, "one track each");
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen, expected);
+    }
+    app.stop().await;
+}
+
+#[tokio::test]
 async fn the_preview_counts_the_tracks_of_each_rule_and_suggests_a_name() {
     let app = TestApp::start().await;
     load(&app.db).await;

@@ -14,11 +14,10 @@ export const genresQuery = () =>
   }));
 
 /** Every main artist, by name, for the menu of the rule "Artista". */
-export const artistNamesQuery = (enabled: () => boolean = () => true) =>
+export const artistNamesQuery = () =>
   createQuery(() => ({
     queryKey: [...keys.artists, 'names'],
-    queryFn: () => allArtists('name'),
-    enabled: enabled()
+    queryFn: () => allArtists('name')
   }));
 
 /** The summary of the library, for its tracks: "di 4.812 brani". Shared with the library pages. */

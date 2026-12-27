@@ -14,6 +14,7 @@
   .stars {
     color: var(--icon-off);
     letter-spacing: 1px;
+    cursor: auto;
   }
 
   .on {

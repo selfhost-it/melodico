@@ -1,6 +1,15 @@
-use std::fs;
+use std::fs::{self, File};
+use std::os::unix::fs::symlink;
+use std::path::Path;
 
-use super::{folder_image, hash, hash_file, read};
+use lofty::file::FileType;
+
+use super::embedded::ape_picture;
+use super::{Cover, choose, hash, hash_file, read};
+
+fn folder_image(dir: &Path) -> Option<String> {
+    super::folder_image(dir).unwrap()
+}
 
 #[test]
 fn a_folder_image_is_cover_folder_or_front_in_any_case() {
@@ -19,10 +28,59 @@ fn a_folder_image_is_cover_folder_or_front_in_any_case() {
 }
 
 #[test]
-fn a_folder_named_like_an_image_is_not_one() {
+fn a_folder_or_a_broken_link_named_like_an_image_is_not_one() {
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir(dir.path().join("cover.jpg")).unwrap();
+    symlink("gone.png", dir.path().join("cover.png")).unwrap();
     assert_eq!(folder_image(dir.path()), None);
+}
+
+#[test]
+fn a_file_the_system_cannot_read_is_told_from_one_without_a_picture() {
+    let root = tempfile::tempdir().unwrap();
+    // It opens, and cannot be read.
+    fs::create_dir(root.path().join("folder.flac")).unwrap();
+    fs::write(root.path().join("text.flac"), b"no audio").unwrap();
+    for (first, unread) in [
+        (Some("folder.flac"), true),
+        (Some("gone.flac"), true),
+        (Some("text.flac"), false),
+        (None, false),
+    ] {
+        let chosen = choose(root.path(), "", first);
+        assert_eq!(chosen, (Cover::NONE, unread), "{first:?}");
+    }
+}
+
+#[test]
+fn a_folder_the_system_cannot_look_into_is_told_from_one_without_an_image() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("text.flac"), b"no audio").unwrap();
+    // A file is no folder to list. Without a present track the folder may be gone for good.
+    for (first, unread) in [(Some("text.flac"), true), (None, false)] {
+        let chosen = choose(root.path(), "text.flac", first);
+        assert_eq!(chosen, (Cover::NONE, unread), "{first:?}");
+    }
+    // A link to itself: the folder has an image, which the system cannot look at.
+    symlink("cover.jpg", root.path().join("cover.jpg")).unwrap();
+    let chosen = choose(root.path(), "", Some("text.flac"));
+    assert_eq!(chosen, (Cover::NONE, true));
+}
+
+#[test]
+fn an_ape_tag_the_system_cannot_read_is_told_from_a_file_without_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("text.ape");
+    for file_type in [FileType::Ape, FileType::WavPack] {
+        // Too short: lofty seeks before its start.
+        fs::write(&path, b"no audio").unwrap();
+        let mut file = File::open(&path).unwrap();
+        assert_eq!(ape_picture(&mut file, file_type).unwrap(), None);
+        // Open for writing only.
+        fs::write(&path, [0; 1024]).unwrap();
+        let mut file = File::options().write(true).open(&path).unwrap();
+        ape_picture(&mut file, file_type).unwrap_err();
+    }
 }
 
 #[test]

@@ -1,6 +1,26 @@
 use std::fs;
+use std::path::Path;
 
-use super::folder_of;
+use notify::event::{CreateKind, EventKind, Flag, ModifyKind, RemoveKind, RenameMode};
+
+use super::{Event, folder_of, is_gone};
+
+#[test]
+fn an_unmounted_deleted_or_moved_library_folder_is_gone() {
+    let root = Path::new("/music");
+    let gone = |kind, path: &str| is_gone(root, &Event::new(kind).add_path(path.into()));
+    // An unmount comes as the removal of each folder of the disk.
+    assert!(gone(EventKind::Remove(RemoveKind::Other), "/music"));
+    assert!(gone(EventKind::Remove(RemoveKind::Folder), "/music"));
+    let moved = EventKind::Modify(ModifyKind::Name(RenameMode::From));
+    assert!(gone(moved, "/music"));
+    assert!(!gone(moved, "/music/A"));
+    assert!(!gone(EventKind::Remove(RemoveKind::Folder), "/music/A"));
+    assert!(!gone(EventKind::Create(CreateKind::Folder), "/music"));
+    // Events that did not fit in the queue of the system.
+    let lost = Event::new(EventKind::Other).set_flag(Flag::Rescan);
+    assert!(is_gone(root, &lost));
+}
 
 #[test]
 fn a_change_scans_its_album_folder() {
@@ -26,4 +46,32 @@ fn a_change_scans_its_album_folder() {
         assert_eq!(folder(skipped), None, "{skipped}");
     }
     assert_eq!(folder_of(root, &root.with_file_name("elsewhere")), None);
+}
+
+#[tokio::test]
+async fn a_failed_watch_is_retried_on_the_same_folder_only_until_it_works() {
+    use melodico_core::db::testing::temp_db;
+    use melodico_core::events::Events;
+    use melodico_core::jobs::Jobs;
+
+    use super::{State, Status, Watcher};
+
+    let (_data, db) = temp_db().await;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_owned();
+    fs::write(root.join("track.flac"), []).unwrap();
+    let events = Events::default();
+    let work = crate::job::job(db.clone(), events.clone(), Some(root.clone()));
+    let jobs = Jobs::new(db, events, [(crate::KIND, work)]).await.unwrap();
+    let status = Status::default();
+    let mut watcher = Watcher::start(root, jobs, status.clone()).await.unwrap();
+    assert_eq!(status.get(), State::Running);
+
+    // State left by a failed installation. The directory has the same device and inode.
+    watcher.watches = None;
+    status.set(State::Failed);
+    assert!(watcher.look().await.unwrap(), "scan the folder on recovery");
+    assert_eq!(status.get(), State::Running);
+    assert!(watcher.watches.is_some());
+    assert!(!watcher.look().await.unwrap(), "keep the healthy watches");
 }

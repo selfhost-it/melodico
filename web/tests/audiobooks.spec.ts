@@ -93,7 +93,7 @@ test('file chapters, a note and the folder of a book without a narrator', async 
       files.add(path);
   });
   await main.getByRole('button', { name: 'Inizia', exact: true }).click();
-  await expect.poll(() => files.size, { timeout: 10000 }).toBeGreaterThan(1);
+  await expect.poll(() => files.size).toBeGreaterThan(1);
   const progress = page.waitForResponse(
     (r) => r.request().method() === 'PUT' && r.url().endsWith('/progress')
   );

@@ -1,5 +1,6 @@
 import type { Quality } from '../users/rights';
 import type { Track } from './engine.svelte';
+import { TIMEOUT } from './recovery';
 import { release, slot, type Slot, type Voice } from './slot';
 import { streamUrl, support, type Support } from './stream';
 
@@ -102,9 +103,10 @@ export class Elements {
    * returns null. Only a usable answer stays cached for this quality. */
   async streamKind(slot: Voice) {
     const url = streamUrl(slot.track!.id, this.#support, 0, this.#currentQuality);
-    const kind = (slot.kind ??= this.#fetch(url, { method: 'HEAD' }).then((answer) =>
-      answer.ok ? answer.headers.get('X-Melodico-Stream') : null
-    ));
+    const kind = (slot.kind ??= this.#fetch(url, {
+      method: 'HEAD',
+      signal: AbortSignal.timeout(TIMEOUT)
+    }).then((answer) => (answer.ok ? answer.headers.get('X-Melodico-Stream') : null)));
     const answer = await kind.catch(() => undefined);
     if (!answer && slot.kind === kind) slot.kind = undefined;
     return answer;

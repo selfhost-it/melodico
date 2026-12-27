@@ -5,8 +5,8 @@ mod common;
 
 use common::{Lib, tags};
 use melodico_core::events::Audience;
-use melodico_scanner::ScanError;
 use melodico_scanner::guard::{CONFIRM_REMOVAL, Reason, Refusal};
+use melodico_scanner::{ScanError, Scope, scan_with};
 
 const MISSING: &str = "SELECT COUNT(*) FROM tracks WHERE missing_since IS NOT NULL";
 
@@ -59,6 +59,21 @@ async fn an_unmounted_folder_stops_the_scan() {
     std::fs::remove_dir(&lib.root).unwrap();
     std::fs::rename(away.path().join("music"), &lib.root).unwrap();
     assert_eq!(lib.scan().await.unchanged, 4);
+}
+
+#[tokio::test]
+async fn only_a_scan_of_the_whole_folder_tells_that_it_is_mounted() {
+    let lib = library().await;
+    let mut events = lib.events.subscribe();
+    // The watcher scans the top folder: a full scan too.
+    for (folder, told) in [("", true), ("A", false)] {
+        let scope = Scope::partial([folder.to_owned()]);
+        scan_with(&lib.db, &lib.events, &lib.root, &scope, None, &())
+            .await
+            .unwrap();
+        let event = events.try_recv().ok().map(|e| (e.name, e.audience));
+        assert_eq!(event, told.then_some(("library.mounted", Audience::Admins)));
+    }
 }
 
 #[tokio::test]

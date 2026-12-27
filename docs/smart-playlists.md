@@ -48,7 +48,8 @@ Unknown keys are refused.
 | `quality` | Qualità | `is` è, `not` non è | `hires` (Alta risoluzione: lossless with more than 16 bits or more than 48 kHz), `lossless` (lossless, not high resolution), `lossy` ("Compresso (MP3, AAC, Opus…)": every lossy format) |
 | `duration` | Durata | `gt` più di, `lt` meno di | 1 to 30 minutes |
 
-An id that names no genre or artist (one the scan removed) matches no track.
+The scan keeps a genre or an artist that a rule names, also without tracks: the playlist then has none of
+its tracks, and finds them again if they come back. An id that names no genre or artist matches no track.
 
 ### Orders
 
@@ -100,6 +101,11 @@ Two queries run at the same time, each on a connection of its own:
 - the ids of the tracks in order: with a limit, the first `limit` (at most 1000), which give the
   total and the length; without, the page asked for.
 
+When a playlist has more tracks than its page shows, "Casuale" asks for a draw (`random=true`): tracks at
+random, new ones at each request, from the whole playlist within its limit, without the ones disabled by
+the user who reads. They come in the order of the playlist, which the queue shows again when shuffle goes
+off. The counts stay those of the whole playlist.
+
 The order "a caso" stays the same all day: its seed is the first 31 bits of the SHA-256 of
 `<playlist id>/<date>`, the date in the server's local time (`TZ`), and each track sorts by
 `x² mod p`, with `x = (track id × 1103515245 + seed) mod p` and `p = 2^31 − 1`. It changes at
@@ -113,7 +119,7 @@ See [playlists.md](playlists.md) for the rest of the playlists API.
 | --- | --- | --- |
 | `POST /api/playlists` | `{"name", "description"?, "smart": <rules>}` | 201 with the page of the new smart playlist |
 | `PATCH /api/playlists/{id}` | `{"smart": <rules>, …}` | 204: the new rules; 422 `invalid_request` on a manual playlist |
-| `GET /api/playlists/{id}?offset=…&limit=…` | | The page, computed now: `track_count` and `duration_ms` of the whole playlist, its tracks from `offset` (default 0), at most `limit` (1 to 500, default 100), and the rules in `smart` |
+| `GET /api/playlists/{id}?offset=…&limit=…&random=…` | | The page, computed now: `track_count` and `duration_ms` of the whole playlist, its tracks from `offset` (default 0), at most `limit` (1 to 500, default 100), the rules in `smart`, and the names of the genres and artists in them (`rule_genres`, `rule_artists`: `[{"id", "name"}]`), also of those without tracks now. With `random=true`, a draw of `limit` tracks, in the same order, instead of those from `offset` |
 | `POST /api/smart/preview?playlist=…&offset=…&limit=…` | The rules | `{"total", "matched", "duration_ms", "hits", "tracks", "name"}`: `tracks` from `offset` (default 0), at most `limit` (1 to 500, default 50) |
 
 Rules that are not valid get 422 `invalid_rules`, with the problems in `details`:
@@ -164,7 +170,8 @@ The rules editor is in `web/src/lib/smart/`. It opens at
   share of the library and the limit; "Salva playlist smart" saves (the toast "Salvata «nome»: N
   brani. Si aggiornerà da sola.") and opens the page; "Annulla" goes back without saving.
 - **"Brani della playlist"**: the preview, 250 ms after the last change, with the data of the user;
-  the first 40 tracks with "Mostra altri 40", up to the 500 the preview gives. With no track, "Nessun
+  the first 40 tracks with "Mostra altri 40", up to the 500 the preview gives. A click on a row plays
+  the tracks shown from there. With no track, "Nessun
   brano rispetta queste regole"; without rules, the note that the playlist would hold the whole
   library.
 

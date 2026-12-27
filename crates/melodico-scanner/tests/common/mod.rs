@@ -109,3 +109,16 @@ pub fn tags(title: &str, artist: &str, album: &str) -> Tags {
         ..Tags::default()
     }
 }
+
+/// Albums and artists whose counts differ from their present tracks.
+pub async fn wrong_counts(lib: &Lib) -> i64 {
+    lib.count(
+        "SELECT (SELECT count(*) FROM albums a WHERE a.track_count <>
+                    (SELECT count(*) FROM tracks t
+                     WHERE t.album_id = a.id AND t.missing_since IS NULL))
+              + (SELECT count(*) FROM artists r WHERE r.track_count <>
+                    (SELECT count(*) FROM track_artists l JOIN tracks t ON t.id = l.track_id
+                     WHERE l.artist_id = r.id AND l.role = 'primary' AND t.missing_since IS NULL))",
+    )
+    .await
+}

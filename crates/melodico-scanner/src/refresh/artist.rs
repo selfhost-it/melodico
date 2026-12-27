@@ -59,8 +59,8 @@ pub async fn refresh(db: &mut SqliteConnection, id: i64) -> sqlx::Result<()> {
     Ok(())
 }
 
-/// Deletes the artists of `ids` (every artist for `None`) that no track or album refers to and
-/// that no user rated or saved as a favourite. Returns the ids deleted.
+/// Deletes the artists of `ids` (every artist for `None`) that no track, album or rule of a smart
+/// playlist refers to and that no user rated or saved as a favourite. Returns the ids deleted.
 pub async fn delete_orphans(
     db: &mut SqliteConnection,
     ids: Option<&BTreeSet<i64>>,
@@ -75,6 +75,9 @@ pub async fn delete_orphans(
            AND NOT EXISTS (SELECT 1 FROM favorites WHERE kind = 'artist' AND ref_id = artists.id)
            AND NOT EXISTS (SELECT 1 FROM albums
                            WHERE json_extract(file_values, '$.album_artist_id') = artists.id)
+           AND NOT EXISTS (SELECT 1 FROM playlists, json_each(playlists.rules, '$.rules') AS rule
+                           WHERE json_extract(rule.value, '$.field') = 'artist'
+                             AND json_extract(rule.value, '$.value') = artists.id)
          RETURNING id AS "id!""#,
         ids
     )

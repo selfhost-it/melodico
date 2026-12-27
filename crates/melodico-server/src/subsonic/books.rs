@@ -49,7 +49,7 @@ pub(super) async fn answer(
     me: &CurrentUser,
     method: &str,
     params: &Params,
-    headers: &HeaderMap,
+    (headers, head): (&HeaderMap, bool),
 ) -> Result<Answer, Error> {
     if !me.access.libraries.contains(Library::Audiobooks) {
         return Err(Error::new(
@@ -61,7 +61,8 @@ pub(super) async fn answer(
     let data = match method {
         "stream" => {
             let file = number(params, "bf-")?;
-            let response = audio::play(state, me, None, file, media::asked(params)?, headers)
+            let asked = media::asked(params, head)?;
+            let response = audio::play(state, me, None, file, asked, headers)
                 .await
                 .map_err(media::subsonic)?;
             return Ok(Answer::Ready(response));

@@ -3096,7 +3096,7 @@
         "tags": [
           "audiobooks"
         ],
-        "summary": "Last write wins. Save only active playback, every 15 seconds, on pause and on leaving.",
+        "summary": "The last device where the user chose a point counts, also further back. Save only active\nplayback: every 15 seconds, on pause and on leaving, as `automatic`.",
         "operationId": "audiobooks_progress",
         "parameters": [
           {
@@ -3128,6 +3128,9 @@
                 }
               }
             }
+          },
+          "204": {
+            "description": "Ignored: an automatic save after a change on another device"
           },
           "default": {
             "description": "An error: 4xx or 5xx, with its code",
@@ -4640,7 +4643,7 @@
         "tags": [
           "me"
         ],
-        "summary": "`PUT /api/me/queue`: replaces the saved queue. A `current_index` outside the tracks, or a\nnegative position, is a 422 `invalid_request`.",
+        "summary": "`PUT /api/me/queue`: replaces the saved queue, unless the save is `automatic` and another device\nchanged the queue last. A `current_index` outside the tracks, or a negative position, is a 422\n`invalid_request`.",
         "operationId": "queue_put",
         "requestBody": {
           "content": {
@@ -4654,7 +4657,7 @@
         },
         "responses": {
           "204": {
-            "description": "Saved"
+            "description": "Saved, or ignored"
           },
           "default": {
             "description": "An error: 4xx or 5xx, with its code",
@@ -4686,7 +4689,7 @@
         },
         "responses": {
           "204": {
-            "description": "Saved"
+            "description": "Saved, or ignored"
           },
           "default": {
             "description": "An error: 4xx or 5xx, with its code",
@@ -5131,6 +5134,15 @@
             "schema": {
               "type": "integer",
               "format": "int64"
+            }
+          },
+          {
+            "name": "random",
+            "in": "query",
+            "description": "Draws the tracks at random from the whole smart playlist, for \"Shuffle\", without those the\nuser disabled; `offset` does not count.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -7009,6 +7021,15 @@
               "format": "int32",
               "minimum": 0
             }
+          },
+          {
+            "name": "random",
+            "in": "query",
+            "description": "Draws the page at random from the whole list, for \"Shuffle\", without the tracks the user\ndisabled: the only page, in the order of `sort`, and `total` counts its tracks.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -7158,6 +7179,15 @@
               "type": "integer",
               "format": "int32",
               "minimum": 0
+            }
+          },
+          {
+            "name": "random",
+            "in": "query",
+            "description": "Draws the page at random from the whole list, for \"Shuffle\", without the tracks the user\ndisabled: the only page, in the order of `sort`, and `total` counts its tracks.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -8500,6 +8530,23 @@
           }
         }
       },
+      "AudiobookFilePosition": {
+        "type": "object",
+        "required": [
+          "id",
+          "position_ms"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "position_ms": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "AudiobookFolder": {
         "type": "object",
         "description": "Direct children of a directory inside the audiobook library.",
@@ -8611,6 +8658,17 @@
           "position_ms"
         ],
         "properties": {
+          "file": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AudiobookFilePosition",
+                "description": "The same point in the file that plays, used instead of `position_ms` while the book has that\nfile: a scan during playback can add or remove files before it, which moves every position."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "order": {
             "oneOf": [
               {
@@ -11505,6 +11563,18 @@
           "position_ms"
         ],
         "properties": {
+          "automatic": {
+            "type": "boolean",
+            "description": "The page saves on its own: a track ended, a pause, a page hidden or closed. Ignored if the last\nchange has a different `client_id`. Without it the user changed the queue, which always counts."
+          },
+          "client_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "A random number for this page. An app has none."
+          },
           "current_index": {
             "type": "integer",
             "format": "int64",
@@ -11514,6 +11584,14 @@
             "type": "integer",
             "format": "int64",
             "description": "Milliseconds into the current track."
+          },
+          "sequence": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Increasing number of each save on this page, including beacons."
           },
           "track_ids": {
             "type": "array",
@@ -12437,6 +12515,10 @@
           "sequence"
         ],
         "properties": {
+          "automatic": {
+            "type": "boolean",
+            "description": "The page saves on its own: a timer, a pause, a page hidden or closed. Ignored if the last\nchange came from another device. Without it the user chose the point, which always counts."
+          },
           "client_id": {
             "type": "integer",
             "format": "int64"
@@ -12464,9 +12546,25 @@
           {
             "type": "object",
             "required": [
+              "rule_genres",
+              "rule_artists",
               "tracks"
             ],
             "properties": {
+              "rule_artists": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Named"
+                },
+                "description": "The artists that the rules of a smart playlist name, also those without tracks now."
+              },
+              "rule_genres": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Named"
+                },
+                "description": "The genres that the rules of a smart playlist name, also those without tracks now."
+              },
               "smart": {
                 "oneOf": [
                   {
@@ -14810,6 +14908,7 @@
         "enum": [
           "starting",
           "running",
+          "waiting",
           "off",
           "failed"
         ]

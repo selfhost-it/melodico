@@ -159,6 +159,9 @@ async fn the_queue_goes_with_its_tracks_in_order() {
         track_ids: vec![2, 99, 1],
         current_index: 2,
         position_ms: 1_500,
+        client_id: None,
+        sequence: None,
+        automatic: false,
     };
     crate::queue::save(&db, 1, &queue, "melodico web")
         .await

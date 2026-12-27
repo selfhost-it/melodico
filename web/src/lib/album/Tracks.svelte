@@ -112,12 +112,6 @@
   const list = $derived(groups.flatMap((g) => g.tracks));
   const playing = $derived(player.playing);
 
-  /** Plays the list as shown from `track`; on the current track, pauses or resumes it. */
-  function playFrom(track: Track) {
-    if (player.queue.current?.id === track.id) return playing ? player.pause() : player.resume();
-    player.play(list, list.indexOf(track));
-  }
-
   const next: Record<Sort, () => string> = {
     album: m.album_sort_album,
     'title-asc': m.album_sort_title_asc,
@@ -209,7 +203,7 @@
             stacked={layout.stacked}
             current={player.queue.current?.id === track.id}
             {playing}
-            onplay={() => playFrom(track)}
+            onplay={() => player.play(list, list.indexOf(track))}
           />
         {/each}
       </ol>

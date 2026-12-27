@@ -14,10 +14,12 @@ mod ai;
 mod check;
 mod load;
 mod secret;
+mod unknown;
 
 pub use ai::{Ai, ApiKey, Ollama};
 pub use load::DEFAULT_FILE;
 pub use secret::{Secret, read_secret};
+pub use unknown::unknown_variables;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

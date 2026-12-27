@@ -103,10 +103,11 @@ pub(crate) struct Watch {
 impl Watch {
     /// After a sign-out of the user: what the user may do now if this session goes on, with a new
     /// token; `None` if it has ended or the server stops. So signing out one window, or changing the
-    /// rights of the user, does not cut the streams of the others.
+    /// rights of the user, does not cut the streams of the others. A second sign-out during the check cancels
+    /// the new token too: it is kept, so [`visible`] wakes at once and checks the session again.
     async fn renew(&mut self) -> Option<Access> {
         let (token, access) = renew(&self.db, &self.signouts, &self.session).await.ok()?;
-        if token.is_cancelled() {
+        if self.signouts.stopping() {
             return None;
         }
         self.token = token;

@@ -141,6 +141,44 @@ test.describe('the password', () => {
     });
     await expect(page.getByLabel('Nuova password')).toHaveValue('');
   });
+
+  test('the new password shows on request, and hides again once saved', async ({ page }) => {
+    // A user of its own: the sessions of the admin, hundreds by now, slow down axe (keys.spec.ts).
+    await newUser(page, 'password');
+    let sent = 0;
+    await page.route('**/api/me/password', (route) => {
+      sent++;
+      return route.fulfill({ json: { revoked: 0 } });
+    });
+    await page.goto('/settings/preferences');
+    const account = page.getByRole('region', { name: 'Account' });
+    const field = account.getByLabel('Nuova password');
+    const save = account.getByRole('button', { name: 'Cambia password' });
+    await account.getByLabel('Password attuale').fill('la-password-attuale');
+    await expect(field).toHaveAttribute('type', 'password');
+    // Only the new password has the button.
+    await account.getByRole('button', { name: 'Mostra la password' }).click();
+    await expect(field).toHaveAttribute('type', 'text');
+    await expect(account.getByLabel('Password attuale')).toHaveAttribute('type', 'password');
+
+    // The browser still asks for the password and its length.
+    await save.click();
+    await expect(field).toBeFocused();
+    await field.pressSequentially('corta');
+    await save.click();
+    const short = (input: HTMLInputElement) => input.validity.tooShort;
+    expect(await field.evaluate(short)).toBe(true);
+    expect(sent).toBe(0);
+    await checkA11y(page);
+
+    await field.fill('una-password-lunga-e-nuova');
+    await save.click();
+    await expect(page.getByText(/^Password cambiata\./)).toBeVisible();
+    expect(sent).toBe(1);
+    await expect(field).toHaveValue('');
+    await expect(field).toHaveAttribute('type', 'password');
+    await expect(account.getByRole('button', { name: 'Mostra la password' })).toBeVisible();
+  });
 });
 
 test('the next music stream uses the chosen quality within the account limit', async ({

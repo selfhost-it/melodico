@@ -10,6 +10,7 @@ import PlaylistChoices from '../playlists/PlaylistChoices.svelte';
 import { appPlayer } from '../player/app';
 import type { QueueTrack } from '../player/queue.svelte';
 import { artistRadio, tracksOf } from '../player/sources';
+import { given, startTracks } from '../player/start';
 import { download } from './download';
 import { headerOf, menuOf, type Can, type Run, type Target } from './menus';
 import { setDisabled, shown } from './userdata.svelte';
@@ -48,35 +49,44 @@ async function tracksFor(target: Target): Promise<[QueueTrack[], string | undefi
   return [tracks, target.kind === 'album' ? target.title : target.name];
 }
 
-/** "Riproduci": the tracks of `target` replace the queue. Call it from a gesture of the user. */
+/** What "Riproduci" and "Casuale" play for `target`. */
+const listOf = async (target: Target) => (await tracksFor(current(target)))[0];
+
+/** "Riproduci": the tracks of `target` replace the queue, in order. Call it from a gesture of the user. */
 export async function play(target: Target): Promise<void> {
-  const [tracks] = await tracksFor(current(target));
-  appPlayer().play(tracks);
+  await startTracks(listOf(target));
 }
 
 /**
- * "Casuale": shuffle on, and the tracks of `target` replace the queue from one of them at random, so
- * the first one changes too. Call it from a gesture of the user.
+ * "Casuale": as "Riproduci" (`startTracks`), with `tracks` shuffled. A toast also says when none can play.
+ * Call it from a gesture of the user; false when nothing plays.
  */
+export function shuffleTracks(tracks: QueueTrack[] | Promise<QueueTrack[]>): Promise<boolean> {
+  return startTracks(tracks, (player, list) => player.shuffle(list));
+}
+
+/** "Casuale" of `target`. Call it from a gesture of the user. */
 export async function shuffle(target: Target): Promise<void> {
-  const [tracks] = await tracksFor(current(target));
-  const playable = tracks.flatMap((track, i) => (track.disabled ? [] : [i]));
-  if (!playable.length) return;
-  const player = appPlayer();
-  player.setShuffle(true);
-  player.play(tracks, playable[Math.floor(Math.random() * playable.length)]);
+  await shuffleTracks(listOf(target));
 }
 
 /** "Radio dell’artista": the artist radio of today replaces the queue. Call it from a gesture of the user. */
 export async function playRadio(artist: number): Promise<void> {
-  const tracks = await artistRadio(artist);
-  if (tracks.length) appPlayer().play(tracks);
-  else toast(m.artist_radio_empty());
+  await startTracks(artistRadio(artist), (player, tracks) => {
+    if (!tracks.length) toast(m.artist_radio_empty());
+    return player.play(tracks);
+  });
+}
+
+/** Puts the tracks of `target` in the queue; a toast says when the server does not give them. */
+async function enqueue(target: Target, place: 'playNext' | 'add'): Promise<void> {
+  const tracks = await given(tracksFor(target));
+  if (tracks) appPlayer()[place](...tracks);
 }
 
 const run: Run = {
-  playNext: (target) => void tracksFor(target).then(([t, label]) => appPlayer().playNext(t, label)),
-  add: (target) => void tracksFor(target).then(([t, label]) => appPlayer().add(t, label)),
+  playNext: (target) => void enqueue(target, 'playNext'),
+  add: (target) => void enqueue(target, 'add'),
   goToAlbum: (id) => void goto(resolve('/(app)/albums/[id]', { id: String(id) })),
   goToArtist: (id) => void goto(resolve('/(app)/artists/[id]', { id: String(id) })),
   download,

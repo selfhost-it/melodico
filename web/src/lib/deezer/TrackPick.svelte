@@ -37,7 +37,7 @@
 </script>
 
 <Select.Root type="single" {value} {items} onValueChange={change}>
-  <Select.Trigger class="pick" aria-labelledby="{id}-label {id}-value">
+  <Select.Trigger class="track-pick" aria-labelledby="{id}-label {id}-value">
     <span id="{id}-label" class="visually-hidden">{m.deezer_pick({ file: row.file.name })}</span>
     <span id="{id}-value" class={['value', { empty: !row.track }]}>
       {row.track ? labelOf(row.track) : m.deezer_pick_placeholder()}
@@ -80,7 +80,8 @@
 </Select.Root>
 
 <style>
-  :global(.pick) {
+  /* Global, since Bits UI renders the button: the name belongs to this component alone. */
+  :global(.track-pick) {
     display: flex;
     align-items: center;
     gap: 8px;

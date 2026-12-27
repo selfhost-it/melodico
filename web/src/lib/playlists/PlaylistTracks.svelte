@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { can } from '../actions/actions';
+  import { playButton, playFrom, playOnClick } from '../actions/row';
   import Cover from '../components/Cover.svelte';
   import DropdownMenu from '../components/DropdownMenu.svelte';
   import Icon from '../components/Icon.svelte';
@@ -17,8 +18,9 @@
   /**
    * The tracks of a playlist page, in order. The owner of a manual playlist moves them from the menu
    * of each row, by dragging a row, or with Alt+ArrowUp and Alt+ArrowDown (the focus follows), and
-   * takes them out, with "Annulla" in the toast. A track gone from the library shows greyed out. A
-   * smart playlist shows the rating of its tracks and its order.
+   * takes them out, with "Annulla" in the toast. A click on a row plays it; a track disabled or gone
+   * from the library shows greyed out and does not play. A smart playlist shows the rating of its tracks
+   * and its order.
    */
   let { playlist, me }: { playlist: Playlist; me: Me | undefined } = $props();
 
@@ -31,7 +33,7 @@
 
   function play(index: number) {
     const start = queueIndex(rows.entries, index);
-    if (start !== undefined && player.play(available, start)) void markPlayed(playlist.id);
+    if (start !== undefined && playFrom(available, start)) void markPlayed(playlist.id);
   }
 </script>
 
@@ -60,26 +62,28 @@
       </div>
       {#each rows.entries as entry, i (i)}
         {@const track = entry.track}
+        {@const button = track && playButton(track)}
         {@const current = !!track && player.queue.current?.id === track.id}
         <div
           class="row"
-          class:off={!track}
+          class:off={!button || button.off}
           class:current
           role="row"
           aria-current={current || undefined}
           data-index={i}
           draggable={rows.editable}
+          {...playOnClick(track, () => play(i))}
         >
           <span role="cell" class="number">
             <span class="no">{i + 1}</span>
-            {#if track}
+            {#if button}
               <button
                 type="button"
                 class="play"
-                aria-label={m.action_play({ title: track.title })}
-                onclick={() => play(i)}
+                aria-label={button.label}
+                aria-disabled={button.off}
               >
-                <Icon name="play" size={16} />
+                <Icon name={button.icon} size={16} />
               </button>
             {/if}
           </span>
@@ -185,6 +189,15 @@
     cursor: grab;
   }
 
+  .row:not(.header, .off) {
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .actions {
+    cursor: auto;
+  }
+
   .number {
     position: relative;
     display: grid;
@@ -274,6 +287,10 @@
   .off .name {
     color: var(--text-subtle);
     font-style: italic;
+  }
+
+  .off .play {
+    cursor: not-allowed;
   }
 
   @media (max-width: 720px) {

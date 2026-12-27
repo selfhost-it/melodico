@@ -130,9 +130,13 @@ or file id works for `getCoverArt`. A folder selection cannot override an id fro
 Each book with progress has one entry in `getBookmarks`. Its `position` and the `position`
 sent to `createBookmark` are milliseconds within the file named by `entry.id` and `id`,
 respectively. The song field `bookmarkPosition` is in whole seconds. A write moves the same
-resume position as the [web player](library-api.md#audiobooks). When it crosses to another
+resume position as the [web player](library-api.md#audiobooks) and always counts, also at an earlier
+point. A browser still playing the book then pauses at its next save. When a write crosses to another
 file the entry follows it. `deleteBookmark` clears progress only if the given file still holds
-that position. The web player's personal notes are separate and stay private.
+that position. While files of a book are missing, a position in them shows at the end of the
+last file. An app that opens it has nothing left to play, so deleting that entry or saving the
+same end again changes nothing: the position is back [with the files](scan.md#audiobook-catalog).
+The web player's personal notes are separate and stay private.
 
 ### Folders and indexes
 
@@ -290,8 +294,9 @@ the open views of the user, as the web app does ([library-api.md](library-api.md
 ### Queue
 
 The queue is the one the web player keeps on the server ([streaming.md](streaming.md#queue)): a queue
-saved in an app comes back in the browser, and the other way round. The methods need the music
-library (else error 50), a listener's too.
+saved in an app comes back in the browser, and the other way round. A save of an app always counts: a
+browser still playing its own queue leaves that of the app as it is, until the user plays or changes
+something there. The methods need the music library (else error 50), a listener's too.
 
 - `getPlayQueue` gives `playQueue`: `entry`, the songs (`Child`) still in the library, in order;
   `current`, the song that plays; `position` in it, in milliseconds; `username`; `changed`, when
@@ -349,8 +354,9 @@ Any other id, as `42`, `al-` or `xy-1`, names nothing: error 70.
 `stream` and `download` send the file itself; an error is an answer in the envelope, as for the
 other methods. They share the code of the web player and of the downloads
 ([streaming.md](streaming.md)): ranges, `ETag`, the transcode slots (HTTP 503 with `Retry-After`
-when every slot is taken) and the end of ffmpeg with the app. They have no API timeout: a stream
-ends when the app leaves or the server stops. Both need the music library (else error 50).
+when every slot is taken) and the end of ffmpeg with the app. A `HEAD` of `stream` gives the
+headers without starting a transcode. They have no API timeout: a stream ends when the app leaves or
+the server stops. Both need the music library (else error 50).
 
 `stream` takes:
 
@@ -360,7 +366,7 @@ ends when the app leaves or the server stops. Both need the music library (else 
 | `maxBitRate` | The highest bit rate the app wants, in kbit/s; `0` for no limit. Not a number: error 0. |
 | `format` | `mp3`, `opus` (in Ogg) or `raw`, the original file. Any other value, as `flac`, leaves the choice to the server. |
 | `timeOffset` | Where a transcode starts, in seconds (the extension `transcodeOffset`); the original file ignores it, the app seeks there with `Range`. Negative, or not a number: error 0. |
-| `estimateContentLength` | `true`: a transcode has a `Content-Length`, its bit rate times the time left, and exactly that many bytes, cut or padded with zeros. |
+| `estimateContentLength` | `true`: a transcode in MP3 has a `Content-Length`, its bit rate times the time left and half a second more, so the end is not cut, and exactly that many bytes, padded with zeros. One in Opus never has it: its bit rate varies and can be twice the nominal one. |
 
 The [quality policy](streaming.md#quality-policy) decides what plays from `maxBitRate` and
 `format`: the app can lower the user's maximum quality, never raise it. `format=raw` from a user

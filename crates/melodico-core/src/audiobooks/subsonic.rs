@@ -75,7 +75,8 @@ pub async fn songs(db: &Db, user: i64, selection: Selection<'_>) -> Result<Vec<S
             coalesce(json_extract(b.authors,'$[0]'),b.title) AS author,
             f.path,f.ord,f.duration_ms,b.added_at,coalesce(json_extract(b.override_values,'$.cover_hash'),b.cover_hash) IS NOT NULL AS cover,
             CASE WHEN current.file_id=f.id
-                THEN p.position_ms-current.start_ms+current.file_offset_ms END AS position,
+                THEN min(p.position_ms,b.duration_ms)-current.start_ms+current.file_offset_ms
+                END AS position,
             p.started_at,p.updated_at
          FROM audiobook_files f JOIN audiobooks b ON b.id=f.book_id
          JOIN audiobook_chapters first ON first.book_id=f.book_id AND first.idx=(
@@ -125,32 +126,35 @@ pub async fn bookmark(db: &Db, user: i64, file: i64, position: Option<i64>) -> R
         false
     };
     let mut tx = db.begin_write().await?;
-    let (book, duration, start): (i64, i64, i64) = sqlx::query_as(
-        "SELECT f.book_id,f.duration_ms,c.start_ms-c.file_offset_ms
+    let (book, end, kept, duration, start): (i64, i64, bool, i64, i64) = sqlx::query_as(
+        "SELECT b.id,b.duration_ms,
+            coalesce(p.position_ms>b.duration_ms OR (p.position_ms=b.duration_ms AND NOT p.finished),0),
+            f.duration_ms,c.start_ms-c.file_offset_ms
          FROM audiobook_files f JOIN audiobooks b ON b.id=f.book_id
          JOIN audiobook_chapters c ON c.book_id=b.id AND c.file_id=f.id
+         LEFT JOIN audiobook_progress p ON p.book_id=b.id AND p.user_id=?
          WHERE f.id=? AND b.missing_since IS NULL ORDER BY c.idx LIMIT 1",
     )
+    .bind(user)
     .bind(file)
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(Error::NotFound)?;
+    // A position in missing files reaches the apps as the end of the book. An app that opens it
+    // has nothing left to play, and deletes it or saves it again on its own: such a row is kept.
+    if kept && position.is_none_or(|at| at <= duration && start + at == end) {
+        return Ok(());
+    }
     if let Some(position) = position {
         let outside = Error::Invalid("position is outside the file");
         if !(0..=duration).contains(&position) {
             return Err(outside);
         }
-        progress::write(
-            &mut tx,
-            user,
-            book,
-            start.checked_add(position).ok_or(outside)?,
-            auto_finish,
-        )
-        .await?;
+        let at = start.checked_add(position).ok_or(outside)?;
+        progress::write(&mut tx, user, book, at, auto_finish).await?;
     } else {
         // A delayed delete for the previous file must not erase a later resume point.
-        sqlx::query(
+        let deleted = sqlx::query(
             "DELETE FROM audiobook_progress WHERE user_id=? AND book_id=? AND chapter_idx IN
              (SELECT idx FROM audiobook_chapters WHERE book_id=? AND file_id=?)",
         )
@@ -160,7 +164,12 @@ pub async fn bookmark(db: &Db, user: i64, file: i64, position: Option<i64>) -> R
         .bind(file)
         .execute(&mut *tx)
         .await?;
+        if deleted.rows_affected() == 0 {
+            return Ok(());
+        }
     }
+    // The app is the last device used: a page still playing does not save over it on its own.
+    progress::changed_by(&mut tx, user, book, &progress::NO_PAGE).await?;
     tx.commit().await?;
     Ok(())
 }

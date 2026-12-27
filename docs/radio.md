@@ -288,8 +288,8 @@ Antarctica is left out.
   country when the station has no place.
 - **Listening.** A station plays in an audio element of its own (`web/src/lib/radio/listen.svelte.ts`),
   outside the play queue: a station pauses the music, and the music stops the station. A stream that
-  fails shows a toast; the server's error code (`hls_not_supported`, `station_unavailable`) tells why a
-  personal station is refused.
+  fails, or that the station or the server ends, is off air and shows a toast; the server's error code
+  (`hls_not_supported`, `station_unavailable`) tells why a personal station is refused.
 - **Player.** The top-bar pill shows the station logo, the track on air from `radio.title` and
   the station name. Without a title it shows the station and its location, if known. A pulsing red
   dot and "Diretta" turn into a gray dot and "Ferma" when stopped. The last title stays on the

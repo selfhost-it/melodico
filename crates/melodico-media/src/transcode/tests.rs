@@ -23,20 +23,19 @@ fn transcoder(ffmpeg: &Path, wait: Duration, idle: Duration) -> Transcoder {
 fn each_profile_has_its_encoder_and_container() {
     let ogg = Profile::Opus128(Container::Ogg);
     let webm = Profile::Opus128(Container::Webm);
-    let common =
-        "-nostdin -hide_banner -loglevel error -i /m/a.flac -map 0:a:0 -vn -map_metadata -1";
+    let common = "-nostdin -hide_banner -loglevel error -i /m/a.flac -map 0:a:0 -vn -map_metadata -1 -fflags +bitexact";
     for (profile, name, kind, codec) in [
         (
             Profile::Mp3_320,
             "mp3_320",
             "audio/mpeg",
-            "-c:a libmp3lame -b:a 320k -f mp3",
+            "-af aformat=sample_rates=44100|48000|32000 -c:a libmp3lame -b:a 320k -f mp3",
         ),
         (
             Profile::Mp3_128,
             "mp3_128",
             "audio/mpeg",
-            "-c:a libmp3lame -b:a 128k -f mp3",
+            "-af aformat=sample_rates=44100|48000|32000 -c:a libmp3lame -b:a 128k -f mp3",
         ),
         (
             ogg,
@@ -126,9 +125,9 @@ async fn an_ffmpeg_without_output_is_stopped() {
 async fn a_client_that_takes_nothing_frees_its_slot() {
     let dir = tempfile::tempdir().unwrap();
     let ffmpeg = fake(dir.path(), "exec yes");
-    // Wide for a loaded machine: `idle` also bounds the first output of the fake ffmpeg.
-    let idle = Duration::from_secs(2);
-    let transcoder = transcoder(&ffmpeg, Duration::from_secs(30), idle);
+    let wait = Duration::from_secs(30);
+    let mut transcoder = transcoder(&ffmpeg, wait, Duration::from_secs(60));
+    transcoder.stalled = Duration::from_secs(1);
     let file = Path::new("a.flac");
     let stalled = transcoder
         .start(1, file, Profile::Mp3_320, 0.0)
@@ -141,7 +140,7 @@ async fn a_client_that_takes_nothing_frees_its_slot() {
             .await
             .is_ok()
     );
-    assert!(started.elapsed() >= idle);
+    assert!(started.elapsed() >= transcoder.stalled);
     let mut stalled = Box::pin(stalled);
     assert!(stalled.next().await.unwrap().is_ok());
     let error = stalled.next().await.unwrap().unwrap_err();

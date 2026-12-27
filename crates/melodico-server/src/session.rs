@@ -154,6 +154,11 @@ impl Signouts {
             .clone()
     }
 
+    /// Whether the server is stopping: from then on every token is cancelled.
+    pub(crate) fn stopping(&self) -> bool {
+        self.stopping.is_cancelled()
+    }
+
     /// Wakes the open event streams of `user_id`: those of the sessions that ended stop, the others go on
     /// with the current rights of the user.
     pub fn sign_out(&self, user_id: i64) {

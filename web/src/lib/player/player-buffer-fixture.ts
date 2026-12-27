@@ -10,6 +10,7 @@ export const second = { id: 8, duration_ms: 8000, title: 'B' };
 
 export async function decoding(repeat = false, stream = 'original') {
   vi.useFakeTimers();
+  vi.stubGlobal('addEventListener', vi.fn());
   const load = vi.spyOn(Decoder.prototype, 'load');
   const ctx = new FakeAudioContext();
   ctx.decodeAudioData = async () => fakeBuffer(8);

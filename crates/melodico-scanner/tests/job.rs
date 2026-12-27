@@ -5,7 +5,7 @@ mod common;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use common::{Lib, tags};
+use common::{Lib, tags, wrong_counts};
 use melodico_core::jobs::{Jobs, Progress, Trigger};
 use melodico_scanner::progress::Observer;
 use melodico_scanner::{BATCH, KIND, ScanError, Scope, scan_with};
@@ -35,19 +35,6 @@ async fn ended(lib: &Lib, id: i64) -> (String, i64, Value) {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     panic!("scan {id} still running");
-}
-
-/// Albums and artists whose counts differ from their present tracks.
-async fn wrong_counts(lib: &Lib) -> i64 {
-    lib.count(
-        "SELECT (SELECT count(*) FROM albums a WHERE a.track_count <>
-                    (SELECT count(*) FROM tracks t
-                     WHERE t.album_id = a.id AND t.missing_since IS NULL))
-              + (SELECT count(*) FROM artists r WHERE r.track_count <>
-                    (SELECT count(*) FROM track_artists l JOIN tracks t ON t.id = l.track_id
-                     WHERE l.artist_id = r.id AND l.role = 'primary' AND t.missing_since IS NULL))",
-    )
-    .await
 }
 
 #[tokio::test]
@@ -107,6 +94,30 @@ async fn a_scan_without_a_music_folder_fails() {
     assert_eq!(ended(&lib, id).await.0, "failed");
 }
 
+#[tokio::test]
+async fn a_scan_that_fails_on_the_audiobooks_still_tells_that_the_music_is_there() {
+    let lib = Lib::new().await;
+    lib.add("A/01.flac", 440, 1, &tags("Song", "Lena Varo", "Neve"));
+    let books = Some((lib.path("../books"), "ffprobe".into()));
+    let work = melodico_scanner::job::with_audiobooks(
+        lib.db.clone(),
+        lib.events.clone(),
+        Some(lib.root.clone()),
+        books,
+    );
+    let jobs = Jobs::new(lib.db.clone(), lib.events.clone(), [(KIND, work)])
+        .await
+        .unwrap();
+    let mut events = lib.events.subscribe();
+    let id = jobs.start(KIND, Trigger::User(1)).await.unwrap();
+    assert_eq!(ended(&lib, id).await.0, "failed");
+    let mut unmounted = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        unmounted.extend(event.name.ends_with("mounted").then_some(event.name));
+    }
+    assert_eq!(unmounted, ["library.mounted", "audiobooks.unmounted"]);
+}
+
 /// Stops the scan once the first batch is written.
 #[derive(Default)]
 struct AfterFirstBatch(AtomicBool);
@@ -164,56 +175,6 @@ async fn a_scan_stopped_before_its_covers_leaves_them_to_the_next() {
     assert_eq!(lib.count(chosen).await, 0);
     lib.scan().await;
     assert_eq!(lib.count(chosen).await, 1);
-}
-
-/// Stops the scan before its first batch, once it knows which tracks moved.
-#[derive(Default)]
-struct BeforeTheBatches(AtomicBool);
-
-impl Observer for BeforeTheBatches {
-    fn report(&self, progress: Progress) {
-        if progress.counters["tracks_changed"] > 0 {
-            self.0.store(true, Ordering::Relaxed);
-        }
-    }
-
-    fn cancelled(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
-    }
-}
-
-#[tokio::test]
-async fn a_scan_stopped_after_an_album_moved_keeps_the_album() {
-    let lib = Lib::new().await;
-    for n in 1..=2 {
-        let title = format!("Song {n}");
-        lib.add(
-            &format!("Lena Varo/Neve/{n:02}.flac"),
-            330 + 110 * n,
-            1,
-            &tags(&title, "Lena Varo", "Neve"),
-        );
-    }
-    lib.scan().await;
-    lib.exec("UPDATE albums SET deezer_album_id = 7").await;
-    lib.rename("Lena Varo/Neve", "Lena Varo/Neve (2020)");
-    let stop = BeforeTheBatches::default();
-    let scanned = scan_with(&lib.db, &lib.events, &lib.root, &Scope::Full, None, &stop).await;
-    assert!(matches!(scanned, Err(ScanError::Cancelled)), "{scanned:?}");
-    let in_album = "SELECT count(*) FROM tracks t JOIN albums a ON a.id = t.album_id
-                    WHERE a.deezer_album_id = 7";
-    assert_eq!(lib.count("SELECT count(*) FROM albums").await, 1);
-    assert_eq!(lib.count(in_album).await, 2);
-    assert_eq!(wrong_counts(&lib).await, 0);
-    // The next scan writes the moved tracks into the same album.
-    let report = lib.scan().await;
-    assert_eq!((report.moved, report.added), (2, 0));
-    assert_eq!(lib.count("SELECT count(*) FROM albums").await, 1);
-    assert_eq!(lib.count(in_album).await, 2);
-    let moved = "SELECT count(*) FROM albums a JOIN folders f ON f.id = a.folder_id
-                 WHERE f.path = 'Lena Varo/Neve (2020)'";
-    assert_eq!(lib.count(moved).await, 1);
-    assert_eq!(wrong_counts(&lib).await, 0);
 }
 
 #[tokio::test]

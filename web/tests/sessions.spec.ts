@@ -1,5 +1,6 @@
 import { newUser, signInAs } from './accounts';
 import { checkA11y, expect, signIn, test } from './fixtures';
+import { removesInTurn } from './row-focus';
 
 // The event stream of a window and the sessions of its user.
 test.use({ locale: 'it-IT' });
@@ -36,7 +37,7 @@ test.describe('an ended session', () => {
     await admin.request.dispose();
 
     // Nobody touches the window.
-    await expect(page).toHaveURL(/\/login\?next=%2Falbums$/, { timeout: 5000 });
+    await expect(page).toHaveURL(/\/login\?next=%2Falbums$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Accedi' })).toBeVisible();
     await checkA11y(page);
   });
@@ -133,4 +134,31 @@ test('a session shows its device, network and activity, and another one is ended
   await rows.nth(1).getByRole('button', { name: 'Disconnetti Safari · iOS' }).click();
   await expect(page.getByText('Disconnesso: Safari · iOS.')).toBeVisible();
   expect(ended).toBe('DELETE');
+});
+
+test('after a session is ended the focus goes to the next row', async ({
+  page,
+  playwright,
+  baseURL
+}) => {
+  const username = await newUser(page, 'session-focus');
+  const others = await Promise.all(
+    [1, 2, 3].map(async () => {
+      const other = { request: await playwright.request.newContext({ baseURL }) };
+      await signInAs(other, username);
+      return other;
+    })
+  );
+  // The clients have no name of their own: the list would call every one of them unknown.
+  await page.route('**/api/me/sessions', async (route) => {
+    const response = await route.fetch();
+    const list = (await response.json()) as { id: string; device: string }[];
+    await route.fulfill({ response, json: list.map((s) => ({ ...s, device: 'PC ' + s.id })) });
+  });
+  await page.goto('/settings/preferences');
+  // This one stays in the list, without a button.
+  const panel = page.getByRole('region', { name: 'Sessioni' });
+  await removesInTurn(page, panel);
+  await expect(panel.getByRole('listitem')).toHaveCount(1);
+  await Promise.all(others.map((other) => other.request.dispose()));
 });

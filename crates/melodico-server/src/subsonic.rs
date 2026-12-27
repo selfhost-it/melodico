@@ -28,7 +28,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::{RawQuery, State};
 use axum::http::header::CONTENT_TYPE;
-use axum::http::{HeaderMap, StatusCode, Uri};
+use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use melodico_core::access::Library;
@@ -112,6 +112,7 @@ impl Params {
 async fn rest(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
+    verb: Method,
     uri: Uri,
     RawQuery(query): RawQuery,
     headers: HeaderMap,
@@ -137,7 +138,8 @@ async fn rest(
     let format = Format::parse(params.get("f"));
     let method = uri.path().rsplit('/').next().unwrap_or_default();
     let method = method.strip_suffix(".view").unwrap_or(method);
-    match answer(&state, ip, method, &params, &headers, format).await {
+    let head = verb == Method::HEAD;
+    match answer(&state, ip, method, &params, (&headers, head), format).await {
         Ok(Answer::Ready(response)) => response,
         Ok(Answer::Payload(payload)) => respond(Ok(payload), format),
         Err(error) => respond(Err(error), format),
@@ -151,13 +153,13 @@ enum Answer {
 }
 
 /// The answer to `method`, for the app that `params` sign in from `ip`; `headers` are those of
-/// the request, as `Range` for a file.
+/// the request, as `Range` for a file, and `head` tells a `HEAD` request.
 async fn answer(
     state: &AppState,
     ip: IpAddr,
     method: &str,
     params: &Params,
-    headers: &HeaderMap,
+    (headers, head): (&HeaderMap, bool),
     format: Format,
 ) -> Result<Answer, Error> {
     // OpenSubsonic wants it public: an app reads it before it knows how to sign in.
@@ -171,9 +173,9 @@ async fn answer(
         access: key.access,
     };
     if books::selected(method, params)? {
-        return books::answer(state, &me, method, params, headers).await;
+        return books::answer(state, &me, method, params, (headers, head)).await;
     }
-    if let Some(file) = media::answer(state, &me, method, params, headers).await {
+    if let Some(file) = media::answer(state, &me, method, params, (headers, head)).await {
         return file.map(Answer::Ready);
     }
     if matches!(method, "search2" | "search3") {

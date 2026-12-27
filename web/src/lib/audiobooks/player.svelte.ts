@@ -8,7 +8,12 @@ export function appBook() {
 }
 
 export function connectBook(
-  player: { playing: boolean; pause(): void; engine: { volume: number; muted: boolean } },
+  player: {
+    playing: boolean;
+    turns: number;
+    pause(): void;
+    engine: { volume: number; muted: boolean };
+  },
   radio: { stop(): void; expanded: boolean; onstart?: () => void },
   book = appBook()
 ) {
@@ -19,6 +24,7 @@ export function connectBook(
   };
   book.onstart = () => {
     if (player.playing) player.pause();
+    else player.turns++;
     radio.stop();
     radio.expanded = false;
   };

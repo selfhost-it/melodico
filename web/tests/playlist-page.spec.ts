@@ -1,7 +1,8 @@
 import type { Page } from '@playwright/test';
-import { mute, newUser } from './accounts';
-import { checkA11y, expect, signIn, test, withoutWebAudio } from './fixtures';
+import { mute, newUser, queued } from './accounts';
+import { checkA11y, expect, signIn, test, withinToastLife, withoutWebAudio } from './fixtures';
 import { trackId, tracksWithoutCovers } from './library';
+import { holdStreams } from './row-click';
 
 // The page of a manual playlist: its owner, and a user who sees it shared. In Italian.
 test.use({ locale: 'it-IT' });
@@ -33,22 +34,11 @@ async function create(page: Page, name: string, tracks: Found[]): Promise<number
   return id;
 }
 
-type Queue = { track_ids: number[]; current_index: number };
-
 /** Each draw of `Math.random` gives 0.99: "Casuale" starts from the last track. */
 async function drawLast(page: Page): Promise<void> {
   await page.addInitScript(() => {
     Math.random = () => 0.99;
   });
-}
-
-/** The queue the player saves on the server after `act`. */
-async function queued(page: Page, act: () => Promise<void>): Promise<Queue> {
-  const saved = page.waitForRequest(
-    (r) => r.url().endsWith('/api/me/queue') && r.method() === 'PUT'
-  );
-  await act();
-  return (await saved).postDataJSON() as Queue;
 }
 
 /** Runs `act`, which moves a row, and waits until the server took the move. */
@@ -115,8 +105,10 @@ test('the owner sees the head and moves the tracks from the menu and the keyboar
   await expect(titles(page)).toHaveText([c.title, b.title, a.title]);
 });
 
-test('the owner shuffles the playlist, plays a row and plays it all', async ({ page }) => {
+test('the owner shuffles the playlist, plays it all and plays a row', async ({ page }) => {
   await newUser(page, 'pl-play');
+  // The tracks last from 1 to 3 seconds: the queue would move on while the test clicks.
+  await holdStreams(page);
   const tracks = await someTracks(page, 3);
   const ids = tracks.map((t) => t.id);
   const id = await create(page, 'Da sentire', tracks);
@@ -124,27 +116,26 @@ test('the owner shuffles the playlist, plays a row and plays it all', async ({ p
   await page.goto(`/playlists/${id}`);
   const main = page.getByRole('main');
   const at = (i: number) => table(page).locator(`[data-index="${i}"]`);
-  // With shuffle on, the queue starts with the track played first, then the others mixed; the
-  // short tracks of the test library may have ended since, so the saved current one can be later.
-  const first = (queue: Queue) => queue.track_ids[0];
 
   let queue = await queued(page, () => main.getByRole('button', { name: 'Casuale' }).click());
   expect([...queue.track_ids].sort()).toEqual([...ids].sort());
-  expect(first(queue)).toBe(ids[2]);
+  // Shuffled, the queue starts with the track played first.
+  expect(queue.track_ids[0]).toBe(ids[2]);
   await expect(table(page).locator('[aria-current="true"]')).toHaveCount(1);
   await checkA11y(page);
+
+  queue = await queued(page, () =>
+    main.getByRole('button', { name: 'Riproduci', exact: true }).click()
+  );
+  expect(queue.track_ids).toEqual(ids);
 
   queue = await queued(page, () =>
     at(1)
       .getByRole('button', { name: `Riproduci ${tracks[1].title}` })
       .click()
   );
-  expect(first(queue)).toBe(ids[1]);
-
-  queue = await queued(page, () =>
-    main.getByRole('button', { name: 'Riproduci', exact: true }).click()
-  );
-  expect(first(queue)).toBe(ids[0]);
+  expect(queue.track_ids).toEqual(ids);
+  expect(queue.current_index).toBe(1);
 });
 
 test('a repeated track plays from the selected position past a missing row', async ({
@@ -190,6 +181,9 @@ test('a repeated track plays from the selected position past a missing row', asy
   expect(queue.track_ids).toEqual([a.id, c.id, a.id]);
   expect(queue.current_index).toBe(2);
   await checkA11y(page);
+  // Its other row is the same track, already in the player: a click there pauses it.
+  await table(page).locator('[data-index="1"] .name').click();
+  await expect(last.getByRole('button', { name: 'Riproduci Lungo' })).toBeVisible();
   expect(starts).toEqual(['POST']);
 });
 
@@ -207,7 +201,7 @@ test('the owner takes a track out, takes it back, and drags another', async ({ p
   await page.getByRole('button', { name: 'Annulla' }).click();
   await expect(titles(page)).toHaveText([a.title, b.title, c.title]);
   // The toast goes with its button: left there, it covered the last row, the drop target below.
-  await expect(page.getByText(`«${b.title}» tolto dalla playlist`)).toBeHidden();
+  await expect(page.getByText(`«${b.title}» tolto dalla playlist`)).toBeHidden(withinToastLife);
 
   // Each row shows a small cover, so the three rows fit on the screen.
   await expect(row(page, a.title).locator('.cover')).toHaveCSS('width', '44px');

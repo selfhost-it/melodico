@@ -17,6 +17,9 @@ import { serious } from './violations';
  */
 const abortedFont = /downloadable font: download failed .*status=2152398850/;
 
+/** The limit to check that a toast went, or never came: 6 s after it shows, any toast goes by itself. */
+export const withinToastLife = { timeout: 5_000 };
+
 /**
  * The users the running test made (newUser, accounts.ts): deleted when it ends. /users lists every user
  * of the server, so the hundreds a run would leave behind slowed it down past 5 s in WebKit.

@@ -67,6 +67,10 @@ it('matches the action and captions to the saved or live book position', () => {
   expect(captions(book, playing, 2)).toEqual(['60% ascoltato · Cap. 2 di 2', 'mancano 4 s a 2×']);
   expect(primaryLabel(detail, finished)).toBe('Riascolta');
   expect(captions(book, finished, 2)).toEqual(['Finito', '20 s ascoltate']);
+  // Files are missing, and the place lies past the end of what is left.
+  const missing = { ...active, position: 20000 };
+  expect(primaryLabel(detail, missing)).toBe('Riprendi');
+  expect(captions(book, missing, 1)).toEqual([expect.stringContaining('mancano dei file')]);
   const single = { ...book, chapter_count: 1 };
   expect(captions(single, active, 1)[0]).toBe('60% ascoltato');
   expect(primaryLabel({ ...detail, book: single }, active)).toBe('Riprendi');

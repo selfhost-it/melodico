@@ -64,7 +64,10 @@ test('Home hides album resume and shows chapter statistics until the book ends',
   await expect(tile).toContainText('25%');
   await expect(music).toHaveCount(0);
   await checkA11y(page);
+  // Play saves at once, and Home reads its books again after each save.
+  const started = page.waitForResponse('**/api/audiobooks?sort=home&limit=7');
   await tile.getByRole('button', { name: 'Riprendi The Lighthouse' }).click();
+  await started;
   await expect(tile).not.toContainText('Capitolo 7 di 24');
   const saved = page.waitForResponse(
     (r) => r.url().endsWith('/progress') && r.request().method() === 'PUT'

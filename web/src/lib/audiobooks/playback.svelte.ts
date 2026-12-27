@@ -5,7 +5,10 @@ import { BookTransport } from './transport.svelte';
 import { ProgressWrites } from './progress';
 import { BookPreferences } from './book-prefs';
 import type { Audiobook, AudiobookDetail } from './types';
-import { chapterAt, destination, type BookMove } from './navigation';
+import { chapterAt, destination, pointInFile, type BookMove } from './navigation';
+
+/** How long the undo of a chapter stays on offer. */
+export const UNDO_MS = 6000;
 
 /** Book time in ms. Native playback time is local to the file, or to the transcoded excerpt. */
 export class BookPlayer {
@@ -21,6 +24,8 @@ export class BookPlayer {
   #writes: ProgressWrites;
   #timer?: ReturnType<typeof setInterval>;
   #dirty = false;
+  /** Set while saves wait for the undo of a jump to go. */
+  #held?: ReturnType<typeof setTimeout>;
   #pending?: { id: number; controller: AbortController };
 
   constructor(
@@ -29,9 +34,22 @@ export class BookPlayer {
     head: typeof fetch = (url, init) => fetch(url, init)
   ) {
     this.#transport = new BookTransport(make, head);
-    this.#writes = new ProgressWrites(save, (id, at) => {
-      if (this.detail?.book.id === id && this.position === at && this.playing) this.#dirty = true;
-    });
+    this.#writes = new ProgressWrites(
+      save,
+      (id, at, again) => {
+        if (this.detail?.book.id !== id || this.position !== at) return;
+        if (!this.playing && !again) return;
+        this.#dirty = true;
+        this.#tick();
+      },
+      (id) => {
+        if (this.detail?.book.id !== id || !this.playing) return;
+        this.playing = false;
+        this.#release();
+        this.#dirty = false;
+        toast(m.book_elsewhere());
+      }
+    );
   }
 
   get audio() {
@@ -40,6 +58,11 @@ export class BookPlayer {
 
   get chapter() {
     return this.detail ? chapterAt(this.detail, this.position) : undefined;
+  }
+
+  /** The open book is at its end, by the times it had at Play. */
+  get #reached() {
+    return !!this.detail && this.position >= this.detail.book.duration_ms;
   }
 
   setAllowed(allowed: boolean) {
@@ -77,12 +100,26 @@ export class BookPlayer {
   async load(id: number, position?: number, accept?: (book: Audiobook) => boolean) {
     if (this.#writes.disabled) return;
     this.#cancelLoad();
+    // While saves wait, only this player knows where the book is. From its end Play starts it over.
+    if (this.#held && this.detail?.book.id === id && !this.#reached) position ??= this.position;
     const pending = (this.#pending = { id, controller: new AbortController() });
     const { signal } = pending.controller;
     this.#transport.prepare();
     try {
-      // A pause may still be saving. When resuming, read the latest position across devices.
-      if (position === undefined) await this.settled();
+      // A pause may still be saving, or have failed to. When resuming, read the latest position
+      // across devices.
+      if (position === undefined) {
+        await this.settled();
+        // A pause can fail while Play waits for its answer. Retry before reading the old point.
+        if (!signal.aborted && !this.playing && this.#dirty && !this.#held) {
+          this.flush();
+          await this.settled();
+          if (this.#dirty && this.detail?.book.id === id) {
+            if (!signal.aborted) toast(m.book_failed());
+            return;
+          }
+        }
+      }
       if (signal.aborted) return;
       const detail = await getBook(id, signal);
       if (signal.aborted || (accept && !accept(detail.book))) return;
@@ -99,20 +136,51 @@ export class BookPlayer {
     if (this.#writes.disabled) return;
     this.#cancelLoad();
     const sameBook = this.detail?.book.id === detail.book.id;
+    const { progress, duration_ms } = detail.book;
+    // While files are missing, a place or a bookmark in them reads as the end of the book.
+    // Nothing plays from there, and saving that end would replace the place the server keeps.
+    const atEnd = !!progress && progress.position_ms >= duration_ms;
+    const kept = atEnd && !progress.finished;
+    if (!progress?.finished && (position === undefined ? kept : position >= duration_ms)) {
+      if (kept && sameBook) this.#close();
+      toast(m.book_place_missing());
+      return;
+    }
+    // Finished on another device: this Play shows the end, and only the next one starts over.
+    if (position === undefined && sameBook && atEnd && !this.#reached) {
+      this.detail = detail;
+      this.position = duration_ms;
+      this.#dirty = false;
+      toast(m.book_elsewhere());
+      return;
+    }
+    // In an open book an undo goes back to the place in the player, not to the one read at Play. The
+    // undo of an earlier jump may still be there.
+    const undoToEnd = sameBook ? this.#reached || !!this.#held : atEnd;
     if (!sameBook) void this.stop();
     this.detail = detail;
     this.onstart?.();
-    // An explicit bookmark or skip to the end stays there.
-    if (position !== undefined && position >= detail.book.duration_ms) return this.seek(position);
-    const { progress, duration_ms } = detail.book;
+    // Only a resume during the undo window carries an unsaved position into the new stream.
+    if (!this.#held || position !== this.position) this.#dirty = false;
+    this.#writes.gesture();
+    clearTimeout(this.#held);
+    this.#held = undefined;
+    // A return to the end of a finished book stays there.
+    if (position !== undefined && position >= duration_ms) return this.seek(position);
     // Automatic completion can mark a paused book finished before playback reaches the end.
     let saved = progress?.position_ms ?? 0;
-    if (progress?.finished) saved = sameBook ? this.position : 0;
-    if (saved >= duration_ms) saved = 0;
+    if ((progress?.finished && !sameBook) || saved >= duration_ms) saved = 0;
     this.position = Math.max(0, Math.round(position ?? saved));
     this.playing = true;
-    // Save an explicit chapter selection once the audio has actually started.
-    this.#open(sameBook && position !== undefined && this.chapter?.start_ms === position);
+    // An undo back to the end can only keep the place the server has, which may be in missing files:
+    // saves wait until it is gone, and a book closed sooner saves nothing. The undo is offered after
+    // this call, hence one second more.
+    if (undoToEnd && position !== undefined)
+      this.#held = setTimeout(() => {
+        this.#held = undefined;
+        this.flush();
+      }, UNDO_MS + 1000);
+    this.#open();
   }
 
   toggle() {
@@ -136,6 +204,7 @@ export class BookPlayer {
   seek(ms: number) {
     if (!this.detail || !Number.isFinite(ms)) return;
     this.#cancelLoad();
+    this.#writes.gesture();
     this.position = Math.max(0, Math.min(this.detail.book.duration_ms, Math.round(ms)));
     this.#dirty = true;
     if (this.position === this.detail.book.duration_ms) {
@@ -180,11 +249,23 @@ export class BookPlayer {
   /** Only a changed position can overwrite another device's progress. */
   flush(immediate = false) {
     this.#transport.readPosition();
-    if (this.detail && this.#dirty) {
+    if (this.detail && this.#dirty && !this.#held) {
       this.#dirty = false;
-      this.#writes.queue(this.detail.book.id, this.position, immediate);
+      const at = { position: this.position, file: pointInFile(this.detail, this.position) };
+      this.#writes.queue(this.detail.book.id, at, immediate);
     }
     if (immediate) this.#writes.drain();
+  }
+
+  /** Saves every 15 s of playback, and tries a failed save again after a pause. */
+  #tick() {
+    this.#timer ??= setInterval(() => {
+      if (!this.playing) {
+        clearInterval(this.#timer);
+        this.#timer = undefined;
+      }
+      this.flush();
+    }, 15000);
   }
 
   #release() {
@@ -193,7 +274,8 @@ export class BookPlayer {
     this.#transport.release(this.onemptied);
   }
 
-  #open(saveChapter = false) {
+  /** `chosen`: a point the user asked for, not the next file of the book. */
+  #open(chosen = true) {
     const chapter = this.chapter;
     const detail = this.detail;
     if (!chapter || !detail) {
@@ -201,17 +283,17 @@ export class BookPlayer {
       toast(m.book_failed());
       return;
     }
-    const start = this.position;
-    this.#transport.open(detail, chapter, start, {
+    this.#transport.open(detail, chapter, this.position, {
       speed: () => this.speed,
       playing: () => {
         this.preferences.remember(detail.book.id, this.speed);
-        if (saveChapter) {
-          saveChapter = false;
-          this.#writes.queue(detail.book.id, start);
+        // Saved once the audio has actually started, so this device is the one in use at once.
+        if (chosen) {
+          chosen = false;
+          this.#dirty = true;
+          this.flush();
         }
-        this.#dirty = true;
-        this.#timer ??= setInterval(() => this.flush(), 15000);
+        this.#tick();
       },
       position: (at) => {
         if (this.position !== at) {
@@ -223,7 +305,7 @@ export class BookPlayer {
       ended: (fileEnd) => {
         this.position = fileEnd;
         this.#dirty = true;
-        if (fileEnd < detail.book.duration_ms) this.#open();
+        if (fileEnd < detail.book.duration_ms) this.#open(false);
         else this.pause();
       }
     });

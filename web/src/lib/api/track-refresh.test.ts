@@ -27,6 +27,21 @@ function observe(queryKey: QueryKey, read = async () => 'new') {
   return load;
 }
 
+/** Observes a query whose first read is still on its way; the next ones give 22 at once. */
+function observeFirst(queryKey: QueryKey) {
+  const signals: AbortSignal[] = [];
+  const first = Promise.withResolvers<number>();
+  const view = new QueryObserver(client, {
+    queryKey,
+    queryFn: ({ signal }) => {
+      signals.push(signal);
+      return signals.length === 1 ? first.promise : Promise.resolve(22);
+    }
+  });
+  stop.push(view.subscribe(() => {}));
+  return { signals, first };
+}
+
 it('coalesces an edit, its echo and another change, targeting affected counts', async () => {
   const tracks = observe(list);
   const favorite = observe(counts({ favorites: true, genre: 7 }));
@@ -60,18 +75,11 @@ it('gives a scan or library change precedence, refreshing the active list once',
 it.each([
   { source: 'first page', queryKey: list },
   { source: 'library summary', queryKey: [...keys.library, 'summary'] },
-  { source: 'genre list', queryKey: keys.genres }
+  { source: 'genre list', queryKey: keys.genres },
+  { source: 'playlist', queryKey: [...keys.playlists, 7] },
+  { source: 'list of bookmarks', queryKey: [...keys.library, 'bookmarks', 1] }
 ])('cancels a pending $source on a library change', async ({ queryKey }) => {
-  const signals: AbortSignal[] = [];
-  const first = Promise.withResolvers<number>();
-  const view = new QueryObserver(client, {
-    queryKey,
-    queryFn: ({ signal }) => {
-      signals.push(signal);
-      return signals.length === 1 ? first.promise : Promise.resolve(22);
-    }
-  });
-  stop.push(view.subscribe(() => {}));
+  const { signals, first } = observeFirst(queryKey);
   void refreshLibrary(client);
   await vi.advanceTimersByTimeAsync(100);
   first.resolve(10);
@@ -79,6 +87,17 @@ it.each([
   expect(client.getQueryData(queryKey)).toBe(22);
   expect(signals).toHaveLength(2);
   expect(signals[0].aborted).toBe(true);
+});
+
+it('lets a pending list of bookmarks load through a change of user data', async () => {
+  const queryKey = [...keys.library, 'bookmarks', 1];
+  const { signals, first } = observeFirst(queryKey);
+  void refreshLibrary(client, { kind: 'track', id: 2, rating: 3 });
+  await vi.advanceTimersByTimeAsync(100);
+  first.resolve(10);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(client.getQueryData(queryKey)).toBe(10);
+  expect(signals).toHaveLength(1);
 });
 
 it('clears rows and cached counts at once on a rights change, including inactive filters', async () => {

@@ -4,6 +4,7 @@ import { FakeAudio } from '../player/fake-audio';
 import type { Station } from './catalog';
 import { Radio, appRadio, connectRadio, streamOf } from './listen.svelte';
 import { toasts } from '../components/toast.svelte';
+import { m } from '../paraglide/messages';
 
 // The favorites: a, b and c, in this order.
 vi.mock('./mine', () => ({
@@ -57,6 +58,22 @@ describe('the radio', () => {
     audio.fail(4);
     expect(r.state).toBe('error');
     expect(toasts.at(-1)?.message).toContain('Radio b');
+  });
+
+  it('leaves the air when the station closes its stream, and says so', () => {
+    const { audio, radio: r } = radio();
+    toasts.splice(0);
+    r.play(station('a'));
+    audio.emit('playing');
+    r.play(station('b'));
+    r.stop();
+    audio.emit('ended');
+    expect([r.state, toasts]).toEqual(['idle', []]);
+    r.play(station('b'));
+    audio.emit('playing');
+    audio.emit('ended');
+    expect([r.state, r.on, r.since]).toEqual(['error', false, null]);
+    expect(toasts.map((t) => t.message)).toEqual([m.radio_unavailable({ name: 'Radio b' })]);
   });
 
   it('pauses the music of the app as it starts', () => {

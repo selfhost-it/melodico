@@ -1,22 +1,27 @@
 <script lang="ts">
+  import type { HTMLInputAttributes } from 'svelte/elements';
   import Icon from '../components/Icon.svelte';
   import { m } from '../paraglide/messages';
 
   /**
-   * A password with its label, as on the sign-in page: a button shows and hides it, and a hint or an error
-   * below it is tied to it for screen readers. `invalid` marks it without a message of its own.
+   * A password with its label, as on the sign-in page: a button shows and hides it (`shown`), and a hint
+   * or an error below it is tied to it for screen readers. `invalid` marks it without a message of its
+   * own. The other attributes, such as `required` and `minlength`, go to the input.
    */
   let {
     label,
     value = $bindable(''),
+    shown = $bindable(false),
     hint,
     error,
     invalid = false,
     size = 'md',
-    autocomplete
-  }: {
+    autocomplete,
+    ...rest
+  }: Omit<HTMLInputAttributes, 'value' | 'size' | 'type'> & {
     label: string;
     value?: string;
+    shown?: boolean;
     hint?: string;
     error?: string;
     invalid?: boolean;
@@ -25,7 +30,6 @@
   } = $props();
 
   const id = $props.id();
-  let shown = $state(false);
   const note = $derived(error ?? hint);
 </script>
 
@@ -39,6 +43,7 @@
       {autocomplete}
       aria-invalid={error || invalid ? true : undefined}
       aria-describedby={note ? `${id}-note` : undefined}
+      {...rest}
     />
     <button
       type="button"

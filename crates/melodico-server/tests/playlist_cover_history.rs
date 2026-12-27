@@ -79,6 +79,7 @@ async fn saving_and_selecting_are_separate_and_only_inactive_images_can_be_delet
     .await
     .unwrap()
     .unwrap();
+    app.ai_calls_past_midnight().await;
     let data = panel(&owner, &path).await;
     assert_eq!(data["usage"], json!({"used":1,"limit":10}));
     assert_eq!(data["collage"], json!([]));

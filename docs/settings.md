@@ -41,7 +41,7 @@ nothing is saved. Then every signed-in user receives `settings.changed` with
 | --- | --- | --- | --- | --- |
 | `library` | `scan_time` | `HH:MM`, 00:00 to 23:59 | `04:00` | `schedule.scan` |
 | | `watch` | `true` or `false` | `true` | `scan.watch` |
-| | `missing_days` | 0 to 3650 | 30 | `scan.missing_days` |
+| | `missing_days` | 0 to 3650 | 365 | `scan.missing_days` |
 | `backup` | `time` | `HH:MM` | `03:30` | `schedule.backup` |
 | | `keep` | 1 to 365 | 7 | `backup.keep` |
 | `deezer` | `enabled` | `true` or `false` | `true` | `deezer.enabled` |
@@ -49,12 +49,16 @@ nothing is saved. Then every signed-in user receives `settings.changed` with
 | `radio` | `weekday`, `time` | `monday` … `sunday`, `HH:MM` | `sunday`, `05:00` | `schedule.radio` |
 | `ai` | `user_text`, `user_images`, `server_text`, `server_images` | 0 to 100 000 calls a day | 50, 10, 500, 100 | `ai.limits` |
 
+Before version 0.1.0-rc.17 the default of `missing_days` was 30. The page saves the **Library** section
+whole, so an installation where an admin saved it before then, even for another field, keeps 30 until an
+admin changes it.
+
 When a change applies:
 
 - the times: at the next check of the scheduler, within 30 seconds, without a restart
   ([architecture.md](architecture.md#jobs));
-- `keep` at the next backup, `missing_days` at the next scan, `deezer.enabled` at the next request to
-  Deezer ([deezer.md](deezer.md));
+- `keep` at the next backup, `missing_days` at the next full scan, `deezer.enabled` at the next request
+  to Deezer ([deezer.md](deezer.md));
 - `openlibrary.enabled` at the next [Open Library](openlibrary.md) action,
 - `watch` at the next start of melodico: the file watcher reads it once ([scan.md](scan.md)). The page
   shows what the watcher does now next to the switch.
@@ -136,7 +140,7 @@ An admin also gets `admin` (null for everyone else):
 | --- | --- |
 | `music_dir`, `audiobooks_dir`, `data_dir` | `{"path", "state"}`, the state `readable`, `empty`, `not_found` or `unreadable`; null when not configured |
 | `data_used` | The bytes of the files in `data_dir`: database, caches, backups, exports. Only with `?data_used=true`, else null: it walks every file of the caches, so the settings page asks for it and the app shell, which reads this endpoint on every page, does not |
-| `watcher` | What the file watcher does now: `starting` (adding the watches), `running`, `off` (the setting `scan.watch`) or `failed` (it could not watch the folder, or went past `fs.inotify.max_user_watches`: the log says why); null without `music_dir` |
+| `watcher` | What the file watcher does now: `starting` (adding the watches), `running`, `waiting` (the folder is missing or empty, as when its disk is not mounted), `off` (the setting `scan.watch`) or `failed` (it could not watch the folder, or went past `fs.inotify.max_user_watches`: the log says why); null without `music_dir` |
 | `ffmpeg_path`, `encoders` | ffmpeg of the configuration and the encoders the transcodes use, empty when transcoding is off |
 | `metrics` | The address of the metrics, null when they are off |
 | `oidc` | `issuer_url` and `client_id` from the configuration, even before discovery, or null without OIDC. The client secret stays on the server. |

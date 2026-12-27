@@ -29,10 +29,30 @@ function spliced<E>(list: E[], at: number, count: number, items: E[] = []): E[] 
 /** A place in the queue: the same track can be there twice, each entry has its own key. */
 type Entry<T> = { key: number; track: T };
 
+/** The artist shuffle keeps apart: the first main one. */
+const artistOf = (entry: Entry<QueueTrack>) => entry.track.artists?.[0]?.id;
+
+/**
+ * Swaps an entry that follows one of the same artist with the next of another artist, while there is one.
+ * One pass: the entries between `i` and `next` are all of that artist, so `next` never goes back.
+ */
+function spread(list: Entry<QueueTrack>[]): void {
+  let next = 0;
+  for (let i = 1; i < list.length; i++) {
+    const artist = artistOf(list[i - 1]);
+    if (artist === undefined || artistOf(list[i]) !== artist) continue;
+    next = Math.max(next, i + 1);
+    while (next < list.length && artistOf(list[next]) === artist) next++;
+    if (next === list.length) return;
+    [list[i], list[next]] = [list[next], list[i]];
+  }
+}
+
 /**
  * The play queue of the web player: the tracks in the order they play, the current one,
  * shuffle and repeat. Disabled tracks stay in the queue but are skipped. Shuffle mixes the other
- * tracks after the current one and keeps the order it had, which turning it off brings back.
+ * tracks after the current one, the artists apart when it can, and keeps the order it had, which turning
+ * it off brings back.
  * See docs/streaming.md, "Queue".
  */
 export class Queue<T extends QueueTrack = QueueTrack> {
@@ -61,15 +81,30 @@ export class Queue<T extends QueueTrack = QueueTrack> {
   }
 
   /**
-   * Plays `tracks` from `start` (an album, a playlist, a list): the first playable track there or after.
-   * Without one the queue stays as it is, and the answer is null.
+   * Plays `tracks` in order, shuffle off, from `start` (an album, a playlist, a list): the first playable
+   * track there or after. Without one the queue and shuffle stay as they are, and the answer is null.
    */
   playNow(tracks: T[], start = 0): T | null {
     const at = tracks.findIndex((track, i) => i >= start && !track.disabled);
     if (at < 0) return null;
+    this.shuffle = false;
     this.#order = this.entries = tracks.map((track) => this.#entry(track));
     this.index = at;
-    if (this.shuffle) this.#mix();
+    return this.current;
+  }
+
+  /**
+   * "Casuale": plays `tracks` with shuffle on, from a playable one at random. Without one a toast says so,
+   * the queue and shuffle stay as they are, and the answer is null.
+   */
+  playShuffled(tracks: T[]): T | null {
+    const playable = tracks.flatMap((track, i) => (track.disabled ? [] : [i]));
+    if (!playable.length) {
+      toast(m.queue_shuffle_empty());
+      return null;
+    }
+    this.playNow(tracks, playable[Math.floor(this.#random() * playable.length)]);
+    this.setShuffle(true);
     return this.current;
   }
 
@@ -215,7 +250,10 @@ export class Queue<T extends QueueTrack = QueueTrack> {
     return null;
   }
 
-  /** Shuffle: the current entry first, the others mixed after it (Fisher-Yates). */
+  /**
+   * Shuffle: the current entry first, the others mixed after it (Fisher-Yates), then the artists apart.
+   * The disabled ones go last: they do not play, so they put no distance between two tracks.
+   */
   #mix(): void {
     this.#order = this.entries;
     const current = this.entries[this.index];
@@ -224,7 +262,10 @@ export class Queue<T extends QueueTrack = QueueTrack> {
       const j = Math.floor(this.#random() * (i + 1));
       [rest[i], rest[j]] = [rest[j], rest[i]];
     }
-    this.entries = current ? [current, ...rest] : rest;
+    const playable = rest.filter((e) => !e.track.disabled);
+    if (current) playable.unshift(current);
+    spread(playable);
+    this.entries = [...playable, ...rest.filter((e) => e.track.disabled)];
     this.index = current ? 0 : -1;
   }
 }

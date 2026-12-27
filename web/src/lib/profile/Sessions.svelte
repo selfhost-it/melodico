@@ -2,6 +2,7 @@
   import { createQuery } from '@tanstack/svelte-query';
   import { api, ApiError, keys, queryClient } from '../api';
   import Button from '../components/Button.svelte';
+  import { focusRow } from '../components/focus';
   import { toast } from '../components/toast.svelte';
   import { formatRelative } from '../i18n/format';
   import { m } from '../paraglide/messages';
@@ -19,6 +20,7 @@
     queryFn: async () => (await api.GET('/api/me/sessions')).data ?? []
   }));
   const sessions = $derived((devices.data ?? []).filter((d) => d.kind === 'session'));
+  let section = $state<HTMLElement>();
 
   const places = { home: m.session_home, away: m.session_away };
 
@@ -31,6 +33,7 @@
   }
 
   async function end(id: string, device: string) {
+    const row = sessions.filter((session) => !session.current).findIndex((s) => s.id === id);
     try {
       await api.DELETE('/api/me/sessions/{id}', { params: { path: { id } } });
       toast(m.session_revoked({ device }));
@@ -40,10 +43,11 @@
       if (status !== 404 && status !== 403) toast(m.session_revoke_failed({ device }));
     }
     await queryClient.invalidateQueries({ queryKey: keys.sessions });
+    await focusRow(section, row);
   }
 </script>
 
-<Section title={m.sessions_title()}>
+<Section bind:element={section} title={m.sessions_title()}>
   <PageState
     loading={devices.isPending}
     error={devices.isError}

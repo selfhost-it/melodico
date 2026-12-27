@@ -13,6 +13,7 @@ const states: Record<Folder['state'], () => string> = {
 const watcherStates: Record<components['schemas']['WatcherState'], () => string> = {
   starting: m.watcher_starting,
   running: m.watcher_running,
+  waiting: m.watcher_waiting,
   off: m.watcher_off,
   failed: m.watcher_failed
 };

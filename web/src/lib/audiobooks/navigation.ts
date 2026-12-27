@@ -5,6 +5,17 @@ export function chapterAt(detail: AudiobookDetail, position: number) {
   return detail.chapters.findLast((c) => c.start_ms <= position) ?? detail.chapters[0];
 }
 
+/** The same point in its file, which stays right when a scan changes the files before it. */
+export function pointInFile(detail: AudiobookDetail, position: number) {
+  const chapter = chapterAt(detail, position);
+  return (
+    chapter && {
+      id: chapter.file_id,
+      position_ms: position - chapter.start_ms + chapter.file_offset_ms
+    }
+  );
+}
+
 export type BookMove = 'back' | 'forward' | 'previous' | 'next';
 
 export function destination(

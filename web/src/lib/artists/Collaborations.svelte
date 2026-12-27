@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { menu, play } from '../actions/actions';
+  import { menu } from '../actions/actions';
+  import { playButton, playFrom, playOnClick } from '../actions/row';
   import type { components } from '../api/schema';
   import ContextMenu from '../components/ContextMenu.svelte';
   import Cover from '../components/Cover.svelte';
@@ -12,7 +13,8 @@
 
   /**
    * "Collaborazioni": the tracks where the artist is a guest, a main artist on an
-   * album of another artist, or a main artist with a guest, the newest first.
+   * album of another artist, or a main artist with a guest, the newest first. A click on one plays the
+   * list from there.
    */
   let { tracks, artist, me }: { tracks: Track[]; artist: number; me?: Me } = $props();
 </script>
@@ -20,20 +22,25 @@
 <section aria-labelledby="collab-title">
   <h2 id="collab-title">{m.artist_collabs()}</h2>
   <ul>
-    {#each tracks as track (track.id)}
+    {#each tracks as track, i (track.id)}
       {@const { kind, line } = collaboration(track, artist)}
+      {@const button = playButton(track)}
       <li>
         <ContextMenu {...menu({ kind: 'track', track }, me)}>
-          <div class="row">
+          <div
+            class="row"
+            class:off={button.off}
+            {...playOnClick(track, () => playFrom(tracks, i))}
+          >
             <span class="art">
               <Cover src={trackCover(track)} seed={track.album} />
               <button
                 type="button"
                 class="play"
-                aria-label={m.action_play({ title: track.title })}
-                onclick={() => void play({ kind: 'track', track })}
+                aria-label={button.label}
+                aria-disabled={button.off}
               >
-                <Icon name="play" size={16} />
+                <Icon name={button.icon} size={16} />
               </button>
             </span>
             <span class="text">
@@ -65,6 +72,11 @@
     min-height: 64px;
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-lg);
+  }
+
+  .row:not(.off) {
+    cursor: pointer;
+    user-select: none;
   }
 
   .row:hover,
@@ -116,6 +128,14 @@
 
   .title {
     font-weight: 600;
+  }
+
+  .off .title {
+    color: var(--text-subtle);
+  }
+
+  .off .play {
+    cursor: not-allowed;
   }
 
   .line {

@@ -82,7 +82,11 @@ it.each([0, 30_000])('replays the final track only once after %i ms', async (del
   end(0);
   const stale = ctx.buffers[1].onended!;
   const plays = current.plays;
-  if (!delay) player.onchange = () => player.toggle();
+  if (!delay)
+    player.onchange = () => {
+      player.onchange = undefined;
+      player.toggle();
+    };
   end(1);
   player.onchange = undefined;
   if (delay) {
@@ -98,7 +102,8 @@ it.each([0, 30_000])('replays the final track only once after %i ms', async (del
   expect(player.engine.state).toBe('loading');
   current.emit('playing');
   stale();
-  await vi.advanceTimersByTimeAsync(10_000);
+  // Longer than the track, shorter than the silence of a stream that broke.
+  await vi.advanceTimersByTimeAsync(9000);
   current.at(1.25);
   expect(player.engine.position).toBe(1.25);
   expect(player.engine.state).toBe('playing');
@@ -145,7 +150,7 @@ async function replayAfterQualityChange() {
   expect(focus.plays).toBe(gestures + 1);
   expect(fetch.mock.calls.at(-1)).toEqual([
     expect.stringContaining('/8/stream?quality=128'),
-    { method: 'HEAD' }
+    expect.objectContaining({ method: 'HEAD' })
   ]);
   const answer = async (kind = 'mp3_128') => {
     head.resolve(new Response(null, { headers: { 'X-Melodico-Stream': kind } }));
@@ -199,15 +204,15 @@ it('ignores a replay header after a new track takes over', async () => {
 const streamHeader = (kind: string) =>
   new Response(null, { headers: { 'X-Melodico-Stream': kind } });
 
-it('retries a replay HEAD network failure once at the selected quality', async () => {
+it('asks again after a replay HEAD network failure, at the selected quality', async () => {
   const { player, current, plays, head, fetch, raise } = await replayAfterQualityChange();
   fetch.mockResolvedValueOnce(streamHeader('mp3_128'));
   raise();
   head.reject(new TypeError('offline'));
   await vi.advanceTimersByTimeAsync(10);
   expect(fetch.mock.calls.slice(2)).toEqual([
-    [expect.stringContaining('quality=128'), { method: 'HEAD' }],
-    [expect.stringContaining('quality=128'), { method: 'HEAD' }]
+    [expect.stringContaining('quality=128'), expect.objectContaining({ method: 'HEAD' })],
+    [expect.stringContaining('quality=128'), { signal: expect.any(AbortSignal) }]
   ]);
   expect(current.src).toContain('quality=128');
   expect(current.src.endsWith('&offset=3.500')).toBe(true);
@@ -217,16 +222,17 @@ it('retries a replay HEAD network failure once at the selected quality', async (
   player.engine.dispose();
 });
 
-it.each(['offline', 'missing', 'refused'])(
+it.each(['missing', 'refused'])(
   'keeps the position after a failed replay HEAD (%s) and lets Play retry',
   async (failure) => {
     const { player, current, plays, head, fetch } = await replayAfterQualityChange();
-    if (failure === 'offline') {
-      fetch.mockRejectedValueOnce(new TypeError('offline'));
-      head.reject(new TypeError('offline'));
-    } else head.resolve(new Response(null, { status: failure === 'missing' ? 200 : 403 }));
+    const refusal = { error: { code: 'forbidden_library', message: '' } };
+    const answer =
+      failure === 'missing' ? new Response(null) : Response.json(refusal, { status: 403 });
+    fetch.mockResolvedValueOnce(answer);
+    head.resolve(answer);
     await vi.advanceTimersByTimeAsync(10);
-    expect(fetch).toHaveBeenCalledTimes(failure === 'offline' ? 4 : 3);
+    expect(fetch).toHaveBeenCalledTimes(4);
     expect(current.src).toBe('');
     expect(current.plays).toBe(plays);
     expect(player.engine.position).toBe(3.5);
@@ -297,8 +303,9 @@ it.each(['ended', 'error'])('drops unused decoded data on a terminal element %s'
   const { player, elements, cached } = await decoding();
   expect(cached(first.id)).toBeDefined();
   player.remove(1);
-  if (event === 'error') elements[0].fail(4);
+  if (event === 'error') elements[0].fail(3);
   else elements[0].emit('ended');
+  await vi.advanceTimersByTimeAsync(0);
   expect(player.engine.state).toBe(event === 'error' ? 'error' : 'idle');
   expect(player.engine.track?.id).toBe(first.id);
   expect(cached(first.id)).toBeUndefined();

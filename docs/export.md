@@ -50,8 +50,8 @@ Each kind of user data has its section, with the tables it covers:
 | `radio_stations` | personal stations: `id`, `owner_id`, `name`, `url`, `homepage`, `logo`, `published`, `created_at` |
 | `radio_favorites` | per user: `station` (radio-browser `uuid` or the id of a personal station), `position`, `created_at` |
 | `radio_history` | one row per start of a station: `user_id`, `station`, `started_at` |
-| `audiobook_progress` | per user and book, including title, zero-based chapter, absolute position in milliseconds, start and update times (Unix seconds), and finished (1 or 0) |
-| `audiobook_bookmarks` | bookmark id, user and book ids, title, zero-based chapter, absolute position in milliseconds, optional note and creation time (Unix seconds) |
+| `audiobook_progress` | per user and book, including title, zero-based chapter, absolute position in milliseconds, start and update times (Unix seconds), and finished (1 or 0). The position is the one saved: past the end of a book with missing files |
+| `audiobook_bookmarks` | bookmark id, user and book ids, title, zero-based chapter, absolute position in milliseconds, optional note and creation time (Unix seconds). The position is the one saved, as in `audiobook_progress` |
 | `audiobook_imports` | one object per imported book with `book_id`, local `title`, `provider`, provider ids `work_id` and optional `edition_id`, `mode`, `use_cover` (1 or 0), `user_id` and `imported_at` (Unix seconds). Shared catalog records and artwork stay out of the export |
 | `audiobook_favorites` | user and book ids, title and creation time (Unix seconds) |
 | `audiobook_ratings` | user and book ids, title, rating (1 to 5) and last update (Unix seconds) |

@@ -6,7 +6,6 @@ import { Player } from '../player/player.svelte';
 import { BookPreferences } from './book-prefs';
 import { setup } from './fake-book-player';
 import { connectBook } from './player.svelte';
-import { destination } from './navigation';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -54,7 +53,7 @@ it('replays an automatically finished book from zero but honors an explicit posi
 });
 
 it('changes file at the boundary, uses offset on transcodes and finishes', async () => {
-  const { player, detail, media, save } = setup(false, 'mp3');
+  const { player, detail, media, saves } = setup(false, 'mp3');
   player.play(detail, 0);
   media.emit('playing');
   media.emit('ended');
@@ -69,7 +68,7 @@ it('changes file at the boundary, uses offset on transcodes and finishes', async
   media.emit('ended');
   expect(player.playing).toBe(false);
   await player.stop();
-  expect(save).toHaveBeenLastCalledWith(3, 20000, false, expect.any(AbortSignal));
+  expect(saves().at(-1)?.[0]).toBe(20000);
 });
 
 it('pauses music without moving its queue, index or playback position', async () => {
@@ -99,6 +98,10 @@ it('pauses music without moving its queue, index or playback position', async ()
     expect(music.queue.tracks.map((t) => t.id)).toEqual([1, 2]);
     expect(music.queue.index).toBe(1);
     expect(music.engine.position).toBe(16);
+    // With the music still, too, a "Casuale" waiting for its tracks gives way to the book.
+    const { turns } = music;
+    player.play(detail, 0);
+    expect(music.turns).toBe(turns + 1);
   } finally {
     disconnect();
   }
@@ -140,7 +143,7 @@ it('preserves pitch and speed on a seek, new file and resume, resetting on revoc
 it.each([true, false])(
   'moves by book time across chapters and clamps skips (single %s)',
   async (single) => {
-    const { player, detail, media, save } = setup(single);
+    const { player, detail, media, saves } = setup(single);
     detail.book.duration_ms = 70000;
     detail.chapters[1].end_ms = 70000;
     player.play(detail, 0);
@@ -163,7 +166,7 @@ it.each([true, false])(
     player.move('forward');
     expect(player.playing).toBe(false);
     await player.stop();
-    expect(save).toHaveBeenLastCalledWith(3, 70000, false, expect.any(AbortSignal));
+    expect(saves().at(-1)).toEqual([70000, false, false]);
   }
 );
 
@@ -218,19 +221,20 @@ it('hands the media keys and keyboard back to the same queue after the book clos
   disconnect();
 });
 
-it('keeps an explicit skip or bookmark at the end paused, but permits replay', async () => {
-  const { player, media, detail, save } = setup();
-  const end = destination(detail, detail.book.progress!.position_ms, 'forward');
-  player.play(detail, end);
+it('keeps a skip to the end paused, and a return to it, but permits replay', async () => {
+  const { player, media, detail, remote, saves } = setup();
+  player.play(detail);
+  player.move('forward');
   await player.settled();
   expect(player.position).toBe(detail.book.duration_ms);
   expect(player.playing).toBe(false);
   expect(media.plays).toBe(0);
-  expect(save).toHaveBeenCalledWith(3, 20000, false, expect.any(AbortSignal));
+  expect(saves()).toEqual([[20000, false, false]]);
+  const finished = { ...detail, book: { ...detail.book, progress: { ...remote } } };
   await player.resume();
   expect(player.position).toBe(0);
   expect(media.plays).toBe(1);
-  player.play(detail, detail.book.duration_ms);
+  player.play(finished, detail.book.duration_ms);
   expect(player.position).toBe(20000);
   expect(player.playing).toBe(false);
   await player.stop();

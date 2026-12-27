@@ -29,6 +29,8 @@ export type Audiobook = {
   status: 'not_started' | 'in_progress' | 'finished';
   progress: AudiobookProgress | null;
 };
+/** A point in one file of a book. */
+export type AudiobookFilePosition = { id: number; position_ms: number };
 export type AudiobookChapter = {
   idx: number;
   title: string;

@@ -3,14 +3,15 @@ mod covers;
 
 use std::borrow::Cow;
 use std::path::Path;
+use std::time::Duration;
 
 use sqlx::migrate::{Migration, MigrationType, Migrator};
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{AssertSqlSafe, SqlSafeStr, SqlitePool};
 
 use super::MIGRATOR;
-use crate::db::Db;
 use crate::db::testing::{LIBRARY, temp_db};
+use crate::db::{Db, FILE};
 
 /// Migrations 1 to `last`, each creating the table `t<version>`.
 fn migrations(last: i64) -> Migrator {
@@ -141,6 +142,24 @@ async fn a_start_stopped_before_the_sort_keys_are_written_writes_them_at_the_nex
     MIGRATOR.run(db.write()).await.unwrap();
     db.close().await;
     assert_sort_keys_folded(dir.path()).await;
+}
+
+#[tokio::test]
+async fn a_start_waits_for_another_process_that_writes_before_the_sort_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = before_the_sort_keys(dir.path()).await;
+    MIGRATOR.run(db.write()).await.unwrap();
+    db.close().await;
+    let options = SqliteConnectOptions::new().filename(dir.path().join(FILE));
+    let other = SqlitePool::connect_with(options).await.unwrap();
+    let writing = other.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    let mut start = Box::pin(assert_sort_keys_folded(dir.path()));
+    tokio::select! {
+        () = &mut start => panic!("the start does not wait"),
+        () = tokio::time::sleep(Duration::from_millis(500)) => {}
+    }
+    writing.commit().await.unwrap();
+    start.await;
 }
 
 #[tokio::test]

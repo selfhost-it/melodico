@@ -1,23 +1,21 @@
 <script lang="ts">
   import { m } from '../paraglide/messages';
+  import type { Playlist } from '../playlists/queries';
   import { ruleText } from './labels';
-  import { artistNamesQuery, genresQuery } from './queries';
-  import type { SmartRules } from './rules';
 
   /** The rules of a smart playlist on its page: "Voto" "almeno 4 stelle". */
-  let { smart }: { smart: SmartRules } = $props();
+  let { playlist }: { playlist: Playlist } = $props();
 
-  const genres = genresQuery();
-  const artists = artistNamesQuery(() => smart.rules.some((r) => r.field === 'artist'));
+  const rules = $derived(playlist.smart?.rules ?? []);
   const names = $derived({
-    genres: new Map((genres.data ?? []).map((g) => [g.id, g.name])),
-    artists: new Map((artists.data ?? []).map((a) => [a.id, a.name]))
+    genres: new Map(playlist.rule_genres.map((g) => [g.id, g.name])),
+    artists: new Map(playlist.rule_artists.map((a) => [a.id, a.name]))
   });
 </script>
 
-{#if smart.rules.length}
+{#if rules.length}
   <ul class="rules" aria-label={m.page_playlist_rules()}>
-    {#each smart.rules as rule, i (i)}
+    {#each rules as rule, i (i)}
       {@const text = ruleText(rule, names)}
       <li><span class="field">{text.field}</span> {text.value}</li>
     {/each}

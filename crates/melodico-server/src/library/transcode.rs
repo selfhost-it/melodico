@@ -9,7 +9,7 @@ use axum::body::{Body, Bytes};
 use axum::http::header::{ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, RETRY_AFTER};
 use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use futures_util::{Stream, StreamExt};
+use futures_util::{Stream, StreamExt, stream};
 use melodico_core::access;
 use melodico_core::metrics::metrics;
 use melodico_media::original::CHUNK;
@@ -161,12 +161,29 @@ pub(crate) async fn send(
     });
     // Cut after the padding: a server that stops ends the answer short, not with zeros.
     let body = match length {
-        Some(length) => {
-            Body::from_stream(exactly(chunks, length).take_until(stopping.cancelled_owned()))
-        }
-        None => Body::from_stream(chunks.take_until(stopping.cancelled_owned())),
+        Some(length) => Body::from_stream(until(stopping, exactly(chunks, length))),
+        None => Body::from_stream(until(stopping, chunks)),
     };
     Ok(answer(profile, duration_ms, length, body))
+}
+
+/// `chunks` until `stopping`, then an error: without a length, a plain end would tell the client that
+/// the track is over.
+fn until<S>(
+    stopping: CancellationToken,
+    chunks: S,
+) -> impl Stream<Item = io::Result<Bytes>> + Send + 'static
+where
+    S: Stream<Item = io::Result<Bytes>> + Send + 'static,
+{
+    let stopped = stopping.clone();
+    let end = stream::once(async move {
+        if stopped.is_cancelled() {
+            return Err(io::Error::other("the server is stopping"));
+        }
+        Ok(Bytes::new())
+    });
+    chunks.take_until(stopping.cancelled_owned()).chain(end)
 }
 
 /// The answer of a transcode in `profile` of a track of `duration_ms`, with `body` and, given a
@@ -192,22 +209,25 @@ pub(crate) fn answer(
     response
 }
 
-/// The length of a transcode in `profile` of a track of `duration_ms` from `offset` seconds, as
-/// its bit rate tells it: Subsonic `estimateContentLength`.
+/// The length of a transcode in `profile` of a track of `duration_ms` from `offset` seconds, for
+/// Subsonic `estimateContentLength`: in MP3 as its bit rate tells it and half a second more, since the
+/// encoder starts a little late; none in Opus, whose bit rate goes far from the nominal one.
 #[allow(
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "a duration in ms and a length in bytes are far below 2^52; the length is 0 or more"
 )]
-pub(crate) fn estimate(profile: Profile, duration_ms: i64, offset: f64) -> u64 {
+pub(crate) fn estimate(profile: Profile, duration_ms: i64, offset: f64) -> Option<u64> {
     let kbps = match profile {
         Profile::Mp3_320 => 320.0,
-        Profile::Mp3_128 | Profile::Opus128(_) => 128.0,
+        Profile::Mp3_128 => 128.0,
+        Profile::Opus128(_) => return None,
     };
-    let seconds = (duration_ms as f64 / 1000.0 - offset).max(0.0);
+    let left = duration_ms as f64 / 1000.0 - offset;
+    let seconds = if left > 0.0 { left + 0.5 } else { 0.0 };
     // 1 kbit/s is 125 bytes a second.
-    (seconds * kbps * 125.0).round() as u64
+    Some((seconds * kbps * 125.0).round() as u64)
 }
 
 /// `chunks` cut or padded with zeros to exactly `length` bytes, the `Content-Length` of an
@@ -219,7 +239,7 @@ where
 {
     // Fused: polled again after its end, it ends again.
     let state = (Box::pin(chunks.fuse()), length);
-    futures_util::stream::unfold(state, |(mut chunks, left)| async move {
+    stream::unfold(state, |(mut chunks, left)| async move {
         if left == 0 {
             return None;
         }

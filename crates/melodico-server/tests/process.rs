@@ -81,6 +81,33 @@ fn text_logs_have_no_colour_codes_outside_a_terminal() {
     assert!(!logs.contains('\x1b'), "{logs:?}");
 }
 
+/// One warning names the variables that set no key, without their values: a mistyped one can hold a secret.
+#[test]
+fn unknown_variables_are_named_in_one_warning() {
+    let mut server = Server::start(&[
+        ("MELODICO_COLOUR", "s3cret-red"),
+        ("MELODICO_PUBLICURL", "s3cret-url"),
+        ("MELODICO_EMPTY", ""),
+    ]);
+    assert!(server.stop().success());
+    let logs = server.logs();
+    let named: Vec<&str> = logs
+        .lines()
+        .filter(|line| line.contains("MELODICO_COLOUR") || line.contains("MELODICO_PUBLICURL"))
+        .collect();
+    let [line] = named[..] else {
+        panic!("not one line: {logs}")
+    };
+    assert!(
+        ["WARN", "MELODICO_COLOUR", "MELODICO_PUBLICURL"]
+            .iter()
+            .all(|text| line.contains(text)),
+        "{line}"
+    );
+    assert!(!logs.contains("s3cret"), "{logs}");
+    assert!(!logs.contains("MELODICO_EMPTY"), "{logs}");
+}
+
 /// the signal handlers are there before the port opens, so a SIGTERM at once stops the
 /// server cleanly instead of killing it.
 #[test]

@@ -193,6 +193,36 @@ async fn ordered(
         .collect()
 }
 
+/// As [`evaluate`], with at most `count` tracks drawn at random from the whole playlist, within its
+/// limit, without the ones `reader` disabled; they come in the order of the playlist.
+pub(super) async fn draw(
+    db: &Db,
+    ctx: Context,
+    smart: &Checked,
+    reader: i64,
+    count: i64,
+) -> Result<Outcome, Error> {
+    let mut q = QueryBuilder::new("SELECT t.id, 0");
+    push_pool(&mut q, ctx.owner);
+    q.push(" AND t.id IN (SELECT id FROM (SELECT t.id, 0");
+    push_pool(&mut q, ctx.owner);
+    push_match(&mut q, smart.matching, &smart.conds, ctx.now);
+    if let Some(limit) = smart.limit {
+        push_order(&mut q, smart.order, ctx.seed);
+        q.push(" LIMIT ").push_bind(i64::from(limit));
+    }
+    q.push(") WHERE id NOT IN (SELECT track_id FROM disabled_tracks WHERE user_id = ")
+        .push_bind(reader)
+        .push(") ORDER BY random() LIMIT ")
+        .push_bind(count)
+        .push(")");
+    push_order(&mut q, smart.order, ctx.seed);
+    let (counts, ids) = tokio::try_join!(evaluate(db, ctx, smart, 0, 0), async {
+        Ok(q.build_query_scalar().fetch_all(db.read()).await?)
+    })?;
+    Ok(Outcome { ids, ..counts })
+}
+
 /// The tracks `ids` as `reader` sees them, in that order; a track gone meanwhile is left out.
 pub async fn tracks(db: &Db, reader: i64, ids: &[i64]) -> Result<Vec<Track>, Error> {
     let mut q = QueryBuilder::new("");

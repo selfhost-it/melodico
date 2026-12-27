@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
-use melodico_core::config::Config;
+use melodico_core::config::{Config, unknown_variables};
 use melodico_core::crypto::MasterKey;
 use melodico_core::db::{CHECKPOINT_PERIOD, Db};
 use melodico_core::events::Events;
@@ -85,7 +85,13 @@ fn main() -> ExitCode {
     }
     let config = match Config::load(cli.config.as_deref()) {
         Ok(config) => config,
-        Err(e) => return fail(&format!("configuration: {e}")),
+        Err(e) => {
+            // Not in the health check, which a container runs every 30 seconds.
+            if !matches!(command, Command::Healthcheck) {
+                print_unknown_variables();
+            }
+            return fail(&format!("configuration: {e}"));
+        }
     };
     match command {
         Command::Serve => serve(&config),
@@ -94,16 +100,19 @@ fn main() -> ExitCode {
         ))),
         Command::Config {
             command: ConfigCommand::Check,
-        } => match melodico_server::logging::filter(&config.log) {
-            Ok(_) => {
-                print!(
-                    "{}",
-                    toml::to_string(&config).expect("the configuration serializes")
-                );
-                ExitCode::SUCCESS
+        } => {
+            print_unknown_variables();
+            match melodico_server::logging::filter(&config.log) {
+                Ok(_) => {
+                    print!(
+                        "{}",
+                        toml::to_string(&config).expect("the configuration serializes")
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(&format!("configuration: {e}")),
             }
-            Err(e) => fail(&format!("configuration: {e}")),
-        },
+        }
         Command::Version | Command::Openapi => unreachable!("handled above"),
     }
 }
@@ -111,6 +120,14 @@ fn main() -> ExitCode {
 fn fail(message: &str) -> ExitCode {
     eprintln!("melodico: {message}");
     ExitCode::FAILURE
+}
+
+/// Names on stderr the variables that set no key, where no log does: in `config check`, and when a wrong
+/// configuration stops the start, since the missing key can be the one of a mistyped variable.
+fn print_unknown_variables() {
+    if let Some(warning) = unknown_variables() {
+        eprintln!("melodico: {warning}");
+    }
 }
 
 /// The listener of the server, and that of the metrics on an address of their own when they are
@@ -285,7 +302,11 @@ fn prepare(config: &Config) -> Result<(Arc<Site>, Oidc, MasterKey, StopSignals, 
     // What melodico creates is open only to its user: the database, its snapshots, the master key.
     rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o077));
     if let Err(e) = melodico_server::logging::init(&config.log) {
+        print_unknown_variables();
         return Err(fail(&format!("configuration: {e}")));
+    }
+    if let Some(warning) = unknown_variables() {
+        tracing::warn!("{warning}");
     }
     // Before anything listens: from then on SIGTERM and SIGINT stop the server cleanly.
     let signals = stop_signals().map_err(|e| {

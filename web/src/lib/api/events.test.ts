@@ -66,14 +66,18 @@ describe('connectEvents', () => {
   });
 
   it('makes the library queries stale on library.changed, and no other', () => {
+    client.setQueryData(keys.radio, 'data');
     last().onopen?.();
-    last().emit('library.changed');
-    expect(stale([...keys.albums, 1])).toBe(true);
-    vi.runOnlyPendingTimers();
-    expect(stale([...keys.tracks, { sort: 'title' }])).toBe(true);
-    expect(stale(keys.playlists)).toBe(false);
     last().emit('playlist.changed');
     expect(stale(keys.playlists)).toBe(true);
+    client.setQueryData(keys.playlists, 'data');
+    last().emit('library.changed');
+    expect(stale([...keys.albums, 1])).toBe(true);
+    // Tracks that go missing or come back change the open playlists too.
+    expect(stale(keys.playlists)).toBe(true);
+    vi.runOnlyPendingTimers();
+    expect(stale([...keys.tracks, { sort: 'title' }])).toBe(true);
+    expect(stale(keys.radio)).toBe(false);
   });
 
   it('reloads an open view on library.changed', async () => {
@@ -141,10 +145,11 @@ describe('connectEvents', () => {
     client.setQueryData(list, 'data');
     last().emit('job.finished', { id: 5, kind: 'backup', state: 'done' });
     expect(stale(list)).toBe(false);
+    expect(stale(keys.playlists)).toBe(false);
     last().emit('job.finished', { id: 6, kind: 'scan', state: 'cancelled' });
     expect(stale(list)).toBe(true);
     expect(stale([...keys.albums, 1])).toBe(true);
-    expect(stale(keys.playlists)).toBe(false);
+    expect(stale(keys.playlists)).toBe(true);
   });
 
   it('keeps how a job ended, and reloads the radio after a new catalog', () => {
@@ -160,23 +165,27 @@ describe('connectEvents', () => {
     expect(stale(overview)).toBe(true);
   });
 
-  it('tells about an unmounted music folder until a scan ends well', () => {
+  it('tells about an unmounted music folder until a full scan ends well', () => {
     last().onopen?.();
     last().emit('library.unmounted', { reason: 'empty', missing: 0, known: 12 });
     expect(live.unmounted).toBe(true);
-    last().emit('job.finished', { id: 8, kind: 'scan', state: 'failed' });
-    expect(live.unmounted).toBe(true);
+    // A scan of some folders does not see whether the others are back.
     last().emit('job.finished', { id: 9, kind: 'scan', state: 'done' });
+    expect(live.unmounted).toBe(true);
+    last().emit('library.mounted');
     expect(live.unmounted).toBe(false);
   });
 
-  it('forgets the progress of the jobs when it connects again', () => {
+  it('forgets the running jobs and the unmounted folder when it connects again', () => {
     last().onopen?.();
     last().emit('job.progress', { id: 7, kind: 'scan', percent: 10 });
+    last().emit('library.unmounted', { reason: 'empty', missing: 0, known: 12 });
     last().onerror?.();
     vi.advanceTimersByTime(FIRST_DELAY);
+    expect(live.unmounted).toBe(true);
     last().onopen?.();
     expect(live.jobs).toEqual({});
+    expect(live.unmounted).toBe(false);
   });
 
   it('tells each loss of the stream before it connects again, so the caller can check the session', () => {

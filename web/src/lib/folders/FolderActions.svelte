@@ -7,6 +7,7 @@
   import { m } from '../paraglide/messages';
   import { appPlayer } from '../player/app';
   import type { QueueTrack } from '../player/queue.svelte';
+  import { given, startTracks } from '../player/start';
   import { scanKey } from '../shell/session';
 
   /**
@@ -43,16 +44,12 @@
     return all;
   }
 
-  /** Hands every track below the folder to `use`; a toast says when they cannot be read. */
-  async function withTracks(use: (tracks: QueueTrack[]) => void) {
-    let all: QueueTrack[];
-    try {
-      all = await tracks();
-    } catch (e) {
-      if (!(e instanceof ApiError && e.status === 403)) toast(m.folders_tracks_failed({ name }));
-      return;
-    }
-    use(all);
+  /** The tracks; undefined when they cannot be read, and a toast says so. */
+  const read = () => given(tracks(), m.folders_tracks_failed({ name }));
+
+  async function enqueue() {
+    const all = await read();
+    if (all) appPlayer().add(all, name);
   }
 
   async function rescan() {
@@ -74,7 +71,7 @@
       variant="primary"
       icon="play"
       label={m.folders_play_label({ name })}
-      onclick={() => withTracks((all) => appPlayer().play(all))}
+      onclick={() => void startTracks(read())}
     >
       {m.folders_play()}
     </Button>
@@ -82,7 +79,7 @@
       variant="secondary"
       icon="plus"
       label={m.folders_enqueue_label({ name })}
-      onclick={() => withTracks((all) => appPlayer().add(all, name))}
+      onclick={() => void enqueue()}
     >
       {m.folders_enqueue()}
     </Button>

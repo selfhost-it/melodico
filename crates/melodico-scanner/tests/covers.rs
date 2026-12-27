@@ -328,6 +328,44 @@ async fn a_cancelled_partial_cover_update_resumes_only_in_its_folder() {
 }
 
 #[tokio::test]
+async fn a_cover_that_could_not_be_read_is_chosen_again_at_the_next_scan() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let lib = Lib::new().await;
+    track(&lib, "A/01.flac", Some("#a02020"));
+    track(&lib, "A/02.flac", None);
+    track(&lib, "B/01.flac", None);
+    lib.scan().await;
+    let before = cover(&lib, "A").await;
+    assert_eq!(before.0, "embedded");
+
+    let hash = image(&lib, "B/cover.jpg", "#20a020");
+    let files = [lib.path("A/01.flac"), lib.path("B/cover.jpg")];
+    let mode = |bits: u32| {
+        for file in &files {
+            fs::set_permissions(file, fs::Permissions::from_mode(bits)).unwrap();
+        }
+    };
+    mode(0o000);
+    if fs::read(&files[0]).is_ok() {
+        return; // root reads every file
+    }
+    // Another track changed: the cover of A is chosen again too.
+    lib.retag("A/02.flac", &tags("Due", "Pittori", "Quadri"));
+    lib.scan().await;
+    let unstamped =
+        "SELECT COUNT(*) FROM albums WHERE json_extract(file_values, '$.cover_stamp') IS NULL";
+    let during = (cover(&lib, "A").await, lib.count(unstamped).await);
+    mode(0o644);
+    lib.scan().await;
+    assert_eq!(cover(&lib, "A").await, before);
+    assert_eq!(cover(&lib, "B").await.2, Some(hash));
+    assert_eq!(lib.count(unstamped).await, 0);
+    // Meanwhile A kept its cover, and both albums waited for another choice.
+    assert_eq!(during, (before, 2));
+}
+
+#[tokio::test]
 async fn an_unreadable_subfolder_keeps_its_tracks_and_recovers_its_cover() {
     use std::os::unix::fs::PermissionsExt;
 

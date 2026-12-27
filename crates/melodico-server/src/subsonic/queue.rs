@@ -91,6 +91,9 @@ pub(super) async fn save(
         track_ids,
         current_index,
         position_ms,
+        client_id: None,
+        sequence: None,
+        automatic: false,
     };
     queue::save(&state.db, user, &new, client).await?;
     Ok(Payload::new())

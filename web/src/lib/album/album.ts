@@ -2,7 +2,6 @@ import type { components } from '../api/schema';
 import { numberFormat } from '../i18n/format';
 import { m } from '../paraglide/messages';
 import { getLocale, type Locale } from '../paraglide/runtime';
-import type { QueueTrack } from '../player/queue.svelte';
 
 export type Album = components['schemas']['AlbumPage'];
 
@@ -22,12 +21,6 @@ export function formatAverage(
     minimumFractionDigits: 1,
     maximumFractionDigits: 1
   }).format(value);
-}
-
-/** Where "Casuale" starts: a playable track drawn by `random` (0 to 1); 0 when none is playable. */
-export function shuffleStart(tracks: QueueTrack[], random: () => number = Math.random): number {
-  const playable = tracks.flatMap((track, i) => (track.disabled ? [] : [i]));
-  return playable[Math.floor(random() * playable.length)] ?? 0;
 }
 
 /**

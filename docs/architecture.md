@@ -164,6 +164,7 @@ server's `events` module):
 | `playlist.changed` | `id` of the playlist ([playlists.md](playlists.md)) | Its owner; everyone while it is shared |
 | `nowplaying.changed` | `entries`: who plays what now, each with `user_id`, `track_id`, `state` (`playing`, `paused`), `position_ms`, `client`, `updated_at` ([library-api.md](library-api.md#now-playing)) | Admins |
 | `library.unmounted` | A scan stopped: `reason` (`missing`, `empty`, `too_many_missing`), `missing`, `known` ([scan.md](scan.md)) | Admins |
+| `library.mounted` | `{}`: a scan of the whole music folder ended well, so the warning of `library.unmounted` is over | Admins |
 | `audiobooks.unmounted` | An audiobook scan stopped with the same reason and counts as the music guard ([scan.md](scan.md)) | Admins |
 | `radio.title` | The title on air | The listeners of that station |
 | `userdata.changed` | A change to the user's data carries `kind`, `id` and either `rating` or `favorite` (both include `kind` = `audiobook`), or `disabled` for tracks ([library-api.md](library-api.md)) | That user |

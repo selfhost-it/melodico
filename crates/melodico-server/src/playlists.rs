@@ -95,6 +95,10 @@ pub(crate) struct Window {
     offset: i64,
     #[serde(default = "page")]
     limit: i64,
+    /// Draws the tracks at random from the whole smart playlist, for "Shuffle", without those the
+    /// user disabled; `offset` does not count.
+    #[serde(default)]
+    random: bool,
 }
 
 fn page() -> i64 {
@@ -160,7 +164,7 @@ pub(crate) async fn show(
     if window.offset < 0 || !(1..=500).contains(&window.limit) {
         return Err(Error::Invalid("offset is 0 or more, limit goes from 1 to 500").into());
     }
-    let (offset, limit) = (window.offset, window.limit);
+    let (offset, limit) = ((!window.random).then_some(window.offset), window.limit);
     Ok(Json(
         playlists::page(&state.db, user.user_id, id, offset, limit).await?,
     ))

@@ -98,6 +98,10 @@ Any reverse proxy works if it:
 - sends the requests of the whole domain to melodico, with the path unchanged;
 - does not buffer the answers: the live events (`/api/events`) and the streams must reach the browser as
   they come. With nginx, `proxy_buffering off;` in the `location` of melodico;
+- speaks HTTP/1.1 to melodico. Over HTTP/1.0 a transcode cut by a restart of melodico looks whole
+  ([streaming.md](../streaming.md#the-end-of-a-transcode)): the player skips the rest of the track, or
+  marks the audiobook as finished. nginx before 1.29.7 speaks HTTP/1.0 by default: add
+  `proxy_http_version 1.1;` to the same `location`;
 - sets `X-Forwarded-For`;
 - leaves `Cache-Control` and `ETag` as melodico sends them;
 - keeps a quiet connection open for at least 30 seconds: the event stream stays open as long as the page,

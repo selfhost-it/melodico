@@ -9,7 +9,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use common::TestApp;
+use common::{Launch, TestApp};
 use reqwest::header::{ACCEPT_RANGES, CONTENT_TYPE, RETRY_AFTER};
 use serde_json::Value;
 
@@ -107,6 +107,42 @@ async fn beyond_the_limit_the_answer_is_503_with_retry_after() {
     assert_eq!(header(&original, CONTENT_TYPE), "audio/flac");
     let unknown = get(&client, &app, "quality=256").await;
     assert_eq!(unknown.status(), 400);
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn each_listener_and_the_server_have_their_limit_and_a_slot_left_serves_the_next() {
+    // Four slots, two of them for one listener at most.
+    let app = TestApp::launch(Launch {
+        slots: 4,
+        ..Launch::default()
+    })
+    .await;
+    marker::library(&app).await;
+    let (_, anna) = app.user("anna", "listener").await;
+    let (_, bruno) = app.user("bruno", "listener").await;
+    let (_, carla) = app.user("carla", "listener").await;
+    let start = async |client| {
+        let stream = get(client, &app, "quality=320").await;
+        assert_eq!(stream.status(), 200);
+        stream
+    };
+    let refused = async |client| {
+        let answer = get(client, &app, "quality=320").await;
+        assert_eq!(answer.status(), 503);
+        assert_eq!(header(&answer, RETRY_AFTER), "5");
+    };
+    let annas = [start(&anna).await, start(&anna).await];
+    refused(&anna).await;
+    let brunos = [start(&bruno).await, start(&bruno).await];
+    refused(&carla).await;
+
+    drop(annas);
+    // The last 40 s, to the end: 640 kB at 128 kbit/s.
+    let last = get(&carla, &app, "quality=128&offset=500").await;
+    assert_eq!(last.status(), 200);
+    assert!(last.bytes().await.unwrap().len() >= 640_000);
+    drop(brunos);
     app.stop().await;
 }
 

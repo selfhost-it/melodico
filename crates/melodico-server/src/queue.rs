@@ -27,15 +27,16 @@ pub(crate) async fn get(
     Ok(Json(queue::load(&state.db, user.user_id).await?))
 }
 
-/// `PUT /api/me/queue`: replaces the saved queue. A `current_index` outside the tracks, or a
-/// negative position, is a 422 `invalid_request`.
+/// `PUT /api/me/queue`: replaces the saved queue, unless the save is `automatic` and another device
+/// changed the queue last. A `current_index` outside the tracks, or a negative position, is a 422
+/// `invalid_request`.
 #[utoipa::path(
     put,
     path = "/api/me/queue",
     operation_id = "queue_put",
     tag = "me",
     request_body = NewQueue,
-    responses((status = 204, description = "Saved"))
+    responses((status = 204, description = "Saved, or ignored"))
 )]
 pub(crate) async fn put(
     user: CurrentUser,
@@ -53,7 +54,7 @@ pub(crate) async fn put(
     operation_id = "queue_beacon",
     tag = "me",
     request_body = NewQueue,
-    responses((status = 204, description = "Saved"))
+    responses((status = 204, description = "Saved, or ignored"))
 )]
 pub(crate) async fn beacon(
     user: CurrentUser,

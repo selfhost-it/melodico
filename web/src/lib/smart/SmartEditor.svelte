@@ -68,8 +68,12 @@
     new Map(preview.data?.keys.map((k, i): [number, number] => [k, preview.data!.hits[i]]))
   );
 
-  const named = (list: { id: number; name: string }[] | undefined) =>
-    (list ?? []).map(({ id, name }) => ({ id, name }));
+  type Named = { id: number; name: string };
+  /** The choices of `list`, and those of the rules it lacks: a genre or an artist without tracks now. */
+  const named = (list: Named[] = [], ruled: Named[] = []) => [
+    ...list.map(({ id, name }) => ({ id, name })),
+    ...ruled.filter(({ id }) => !list.some((x) => x.id === id))
+  ];
   const suggested = $derived.by(() => {
     // A preset names the playlist after itself, except the one the rules name better.
     if (editor.preset && editor.preset !== 'electronic') return PRESET_LABEL[editor.preset]();
@@ -125,7 +129,12 @@
   </div>
 {/if}
 <div class="layout">
-  <RulesPanel {editor} {hits} genres={named(genres.data)} artists={named(artists.data)} />
+  <RulesPanel
+    {editor}
+    {hits}
+    genres={named(genres.data, playlist?.rule_genres)}
+    artists={named(artists.data, playlist?.rule_artists)}
+  />
   <Selected
     preview={preview.data}
     library={library.data?.tracks}

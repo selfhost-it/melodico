@@ -37,7 +37,13 @@ function block(title: string): Buffer {
   return out;
 }
 
-export type Icecast = { url: string; title: string; close(): Promise<void> };
+export type Icecast = {
+  url: string;
+  title: string;
+  /** The station closes the streams on air, as at the end of its programs. */
+  end(): void;
+  close(): Promise<void>;
+};
 
 /**
  * A fake Icecast server on 127.0.0.1 for the radio tests: an endless MP3 tone at its own pace, with
@@ -45,6 +51,7 @@ export type Icecast = { url: string; title: string; close(): Promise<void> };
  */
 export async function icecast(title: string): Promise<Icecast> {
   const audio = tone();
+  const live = new Set<() => void>();
   const server = createServer((request, response) => {
     const meta = request.headers['icy-metadata'] === '1';
     response.writeHead(200, {
@@ -71,13 +78,20 @@ export async function icecast(title: string): Promise<Icecast> {
     // A few seconds at once, so the player starts soon; then at the pace of the audio.
     send(3 * SECOND);
     const timer = setInterval(() => send(SECOND), 1000);
-    request.on('close', () => clearInterval(timer));
+    const end = () => {
+      clearInterval(timer);
+      live.delete(end);
+      response.end();
+    };
+    live.add(end);
+    request.on('close', end);
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const { port } = server.address() as AddressInfo;
   const station: Icecast = {
     url: `http://127.0.0.1:${port}/live.mp3`,
     title,
+    end: () => live.forEach((end) => end()),
     close: () =>
       new Promise((done) => {
         server.closeAllConnections();

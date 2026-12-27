@@ -86,6 +86,9 @@ it('patches all loaded selections without extending freshness or clearing an inv
     vi.fn().mockResolvedValueOnce(Response.json({ ...base.progress, position_ms: 1789 }))
   );
   await saveProgress(1, 1789, false);
+  // The server ignores an automatic save after another device: the cards stay as they are.
+  vi.stubGlobal('fetch', async () => new Response(null, { status: 204 }));
+  expect(await saveProgress(1, 500, false)).toBeUndefined();
   for (const key of [full, byAuthor.queryKey]) {
     expect(queryClient.getQueryData<typeof books>(key)?.[0].progress?.position_ms).toBe(1789);
   }

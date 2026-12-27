@@ -58,7 +58,7 @@ const COLUMNS: &str = "SELECT b.id,b.title,b.authors,b.narrators,b.series,b.seri
     (SELECT json_group_array(a.id ORDER BY j.key) FROM json_each(b.authors) AS j
      JOIN audiobook_authors AS a ON a.name = j.value) AS author_ids,
     (SELECT count(*) FROM audiobook_chapters c WHERE c.book_id=b.id) AS chapter_count,
-    p.chapter_idx,p.position_ms,p.started_at,p.updated_at,p.finished";
+    p.chapter_idx,min(p.position_ms,b.duration_ms) AS position_ms,p.started_at,p.updated_at,p.finished";
 
 fn cards(user: i64) -> QueryBuilder<Sqlite> {
     let mut sql = QueryBuilder::new(COLUMNS);

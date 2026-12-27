@@ -19,7 +19,9 @@ Migrations `0014_playlists`, `0039_playlist_covers` and `0047_playlist_plays` co
 | `playlist_plays` | One row per listener and playlist. Both foreign keys cascade on deletion. `played_at` records the last start in Unix seconds. Clear history removes all rows for the signed-in user. |
 
 - `playlist_tracks.track_id` has no foreign key: a track that leaves the library, missing from the
-  music folder or deleted by the scan, stays in its playlists as unavailable.
+  music folder or deleted by the scan, stays in its playlists as unavailable. Once the file of a
+  missing track is back, the track is available again at each of its positions. The file of a deleted
+  one comes back as a new track, so its entries stay unavailable ([scan.md](scan.md#missing-tracks)).
 - `updated_at` changes with the name, the description, the sharing and the tracks: it sorts the list
   ("Modificate di recente").
 - Each change of the tracks runs in one write transaction, and the database has one writer: changes
@@ -42,7 +44,7 @@ Migrations `0014_playlists`, `0039_playlist_covers` and `0047_playlist_plays` co
 | --- | --- | --- |
 | `GET /api/playlists` | | The playlists of the user and the shared ones, the last changed first |
 | `POST /api/playlists` | `{"name", "description"?, "smart"?}` | 201 with the page of the new playlist: manual and empty, or smart with the rules `smart` ([smart-playlists.md](smart-playlists.md)) |
-| `GET /api/playlists/{id}?offset=…&limit=…` | | The page: the playlist and its tracks in order. A smart playlist is computed now: its tracks from `offset` (default 0), at most `limit` (1 to 500, default 100), and its rules in `smart` |
+| `GET /api/playlists/{id}?offset=…&limit=…&random=…` | | The page: the playlist and its tracks in order. A smart playlist is computed now: its tracks from `offset` (default 0), at most `limit` (1 to 500, default 100), and its rules in `smart`. With `random=true`, `limit` tracks drawn from the whole smart playlist instead, in its order |
 | `PATCH /api/playlists/{id}` | `{"name"?, "description"?, "shared"?, "smart"?}` | 204; `smart`, the rules, only on a smart playlist (else 422 `invalid_request`) |
 | `DELETE /api/playlists/{id}` | | 204 |
 | `POST /api/playlists/{id}/played` | | 204 on recording the current user's last play. 401 without a session, 404 `not_found` for a missing or invisible playlist. |
@@ -162,11 +164,12 @@ playlists is in [smart-playlists.md](smart-playlists.md#web-app).
   "Nuova playlist 2" and so on when the user has one with that name.
 - **The page** (`/playlists/{id}`): the current cover, "Playlist" or
   "Playlist condivisa con te", the name, the description, "Creata da te" or "di Marco", the tracks
-  and the length. "Riproduci" and "Casuale" play the available tracks; "Casuale" starts from
-  one at random, as on the album page. The owner of a manual
-  playlist has "Aggiungi brani" (a search dialog: tick the tracks, then add them at the end), the
-  owner of a smart playlist "Modifica regole" (the rules editor), and either, with
-  `share_playlists`, the "Condividi" toggle. The owner has "Azioni": "Rinomina" (name and
+  and the length. "Riproduci" plays the available tracks in order, "Casuale" shuffled from one at random,
+  as on the album page ([Queue](streaming.md#queue)). Of a smart playlist with more than 500 tracks
+  "Riproduci" plays the first 500, from a card, the Home and the search too, and "Casuale" 500 drawn from
+  all of them. The owner of a manual playlist has "Aggiungi brani" (a search dialog: tick the tracks, then
+  add them at the end), the owner of a smart playlist "Modifica regole" (the rules editor), and either,
+  with `share_playlists`, the "Condividi" toggle. The owner has "Azioni": "Rinomina" (name and
   description) and "Elimina", which asks first. A user who sees a playlist shared by another has
   "Salva una copia", which opens the copy; a listener has not.
   Switching the owner to listen-only removes editing controls from the open page.
@@ -183,14 +186,16 @@ playlists is in [smart-playlists.md](smart-playlists.md#web-app).
   history without replacing a selection made after reopening. Selecting a saved image makes
   no provider call.
 - **The tracks** of the page: number, cover, title and artists, album, "Aggiunto il", length; the
-  track playing shows in the accent. The owner of a
+  track playing shows in the accent. A click on a row, but for its links and its menu, plays the
+  playlist from there; on the track of the player it pauses or resumes. The owner of a
   manual playlist moves a track from its menu ("Sposta in cima", "Sposta su", "Sposta giù"), by
   dragging its row, or with Alt+ArrowUp and Alt+ArrowDown, the focus following the track; "Togli
   dalla playlist" takes it out, with "Annulla" in the toast (not for an unavailable track, which the
   server no longer adds). A track gone from the library shows
-  greyed out as "Brano non disponibile" and is skipped in the queue. Playing a repeated track
-  starts at the selected occurrence and records one playlist start. A playlist deleted, or no longer shared,
-  is not found.
+  greyed out as "Brano non disponibile" and is skipped in the queue. A track the user disabled keeps
+  its title, greyed out, and is skipped too. Playing a repeated track
+  starts at the selected occurrence and records one playlist start; while it is the track of the player, each of
+  its rows pauses or resumes it. A playlist deleted, or no longer shared, is not found.
 - **A smart playlist** shows the "SMART" badge, its rules as chips
   ("Voto" "almeno 4 stelle", list "Regole della playlist") and "Si aggiorna da sola" after its
   length. Its tracks are those its rules give now with the data of the owner, also for a user who

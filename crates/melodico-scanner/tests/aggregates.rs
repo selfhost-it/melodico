@@ -4,6 +4,9 @@
 mod common;
 
 use common::{Lib, tags};
+use melodico_core::library::genres;
+use melodico_core::playlists::{self, smart};
+use serde_json::json;
 use synthlib::catalog::Tags;
 
 fn track(title: &str, artist: &str, album: &str, disc: u32, genre: &str) -> Tags {
@@ -131,6 +134,71 @@ async fn albums_and_artists_count_their_present_tracks() {
     assert_eq!(artist(&lib, "Tom Ash").await, None);
     assert!(!genre(&lib, "Jazz").await);
     assert_eq!(artist(&lib, "Mia Sol").await, Some((0, 0, 0)));
+}
+
+/// A smart playlist of Ada with the tracks whose `field` is `id`.
+async fn playlist(lib: &Lib, field: &str, id: i64) -> i64 {
+    let rules = json!([{ "field": field, "op": "is", "value": id }]);
+    let rules = json!({ "v": 1, "match": "all", "rules": rules, "order": "title" });
+    let rules = serde_json::from_value(rules).unwrap();
+    smart::create(&lib.db, 1, field, "", &rules).await.unwrap()
+}
+
+/// The tracks of the smart playlist `id` now, and the names in its rules.
+async fn found(lib: &Lib, id: i64) -> (i64, Vec<String>) {
+    let page = playlists::show(&lib.db, 1, id).await.unwrap();
+    let names = page.rule_genres.into_iter().chain(page.rule_artists);
+    (page.summary.track_count, names.map(|n| n.name).collect())
+}
+
+#[tokio::test]
+async fn a_smart_playlist_stays_on_its_genre_and_artist_when_they_lose_their_tracks() {
+    let lib = Lib::new().await;
+    lib.exec("INSERT INTO settings (key, value) VALUES ('scan.missing_days', '0')")
+        .await;
+    lib.exec("INSERT INTO users (username, display_name) VALUES ('ada', 'Ada')")
+        .await;
+    for (file, tone) in [("A/01.flac", 300), ("A/02.flac", 310), ("A/03.flac", 320)] {
+        lib.add(file, tone, 1, &track(file, "Lena Varo", "Neon", 1, "Rock"));
+    }
+    lib.scan().await;
+    // The last genre: without AUTOINCREMENT, SQLite gives its id again once it is deleted.
+    let jazz = track("Cinque", "Tom Ash", "Sole", 1, "Jazz");
+    lib.add("B/01.flac", 340, 1, &jazz);
+    lib.scan().await;
+    let genre_id = "SELECT id FROM genres WHERE name = 'Jazz'";
+    let by_genre = playlist(&lib, "genre", lib.count(genre_id).await).await;
+    let artist_id = "SELECT id FROM artists WHERE name = 'Tom Ash'";
+    let by_artist = playlist(&lib, "artist", lib.count(artist_id).await).await;
+    let (jazz_name, tom_name) = (vec!["Jazz".to_owned()], vec!["Tom Ash".to_owned()]);
+    assert_eq!(found(&lib, by_genre).await, (1, jazz_name.clone()));
+
+    // The purge deletes the only track of both, then a new genre and a new artist come.
+    std::fs::remove_file(lib.path("B/01.flac")).unwrap();
+    lib.scan().await;
+    assert_eq!(lib.count("SELECT count(*) FROM tracks").await, 3);
+    let folk = track("Sei", "Mia Sol", "Luna", 1, "Folk");
+    lib.add("C/01.flac", 360, 1, &folk);
+    lib.scan().await;
+    assert_eq!(found(&lib, by_genre).await, (0, jazz_name.clone()));
+    assert_eq!(found(&lib, by_artist).await, (0, tom_name.clone()));
+    let listed = genres::list(&lib.db).await.unwrap();
+    let listed: Vec<_> = listed.iter().map(|g| g.name.as_str()).collect();
+    assert_eq!(listed, ["Folk", "Rock"], "the lists show no empty genre");
+
+    lib.add("B/01.flac", 340, 1, &jazz);
+    lib.scan().await;
+    assert_eq!(found(&lib, by_genre).await, (1, jazz_name));
+    assert_eq!(found(&lib, by_artist).await, (1, tom_name));
+
+    // Without the rules they go, as before.
+    for id in [by_genre, by_artist] {
+        playlists::delete(&lib.db, 1, id).await.unwrap();
+    }
+    std::fs::remove_file(lib.path("B/01.flac")).unwrap();
+    lib.scan().await;
+    assert!(!genre(&lib, "Jazz").await);
+    assert_eq!(artist(&lib, "Tom Ash").await, None);
 }
 
 #[tokio::test]

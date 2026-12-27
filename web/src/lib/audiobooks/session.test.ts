@@ -38,7 +38,8 @@ it.each(['card', 'island'])(
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
       position_ms: 2000,
-      order: { client_id: expect.any(Number), sequence: expect.any(Number) }
+      file: { id: 4, position_ms: 2000 },
+      order: { client_id: expect.any(Number), sequence: expect.any(Number), automatic: false }
     });
     put.resolve(Response.json({ ...detail.book.progress, position_ms: 2000 }));
     await resume;
@@ -82,7 +83,7 @@ it('keeps the paused position and the next save after automatic completion', asy
   resumed.emit('playing');
   resumed.at(resumed.currentTime + 15);
   await vi.advanceTimersByTimeAsync(15_000);
-  expect(saves).toEqual([510_000, 525_000]);
+  expect(saves).toEqual([510_000, 510_000, 525_000]);
   expect(detail.book.progress?.finished).toBe(true);
 });
 
@@ -197,6 +198,7 @@ it('queues marking the book finished after its previous save', async () => {
   expect(last.position_ms).toBe(20000);
   expect(last.order.client_id).toBe(first.order.client_id);
   expect(last.order.sequence).toBeGreaterThan(first.order.sequence);
+  expect(last.order.automatic).toBe(false);
 });
 
 it.each([3, 4])('finishing book %i cancels only a pending resume of the same book', async (id) => {
@@ -301,9 +303,9 @@ it('disconnects page, audio and timer callbacks even during a deferred seek', as
     vi
       .fn()
       .mockResolvedValueOnce(new Response(null, { headers: { 'X-Melodico-Stream': 'original' } }))
-      .mockResolvedValueOnce(Response.json({ position_ms: 1000 }))
+      .mockImplementation(async () => Response.json({ position_ms: 1000 }))
   );
-  const music = { playing: false, pause: vi.fn(), engine: { volume: 1, muted: false } };
+  const music = { playing: false, turns: 0, pause: vi.fn(), engine: { volume: 1, muted: false } };
   const start = vi.fn();
   const radio = { stop: vi.fn(), expanded: false, onstart: start };
   const player = appBook();

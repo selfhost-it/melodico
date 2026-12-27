@@ -1,10 +1,11 @@
 import type { components } from '../api/schema';
-import type { Player } from './player.svelte';
+import { playbackId } from './gesture';
+import type { Change, Player } from './player.svelte';
 
 export type SavedQueue = components['schemas']['SavedQueue'];
 export type NewQueue = components['schemas']['NewQueue'];
 
-/** A change is saved this long after the last one (ms). */
+/** An automatic change is saved this long after the last one (ms). */
 export const SAVE_DELAY = 2000;
 export const QUEUE_URL = '/api/me/queue';
 
@@ -15,18 +16,30 @@ export type SyncOptions = {
 };
 
 /**
- * Keeps the queue of `player` on the server: `SAVE_DELAY` after the last change, at once
- * on a pause, and with `sendBeacon` when the page closes. Only a page that changed something, or is
- * playing, saves: a page left open on another device does not overwrite a newer queue when it closes.
+ * Keeps the queue of `player` on the server. A choice or a pause saves at once, an automatic change
+ * after `SAVE_DELAY`, a closing page with `sendBeacon`. Only a page that changed something, or is
+ * playing, saves. Each save tells whether the user changed something here: the server ignores the others
+ * once another device changed the queue.
  */
 export class QueueSync {
   #dirty = false;
+  /** A change of the user that no request has sent yet. */
+  #chosen = false;
+  /** Each PUT and beacon follows all earlier choices on this page, even in reverse delivery. */
+  #client = playbackId();
+  #sequence = 0;
+  /** A pause can reach the server before the choice that will give this page the queue. */
+  #claim?: Promise<void>;
+  #repeat = false;
+  /** Bytes of pending queue PUTs that can outlive the page. */
+  #keepalive = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #fetch: typeof fetch;
   #beacon: NonNullable<SyncOptions['beacon']>;
   /** The saves waiting for their answer: `flush` waits for them. */
   #saving = new Set<Promise<void>>();
-  /** After `flush`, at sign-out: nothing more goes out, as it would get a 401. */
+  /** The queue just before sign-out stops the engine and resets its position. */
+  #final?: NewQueue;
   #closed = false;
 
   constructor(
@@ -51,17 +64,26 @@ export class QueueSync {
     };
   }
 
-  /** The queue changed: saved after `SAVE_DELAY`, unless it changes again meanwhile. */
-  changed(): void {
+  changed(change: Change): void {
+    if (this.#closed || this.#final) return;
     this.#dirty = true;
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => void this.save(), SAVE_DELAY);
+    if (change === 'pause') return void this.save();
+    if (change === 'gesture') {
+      // Group the synchronous edits of one action. A timer could wake after Play on another device.
+      if (this.#chosen) return;
+      this.#chosen = true;
+      queueMicrotask(() => {
+        if (this.#chosen) void this.save();
+      });
+    } else this.#timer = setTimeout(() => void this.save(), SAVE_DELAY);
   }
 
-  /** A pause: the position is saved at once, even if nothing else changed since the last save. */
-  paused(): void {
-    this.#dirty = true;
-    void this.save();
+  /** What a save sends: the queue, and whether the page saves it on its own. */
+  #message(): string {
+    this.#repeat = !!this.#claim && !this.#chosen;
+    const page = { client_id: this.#client, sequence: ++this.#sequence, automatic: !this.#chosen };
+    return JSON.stringify({ ...(this.#final ?? this.body()), ...page } satisfies NewQueue);
   }
 
   /** Saves now what changed. A failed save is tried again at the next change, pause or close. */
@@ -69,19 +91,38 @@ export class QueueSync {
     clearTimeout(this.#timer);
     if (!this.#dirty || this.#closed) return;
     this.#dirty = false;
+    const chosen = this.#chosen;
+    const body = this.#message();
+    // A lost response does not mean that the server missed the choice.
+    this.#chosen = false;
+    // An immediate close can cancel a choice before the server sees it. The browser allows
+    // 64 KiB of keepalive bodies in flight. Queue JSON contains only ASCII keys and numbers.
+    const keepalive = this.#keepalive + body.length <= 64 * 1024;
+    if (keepalive) this.#keepalive += body.length;
     const saving = this.#fetch(QUEUE_URL, {
       method: 'PUT',
+      keepalive,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(this.body())
+      body
     })
       .then((answer) => answer.ok)
       .catch(() => false)
       .then((ok) => {
+        if (keepalive) this.#keepalive -= body.length;
         if (!ok) this.#dirty = true;
         this.#saving.delete(saving);
       });
     this.#saving.add(saving);
+    if (chosen) this.#claim = saving;
     await saving;
+    if (this.#claim === saving) {
+      this.#claim = undefined;
+      // A 204 may mean the server ignored a pause that overtook Play. Only retry as automatic.
+      if (this.#repeat && !this.#chosen && !this.#closed) {
+        this.#dirty = true;
+        await this.save();
+      }
+    }
   }
 
   /**
@@ -90,19 +131,35 @@ export class QueueSync {
    * session has ended, to a 401.
    */
   async flush(): Promise<void> {
+    this.#final ??= this.body();
+    clearTimeout(this.#timer);
     // As on leaving: the position of a playing track too.
     if (this.player.playing) this.#dirty = true;
+    if (this.#claim && !this.#chosen) await this.#claim;
     void this.save();
-    this.#closed = true;
+    this.close();
     await Promise.all(this.#saving);
+  }
+
+  /** Also called when sign-out stops waiting. A late response must never start another PUT. */
+  close(): void {
+    this.#closed = true;
+    clearTimeout(this.#timer);
   }
 
   /** The page closes or goes to the background: what changed, or the position of a playing track. */
   leave(): void {
-    if (this.#closed || (!this.#dirty && !this.player.playing)) return;
+    if (this.#closed || this.#final || (!this.#dirty && !this.player.playing)) return;
     clearTimeout(this.#timer);
-    const body = new Blob([JSON.stringify(this.body())], { type: 'application/json' });
-    if (this.#beacon(QUEUE_URL, body)) this.#dirty = false;
+    const body = new Blob([this.#message()], { type: 'application/json' });
+    if (this.#beacon(QUEUE_URL, body)) {
+      this.#dirty = false;
+      this.#chosen = false;
+    } else {
+      // The browser did not queue the beacon. Try a regular PUT while the page is still here.
+      this.#dirty = true;
+      void this.save();
+    }
   }
 
   /**
@@ -121,6 +178,7 @@ export class QueueSync {
   /** Shows the saved queue paused at its position, unless the user played something meanwhile. */
   async restore(): Promise<void> {
     const saved = await this.load();
+    if (this.#closed || this.#final) return;
     if (!saved?.tracks.length || this.player.queue.entries.length) return;
     this.player.restore(saved.tracks, saved.current_index, saved.position_ms / 1000);
   }
@@ -136,7 +194,7 @@ export function connect(
   options?: SyncOptions
 ): (() => void) & { flush: () => Promise<void> } {
   const sync = new QueueSync(player, options);
-  player.onchange = (now) => (now ? sync.paused() : sync.changed());
+  player.onchange = (change) => sync.changed(change);
   void sync.restore();
   const leave = () => sync.leave();
   const hidden = () => {
@@ -146,6 +204,7 @@ export function connect(
   document.addEventListener('visibilitychange', hidden);
   const disconnect = () => {
     leave();
+    sync.close();
     player.onchange = undefined;
     removeEventListener('pagehide', leave);
     document.removeEventListener('visibilitychange', hidden);

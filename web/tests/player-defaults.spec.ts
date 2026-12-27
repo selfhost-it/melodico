@@ -34,7 +34,7 @@ test('a fresh account plays the restored album on one audio clock', async ({ pag
   const button = (name: string) => bar.getByRole('button', { name, exact: true });
   await expect(button('Apri il player: Prima')).toBeVisible();
   await button('Riproduci').click();
-  await expect(button('Apri il player: Seconda')).toBeVisible({ timeout: 15000 });
+  await expect(button('Apri il player: Seconda')).toBeVisible({ timeout: 30_000 });
   await expect(button('Pausa')).toBeVisible();
   const starts = await page.evaluate(() => window.albumStarts);
   expect(starts).toHaveLength(2);

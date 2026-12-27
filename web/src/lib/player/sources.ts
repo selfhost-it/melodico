@@ -1,5 +1,5 @@
 import { api } from '../api';
-import { markPlayed } from '../playlists/queries';
+import { tracksIn } from '../playlists/page';
 import type { Kind } from '../search/results';
 import type { QueueTrack } from './queue.svelte';
 
@@ -21,9 +21,19 @@ async function album(id: number): Promise<QueueTrack[]> {
 }
 
 /**
- * The tracks that play for `item`: an album by disc and number, a playlist in its order (without the
- * tracks gone from the library), the albums of an artist from the newest (the collaborations of an
- * artist who is only a guest), a track alone.
+ * The tracks of the playlist `id` in its order, without those gone from the library. A smart playlist
+ * gives its first 500, as on its page, or with `random` 500 drawn from all of them.
+ */
+export async function playlistTracks(id: number, random?: boolean): Promise<QueueTrack[]> {
+  const { data } = await api.GET('/api/playlists/{id}', {
+    params: { path: { id }, query: { limit: 500, random } }
+  });
+  return tracksIn(data?.tracks ?? []);
+}
+
+/**
+ * The tracks that play for `item`: an album by disc and number, a playlist in its order, the albums of
+ * an artist from the newest (the collaborations of an artist who is only a guest), a track alone.
  */
 export async function tracksOf(item: Playable): Promise<QueueTrack[]> {
   switch (item.kind) {
@@ -31,14 +41,8 @@ export async function tracksOf(item: Playable): Promise<QueueTrack[]> {
       return album(item.id);
     case 'track':
       return (await album(item.target)).filter((t) => t.id === item.id);
-    case 'playlist': {
-      const { data } = await api.GET('/api/playlists/{id}', {
-        params: { path: { id: item.id } }
-      });
-      const tracks = (data?.tracks ?? []).flatMap((entry) => (entry.track ? [entry.track] : []));
-      if (tracks.some((track) => !track.disabled)) void markPlayed(item.id);
-      return tracks;
-    }
+    case 'playlist':
+      return playlistTracks(item.id);
     case 'artist': {
       const { data } = await api.GET('/api/artists/{id}', { params: { path: { id: item.id } } });
       if (!data) return [];

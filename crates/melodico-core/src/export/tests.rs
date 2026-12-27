@@ -12,7 +12,7 @@ use crate::db::testing::temp_db;
 
 /// The tables that hold no user data: server settings, job history, migrations, the sessions and the
 /// keys of the apps, which hold only secrets, the scanned library, and the book and radio catalogs.
-const NOT_USER_DATA: [&str; 35] = [
+const NOT_USER_DATA: &[&str] = &[
     "_sqlx_migrations",
     "jobs",
     "sessions",
@@ -36,6 +36,7 @@ const NOT_USER_DATA: [&str; 35] = [
     "book_authors",
     "book_work_authors",
     "audiobook_save_order", // Request sequence numbers, independent of the listening position.
+    "queue_save_order",     // Sequence numbers of the same kind for the music queue.
     "track_artists",
     "track_genres",
     "album_genres",

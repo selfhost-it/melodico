@@ -69,28 +69,31 @@ impl Writer {
         Ok(true)
     }
 
-    /// Puts each track whose album is in another folder into the album of its own folder: the
-    /// tracks an album left behind when it moved. The tracks `pending`, which a stopped scan did not
-    /// write, stay where they are.
+    /// Puts the tracks that the albums `followed` left behind when they moved into the album of their
+    /// own folder. The tracks `moved` stay in their album, also if the scan then does not write them:
+    /// it stops, or cannot read their files. The next scan does.
     pub async fn rehome(
         &mut self,
         db: &mut SqliteConnection,
-        pending: &HashSet<i64>,
+        followed: &[i64],
+        moved: &HashSet<i64>,
     ) -> sqlx::Result<()> {
+        let followed = serde_json::to_string(followed).expect("album ids serialize");
         let strays = sqlx::query!(
             r#"SELECT t.id AS "id!", t.album_id, f.path AS dir, af.path AS album_dir
                FROM tracks t
                JOIN albums a ON a.id = t.album_id
                JOIN folders f ON f.id = t.folder_id
                JOIN folders af ON af.id = a.folder_id
-               WHERE t.folder_id != a.folder_id"#
+               WHERE a.id IN (SELECT value FROM json_each(?)) AND t.folder_id != a.folder_id"#,
+            followed
         )
         .fetch_all(&mut *db)
         .await?;
         for stray in strays {
             // The tracks of a disc folder are in the album of its parent.
             let dir = folders::album_dir(&stray.dir);
-            if dir == stray.album_dir || pending.contains(&stray.id) {
+            if dir == stray.album_dir || moved.contains(&stray.id) {
                 continue;
             }
             let folder = self.folder(db, dir).await?;

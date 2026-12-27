@@ -3,7 +3,8 @@
 
 use serde::Serialize;
 
-use super::name::{Names, propose};
+use super::eval::draw;
+use super::name::{Names, named, propose};
 use super::{Checked, Context, Definition, evaluate, tracks};
 use crate::db::Db;
 use crate::library::tracks::Track;
@@ -94,23 +95,27 @@ async fn stored(db: &Db, id: i64) -> Result<(Definition, Checked), Error> {
 }
 
 /// The page of a smart playlist, from its `summary` as `reader` sees it: its tracks now, with the
-/// data of its owner, from `offset`, at most `count`.
+/// data of its owner, from `offset`, at most `count`; without `offset`, as many drawn from all of them.
 pub(crate) async fn page(
     db: &Db,
     reader: i64,
     mut summary: Summary,
-    offset: i64,
+    offset: Option<i64>,
     count: i64,
 ) -> Result<Playlist, Error> {
     let (def, smart) = stored(db, summary.id).await?;
     let ctx = Context::today(summary.owner_id, summary.id);
-    let outcome = evaluate(db, ctx, &smart, offset, count).await?;
+    let outcome = match offset {
+        Some(offset) => evaluate(db, ctx, &smart, offset, count).await?,
+        None => draw(db, ctx, &smart, reader, count).await?,
+    };
     summary.track_count = outcome.total;
     summary.duration_ms = outcome.duration_ms;
+    let (rule_genres, rule_artists) = named(db, &smart).await?;
     let tracks = tracks(db, reader, &outcome.ids)
         .await?
         .into_iter()
-        .zip(offset.max(0)..)
+        .zip(offset.unwrap_or(0).max(0)..)
         .map(|(track, position)| Entry {
             position,
             track_id: track.id,
@@ -121,6 +126,8 @@ pub(crate) async fn page(
     Ok(Playlist {
         summary,
         smart: Some(def),
+        rule_genres,
+        rule_artists,
         tracks,
     })
 }

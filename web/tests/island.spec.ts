@@ -274,8 +274,7 @@ test('"Prossimi" moves and removes the next tracks', async ({ page, browserName 
     .poll(
       async () =>
         ((await (await page.request.get('/api/me/queue')).json()) as { tracks: unknown[] }).tracks
-          .length,
-      { timeout: 10_000 }
+          .length
     )
     .toBe(2);
 });

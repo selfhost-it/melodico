@@ -9,13 +9,13 @@ import { NowPlayingReporter, SEND_TIMEOUT_MS } from './now-playing';
 import { playbackOf } from './playback';
 import { Player } from './player.svelte';
 import { PlayCounter } from './plays';
-import { tracksOf } from './sources';
+import { playItem } from './start';
 import { connect } from './sync';
 
 let instance: Player | undefined;
 let counter: PlayCounter | undefined;
 let nowPlaying: NowPlayingReporter | undefined;
-let flushQueue: (() => Promise<void>) | undefined;
+let queueSync: ReturnType<typeof connect> | undefined;
 
 /**
  * The player of the app, one per page: made on first use, as it needs the DOM. It counts the plays
@@ -52,7 +52,7 @@ export function startPlayer({ queue }: { queue: boolean }): () => void {
   const player = appPlayer();
   const sync = queue ? connect(player) : undefined;
   const disconnect = sync ?? (() => {});
-  flushQueue = sync?.flush;
+  queueSync = sync;
   const stopSession = connectMediaSession(player);
   const stopRadio = connectRadio(player);
   const stopBook = connectBook(player, appRadio());
@@ -61,7 +61,7 @@ export function startPlayer({ queue }: { queue: boolean }): () => void {
   const hidden = () => document.visibilityState === 'hidden' && finish();
   addEventListener('pagehide', finish);
   document.addEventListener('visibilitychange', hidden);
-  playback.play = (item) => void tracksOf(item).then((tracks) => player.play(tracks));
+  playback.play = (item) => void playItem(item);
   userData.disabled = (id, disabled) => player.setDisabled(id, disabled);
   return () => {
     disconnect();
@@ -76,7 +76,7 @@ export function startPlayer({ queue }: { queue: boolean }): () => void {
     player.engine.stop();
     player.engine.dispose();
     counter?.dispose();
-    instance = counter = nowPlaying = flushQueue = undefined;
+    instance = counter = nowPlaying = queueSync = undefined;
   };
 }
 
@@ -88,11 +88,13 @@ export function startPlayer({ queue }: { queue: boolean }): () => void {
  */
 export async function stopPlayer(): Promise<void> {
   // The queue first: its save reads the position, which the stop puts back to the start.
-  const queue = flushQueue?.();
+  const sync = queueSync;
+  const queue = sync?.flush();
   instance?.engine.stop();
   const heard = Promise.all([appBook().stop(), queue, nowPlaying?.settled(), counter?.settled()]);
   await Promise.race([heard, new Promise((done) => setTimeout(done, SEND_TIMEOUT_MS))]);
   // A timed-out save and any progress behind it still belong to the old session.
+  sync?.();
   appBook().setAllowed(false);
   // A play that failed again would retry after the sign-out.
   counter?.dispose();

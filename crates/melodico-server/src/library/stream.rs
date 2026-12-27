@@ -4,7 +4,7 @@
 
 use std::path::{Component, Path as FsPath, PathBuf};
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query, State};
 use axum::http::header::{
     ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG, IF_NONE_MATCH,
@@ -86,7 +86,7 @@ pub(crate) struct Play {
     pub unplayable: Vec<String>,
     /// Where a transcode starts, in seconds; the original file ignores it.
     pub offset: Option<f64>,
-    /// Whether a transcode has a `Content-Length`, estimated from its bit rate (Subsonic
+    /// Whether a transcode in MP3 has a `Content-Length`, estimated from its bit rate (Subsonic
     /// `estimateContentLength`).
     pub estimate: bool,
     /// A `HEAD` request: a transcode answers its headers without starting ffmpeg.
@@ -164,10 +164,13 @@ pub(crate) async fn serve(
         let stopping = state.stopping.clone();
         let length = asked
             .estimate
-            .then(|| transcode::estimate(profile, duration, offset));
+            .then(|| transcode::estimate(profile, duration, offset))
+            .flatten();
         if asked.head {
             // The headers without ffmpeg: the web player asks to seek, and must not wait for a slot.
-            return Ok(transcode::answer(profile, duration, length, Body::empty()));
+            // The body has no size, as that of a GET: axum adds `Content-Length: 0` for an empty one.
+            let body = Body::from_stream(futures_util::stream::empty::<std::io::Result<Bytes>>());
+            return Ok(transcode::answer(profile, duration, length, body));
         }
         return transcode::send(
             (transcoder, viewer.user_id),

@@ -1,5 +1,6 @@
-import { newUser, signInAs } from './accounts';
+import { newUser, revocation, signInAs } from './accounts';
 import { checkA11y, expect, test } from './fixtures';
+import { removesInTurn } from './row-focus';
 import { openCard } from './users';
 
 test.use({ locale: 'it-IT' });
@@ -40,14 +41,16 @@ test('a link for a new password, and the devices signed out', async ({
   const devices = page.getByRole('region', { name: 'Dispositivi connessi' });
   await expect(devices.getByRole('listitem')).not.toHaveCount(0);
   await checkA11y(page);
-  await devices.getByRole('button', { name: 'Disconnetti da tutti i dispositivi' }).click();
+  await devices.getByRole('button', { name: 'Disconnetti da tutti i dispositivi' }).press('Enter');
   await expect(page.getByText(`${name} è stato disconnesso da tutti i dispositivi.`)).toBeVisible();
   await expect(devices.getByText('Nessun dispositivo connesso.')).toBeVisible();
+  // The button is gone too: the focus goes to the title.
+  await expect(devices.getByRole('heading')).toBeFocused();
   expect((await phone.request.get('/api/auth/me')).status()).toBe(401);
   await phone.request.dispose();
 });
 
-test('one device signed out at a time, from the keyboard: an app key, then a session', async ({
+test('one device signed out at a time, from the keyboard: an app key, which asks first, then a session', async ({
   page,
   playwright,
   baseURL,
@@ -68,12 +71,17 @@ test('one device signed out at a time, from the keyboard: an app key, then a ses
   const rows = page.getByRole('region', { name: 'Dispositivi connessi' }).getByRole('listitem');
   await expect(rows.filter({ hasText: app })).toHaveCount(1);
   const before = await rows.count();
-  await rows.getByRole('button', { name: `Disconnetti ${app}` }).focus();
-  await page.keyboard.press('Enter');
+  const ping = async () => {
+    const answer = await phone.request.get(`/rest/ping?f=json&v=1.16.1&c=e2e&apiKey=${key}`);
+    return (await answer.json())['subsonic-response'].status;
+  };
+  const end = rows.getByRole('button', { name: `Disconnetti ${app}` });
+  const confirm = await revocation(page, end, app);
+  expect(await ping()).toBe('ok');
+  await confirm.getByRole('button', { name: 'Revoca' }).press('Enter');
   await expect(page.getByText(`Disconnesso: ${app}.`)).toBeVisible();
   await expect(rows).toHaveCount(before - 1);
-  const ping = await phone.request.get(`/rest/ping?f=json&v=1.16.1&c=e2e&apiKey=${key}`);
-  expect((await ping.json())['subsonic-response'].status).toBe('failed');
+  expect(await ping()).toBe('failed');
 
   // A session: its name is the browser of the client, or "Dispositivo sconosciuto".
   const session = rows.first().getByRole('button', { name: /^Disconnetti / });
@@ -84,4 +92,26 @@ test('one device signed out at a time, from the keyboard: an app key, then a ses
   await expect(rows).toHaveCount(before - 2);
   await checkA11y(page);
   await phone.request.dispose();
+});
+
+test('after a device is signed out the focus goes to the next row', async ({
+  page,
+  browserName
+}) => {
+  const name = await newUser(page, `fuoco-${browserName}`);
+  // With the session of this sign-in, three devices.
+  for (const app of ['Feishin', 'Symfonium']) {
+    const made = await page.request.post('/api/me/app-keys', {
+      data: { name: app },
+      headers: origin
+    });
+    expect(made.status()).toBe(201);
+  }
+  await openCard(page, name);
+  const panel = page.getByRole('region', { name: 'Dispositivi connessi' });
+  await removesInTurn(page, panel, async (label) => {
+    if (/Feishin|Symfonium/.test(label))
+      await page.getByRole('dialog').getByRole('button', { name: 'Revoca' }).press('Enter');
+  });
+  await expect(panel.getByText('Nessun dispositivo connesso.')).toBeVisible();
 });

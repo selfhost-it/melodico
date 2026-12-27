@@ -114,13 +114,18 @@ or invalid value is `null`.
 | `last` | last play of the user | `desc` |
 | `quality` | high resolution, then lossless, then lossy, each by bitrate | `desc` |
 
+`random=true` is "Casuale" of the Tracks page: `limit` tracks drawn from all those the filters keep, not
+only from the first ones, without the tracks the user disabled; each request is a new draw. They come in
+the order of `sort`, which the queue shows again when shuffle goes off. A draw is one page: `next` is null
+and `total` counts its items.
+
 Filters: `genre` (a genre of the track), `year_from`, `year_to`, `min_rating` (1 to 5; 1 for every
 rated track), `favorites=true`, `unplayed=true` (never played by the user), `disabled=true`
 (disabled by the user), `quality` (`hires`, `lossless` or `lossy`), `folder` (the tracks below this
 folder of the music folder, as `path` of `GET /api/folders`: "Riproduci" of the Folders card).
 
 `GET /api/tracks/count` returns just `{ total }` for the same filters and signed-in user.
-It requires the Music library. It ignores sort, order, cursor and limit. Like a normal
+It requires the Music library. It ignores sort, order, cursor, limit and random. Like a normal
 page, it counts each present track once, including a match on a secondary genre.
 The Tracks page uses it for the visible counts that the current list, library summary
 and genre totals cannot supply. The Favorites figure in the header always covers
@@ -373,18 +378,38 @@ can play and resume books. Missing books return 404. The music queue stays indep
   Shorter books and books of exactly two minutes stay in progress until the end so listeners
   can resume them. The same rules apply to Subsonic bookmarks. The server preserves the
   actual position, derives the chapter index
-  and records start and update times in Unix seconds. The last write wins, including a rewind.
-  Clients can include `"order":{"client_id":42,"sequence":1}`. Pick a random integer for each
-  page and increment the sequence for every save. For the eight most recently active pages
-  per user and book, repeats and lower sequences return current progress without changing it,
-  even if a different device has saved since then. This keeps a slow
+  and records start and update times in Unix seconds. With several devices the last one where the
+  user chose a point counts, including a rewind.
+  Send the file that plays and the point in it too, `"file":{"id":12,"position_ms":915000}`. The server
+  then counts from the start this file has in the book now, so the place stays right when a scan finds
+  or loses files before it during playback. Without `file`, or if the book no longer has it or it ends
+  before that point, `position_ms` counts.
+  While files of the book are missing, a position past its present end reads as that end. It
+  is back [with the files](scan.md#audiobook-catalog), even after a save of that end, which
+  marks the book finished. If `position_ms` equals `duration_ms` and `finished` is false, a
+  client should neither resume from there nor save that position.
+  Clients can include `"order":{"client_id":42,"sequence":1,"automatic":true}`. Pick a random
+  integer for each page and increment the sequence for every save. For the eight most recently
+  active pages per user and book, repeats and lower sequences return current progress without
+  changing it, even if a different device has saved since then. This keeps a slow
   request from undoing a later pause sent while the page closes.
+  Set `automatic` on a save the user did not ask for: a timer, a pause, a page hidden or closed.
+  Leave it out for Play, a jump or a book marked as finished, so this page becomes the last one used.
+  Requests for a book are handled one at a time, in the order they arrive:
+
+  | Save | Answer |
+  | --- | --- |
+  | `automatic`, after a change by another page, by a client without `order`, by a Subsonic app or by a reset | 204, nothing changes: the user went on there, so stop playback without saving |
+  | A `sequence` this page already sent, or a lower one | 200 with the current progress, nothing changes |
+  | Any other, with or without `order` | 200, saved, also at an earlier position |
+
   Send every 15 seconds of playback and on pause. On pagehide use a same-origin PUT with
   `fetch` and `keepalive` for unsaved playback only. Opening a page never writes a position.
+  [Audiobook playback](streaming.md#audiobook-playback) lists what the web player sends.
 - `DELETE /api/audiobooks/{id}/progress` clears only this listener's position (204), including
   for listen-only accounts. The book returns to `not_started` with null progress. Bookmarks and
-  save sequence numbers remain. A repeat or older save returns 404 while the position is absent.
-  A higher sequence starts a new listen.
+  save sequence numbers remain. A repeat or older save returns 404 while the position is absent,
+  and an `automatic` one returns 204. A choice of the user with a higher sequence starts a new listen.
 
 ### Audiobook authors
 
@@ -422,7 +447,8 @@ An unknown author or one without a present book returns 404 `not_found` on detai
 
 ### Audiobook bookmarks
 
-A bookmark belongs to one user and book. It leaves the resume position unchanged.
+A bookmark belongs to one user and book. It leaves the resume position unchanged. As with that
+position, one past the present end of the book reads as that end.
 
 - `GET /api/audiobooks/bookmarks` returns the signed-in user's six newest bookmarks across
   available books, ordered by `created_at` and then `id`, both descending. Each bookmark includes
@@ -502,6 +528,12 @@ like “Track 09” use the localized chapter number. A single part appears as *
 Select the current chapter to resume or pause. **Restart** plays it from its beginning.
 Selecting another chapter starts it at the beginning. If you already had a saved or live
 position, **Go back** restores it after a jump.
+
+If files of the book are missing and your place was in them, the page says that the book ends
+here and that your place is kept. **Resume** and a bookmark in the missing part play nothing
+then, and **Go back** stops the chapter you jumped to. Your place moves only when you listen
+from another point, a few seconds after you start, once **Go back** is gone. If you close the
+book before that, your place stays.
 
 On the **Bookmarks** tab, **New bookmark** saves your place immediately. It uses the live
 position when the player has this book open and the saved position otherwise. Bookmarks

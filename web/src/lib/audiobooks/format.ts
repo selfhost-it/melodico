@@ -60,9 +60,15 @@ export const titleSize = (title: string) =>
 
 export const heroTitleSize = (title: string) => (Array.from(title).length > 22 ? 56 : 72);
 
+/** The files the listener had reached are missing: the place reads as the end of the book. */
+export const placeMissing = (book: Audiobook, state: Pick<Playback, 'status' | 'position'>) =>
+  state.status === 'in_progress' && state.position >= book.duration_ms;
+
 export function primaryLabel(detail: AudiobookDetail, state: Playback) {
+  const { book } = detail;
   if (state.playing) return m.player_pause();
-  if (state.status !== 'in_progress' || detail.book.chapter_count <= 1) return action(state.status);
+  if (state.status !== 'in_progress' || book.chapter_count <= 1 || placeMissing(book, state))
+    return action(state.status);
   const start = detail.chapters[state.idx]?.start_ms ?? 0;
   return m.book_resume_at({ n: state.idx + 1, time: clock(state.position - start) });
 }
@@ -71,6 +77,7 @@ export function captions(book: Audiobook, state: Playback, speed: number) {
   const total = duration(book.duration_ms);
   if (state.status === 'finished') return [m.book_finished(), m.book_heard_total({ time: total })];
   if (state.status === 'not_started') return [[m.book_new(), count(book)].join(' · '), total];
+  if (placeMissing(book, state)) return [m.book_place_missing()];
   const heard = m.book_heard({ percent: percent(book, state.position) });
   return [
     book.chapter_count > 1 ? heard + ' · ' + shortStatus(book, state) : heard,

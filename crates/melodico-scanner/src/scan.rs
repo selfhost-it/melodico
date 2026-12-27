@@ -2,7 +2,7 @@
 //! files, then write in batches. It can stop between batches: each batch is a
 //! transaction, and the end of the scan still runs, so the library stays whole.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fmt;
 use std::num::NonZero;
 use std::path::Path;
@@ -14,6 +14,7 @@ use melodico_core::db::Db;
 use melodico_core::events::{Audience, Events};
 use rayon::prelude::*;
 use rayon::{ThreadPool, ThreadPoolBuilder};
+use serde_json::json;
 use sqlx::SqliteConnection;
 
 use crate::guard::{self, Refusal};
@@ -130,7 +131,7 @@ pub async fn scan_with(
         gone,
         failed,
     } = plan(db, &root, changes, was_missing).await?;
-    report.moved = moved;
+    report.moved = moved.len();
     report.failed = failed;
     report.missing = gone.len();
     if observer.cancelled() {
@@ -154,9 +155,14 @@ pub async fn scan_with(
     }
     cleanup::mark_missing(&mut tx, &gone, now).await?;
     writer.touch_tracks(&mut tx, &gone).await?;
-    let mut albums_moved = false;
+    let mut followed = Vec::new();
     for (album, dir) in majorities(&mut tx, &moved_to).await? {
-        albums_moved |= writer.move_album(&mut tx, album, &dir).await?;
+        if writer.move_album(&mut tx, album, &dir).await? {
+            followed.push(album);
+        }
+    }
+    if !followed.is_empty() {
+        writer.rehome(&mut tx, &followed, &moved).await?;
     }
     writer.refresh(&mut tx).await?;
     tx.commit().await?;
@@ -165,15 +171,16 @@ pub async fn scan_with(
     let written = write_batches(db, &items, &mut writer, &mut report, &mut status).await?;
     let stopped = written < items.len();
 
-    // Also after a stop: albums that moved take their tracks along, and nothing is left orphan.
+    // Also after a stop: nothing is left orphan.
     let mut tx = db.begin_write().await?;
-    if albums_moved {
-        // The tracks a stop did not write stay in their album: the next scan moves them.
-        let pending: HashSet<i64> = items[written..].iter().filter_map(|i| i.id).collect();
-        writer.rehome(&mut tx, &pending).await?;
+    // Only a full scan looks for every missing track, and any of them may be in what it could not
+    // read: a folder, a file or a new file's fingerprint.
+    if scope.is_full() && failed == 0 && walked.unreadable.is_empty() {
+        let days = cleanup::missing_days(&mut tx).await?;
+        let found: Vec<i64> = items.iter().filter_map(|i| i.id).collect();
+        report.removed = cleanup::purge(&mut tx, days, now, &found).await?;
     }
-    let days = cleanup::missing_days(&mut tx).await?;
-    report.removed = cleanup::purge(&mut tx, days, now).await?;
+    cleanup::drop_empty(&mut tx).await?;
     writer.refresh(&mut tx).await?;
     writer.sweep(&mut tx).await?;
     tx.commit().await?;
@@ -185,6 +192,9 @@ pub async fn scan_with(
         return Err(ScanError::Cancelled);
     }
     status.send(&report, true);
+    if scope.is_full() {
+        events.publish(guard::MOUNTED, Audience::Admins, &json!({}));
+    }
     Ok(report)
 }
 

@@ -1,6 +1,7 @@
 mod library;
 mod user_data;
 
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use sqlx::sqlite::SqliteConnectOptions;
@@ -120,6 +121,21 @@ async fn fifty_readers_and_four_writers_never_get_busy() {
     assert!(writes > 10 && reads > 50, "{writes} writes, {reads} reads");
 }
 
+/// The bytes of the WAL of the database in `data_dir`: 0 once a checkpoint truncated it.
+fn wal(data_dir: &Path) -> u64 {
+    let wal = data_dir.join("melodico.db-wal");
+    std::fs::metadata(wal).unwrap().len()
+}
+
+/// Waits for a checkpoint, which takes long on a busy machine.
+async fn checkpointed(data_dir: &Path) {
+    let start = Instant::now();
+    while wal(data_dir) > 0 {
+        assert!(start.elapsed() < Duration::from_mins(1), "no checkpoint");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 #[tokio::test]
 async fn an_idle_database_is_checkpointed() {
     let (dir, db) = temp_db().await;
@@ -134,12 +150,10 @@ async fn an_idle_database_is_checkpointed() {
             .await
             .unwrap();
     }
-    let wal = dir.path().join("melodico.db-wal");
-    assert!(std::fs::metadata(&wal).unwrap().len() > 0);
+    assert!(wal(dir.path()) > 0);
     let checkpoints = tokio::spawn(db.clone().checkpoint_when_idle(Duration::from_millis(50)));
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    checkpointed(dir.path()).await;
     checkpoints.abort();
-    assert_eq!(std::fs::metadata(&wal).unwrap().len(), 0);
 }
 
 #[tokio::test]
@@ -164,11 +178,10 @@ async fn a_checkpoint_blocked_by_a_reader_is_tried_again() {
     let checkpoints = tokio::spawn(db.clone().checkpoint_when_idle(Duration::from_millis(50)));
     // The first checkpoint waits busy_timeout (5 s) for the reader, then gives up.
     tokio::time::sleep(Duration::from_millis(5500)).await;
+    assert!(wal(dir.path()) > 0, "the reader blocks it");
     reading.rollback().await.unwrap();
-    tokio::time::sleep(Duration::from_millis(1000)).await;
+    checkpointed(dir.path()).await;
     checkpoints.abort();
-    let wal = dir.path().join("melodico.db-wal");
-    assert_eq!(std::fs::metadata(&wal).unwrap().len(), 0);
 }
 
 /// Another process writes while a write transaction of melodico is open, as the `sqlite3` of

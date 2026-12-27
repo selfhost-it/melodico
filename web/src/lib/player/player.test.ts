@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { toasts } from '../components/toast.svelte';
 import { AudioEngine } from './engine.svelte';
 import { FakeAudio } from './fake-audio';
@@ -120,16 +120,49 @@ describe('the queue drives the engine', () => {
     expect(changes).toBe(before);
   });
 
-  it('a failed track moves on, with repeat one too; after a round of failures it stops', () => {
+  it('"Shuffle" plays a list mixed, "Play" the next one in its order', () => {
+    const p = player();
+    // The draw 0 starts from the first track and puts the others, [2, 3], as [3, 2].
+    expect(p.shuffle([track(1), track(2), track(3)])).toBe(true);
+    expect([p.engine.track?.id, p.engine.next?.id]).toEqual([1, 3]);
+    p.play([track(4), track(5), track(6)]);
+    expect([p.engine.track?.id, p.engine.next?.id]).toEqual([4, 5]);
+    const before = changes;
+    expect(p.shuffle([track(7, true)])).toBe(false);
+    expect([p.engine.track?.id, p.engine.next?.id, changes]).toEqual([4, 5, before]);
+  });
+
+  it('shuffle on and off changes the next track, and the one playing goes on', () => {
+    const p = player();
+    p.play([track(1), track(2), track(3)]);
+    audios[0].emit('playing');
+    audios[0].at(30);
+    const { plays } = audios[0];
+    p.setShuffle(true);
+    expect(p.engine.next?.id).toBe(3);
+    p.setShuffle(false);
+    expect(p.engine.next?.id).toBe(2);
+    expect([audios[0].plays, audios[0].currentTime, p.engine.state]).toEqual([
+      plays,
+      30,
+      'playing'
+    ]);
+  });
+
+  it('a failed track moves on, with repeat one too; after a round of failures it stops', async () => {
+    vi.stubGlobal('addEventListener', vi.fn());
     const p = player();
     p.play([track(1), track(2), track(3)]);
     p.setRepeat('one');
-    audios[0].fail(4);
+    audios[0].fail(3);
+    await settle();
     expect([p.queue.current?.id, p.engine.track?.id]).toEqual([2, 2]);
     p.setRepeat('all');
-    audios[0].fail(4);
+    audios[0].fail(3);
+    await settle();
     expect(p.engine.track?.id).toBe(3);
-    audios[0].fail(4);
+    audios[0].fail(3);
+    await settle();
     expect([p.queue.current?.id, p.engine.track?.id, p.engine.state]).toEqual([3, 3, 'error']);
     expect(toasts).toHaveLength(3);
   });

@@ -11,6 +11,7 @@ use std::path::Path;
 
 use lofty::ape::{ApeFile, ApeTag};
 use lofty::config::ParseOptions;
+use lofty::error::FileParseError;
 use lofty::file::FileType;
 use lofty::prelude::*;
 use lofty::probe::Probe;
@@ -259,22 +260,21 @@ pub fn year(date: &str) -> Option<i32> {
 }
 
 /// The APE tag of an APE or `WavPack` file, read again: lofty's generic tag leaves out its pictures.
-pub(crate) fn ape_tag(file: &mut File, file_type: FileType) -> Option<ApeTag> {
-    match file_type {
+pub(crate) fn ape_tag(
+    file: &mut File,
+    file_type: FileType,
+) -> Result<Option<ApeTag>, FileParseError> {
+    Ok(match file_type {
         FileType::Ape => {
-            file.rewind().ok()?;
-            ApeFile::read_from(file, ParseOptions::new())
-                .ok()?
-                .remove_ape()
+            file.rewind()?;
+            ApeFile::read_from(file, ParseOptions::new())?.remove_ape()
         }
         FileType::WavPack => {
-            file.rewind().ok()?;
-            WavPackFile::read_from(file, ParseOptions::new())
-                .ok()?
-                .remove_ape()
+            file.rewind()?;
+            WavPackFile::read_from(file, ParseOptions::new())?.remove_ape()
         }
         _ => None,
-    }
+    })
 }
 
 fn audio(file_type: FileType, p: &lofty::properties::FileProperties) -> Audio {

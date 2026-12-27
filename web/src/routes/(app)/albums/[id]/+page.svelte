@@ -3,7 +3,6 @@
   import { createQuery } from '@tanstack/svelte-query';
   import { can } from '../../../../lib/actions/actions';
   import { shown } from '../../../../lib/actions/userdata.svelte';
-  import { shuffleStart } from '../../../../lib/album/album';
   import Details from '../../../../lib/album/Details.svelte';
   import Header from '../../../../lib/album/Header.svelte';
   import Tracks from '../../../../lib/album/Tracks.svelte';
@@ -48,13 +47,6 @@
       disc.tracks.map((t) => ({ ...t, disabled: shown('track', t.id, 'disabled', t.disabled) }))
     )
   );
-
-  /** "Casuale": shuffle on, from a playable track drawn at random. */
-  function shuffle() {
-    const player = appPlayer();
-    player.setShuffle(true);
-    player.play(tracks, shuffleStart(tracks));
-  }
 </script>
 
 {#if !album.data}<Page title={m.page_album()} />{/if}
@@ -67,7 +59,7 @@
     <!-- A new album starts in its own order: SvelteKit keeps the page from one album to the next. -->
     {#key id}
       <div class="album">
-        <Header album={album.data} onshuffle={shuffle}>
+        <Header album={album.data} onshuffle={() => appPlayer().shuffle(tracks)}>
           {#snippet actions()}
             {#if can(me.data).contribute}
               <Button

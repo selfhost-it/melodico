@@ -83,8 +83,8 @@ async fn select_albums(
 
 /// Chooses again the cover of the albums in `touched` and of those in `scope` whose folder image
 /// changed since the last choice, and saves it where it differs. Once `observer` cancels it stops
-/// between chunks of albums: those left lose their stamp, so the next scan chooses their cover.
-/// False if it stopped.
+/// between chunks of albums: those left lose their stamp, so the next scan chooses their cover, and
+/// so do the albums with a file that could not be read. False if it stopped.
 pub async fn update(
     db: &Db,
     root: &Path,
@@ -122,7 +122,8 @@ pub async fn update(
         .await?;
         work.push((album, now, first));
     }
-    let mut chosen: Vec<(Album, String, Cover)> = Vec::with_capacity(work.len());
+    // (album, the stamp to save: none to choose again, its cover: none to leave it as it is)
+    let mut chosen: Vec<(Album, Option<String>, Option<Cover>)> = Vec::with_capacity(work.len());
     let mut left = Vec::new();
     let mut work = work.into_iter();
     loop {
@@ -143,8 +144,9 @@ pub async fn update(
             chunk
                 .into_par_iter()
                 .map(|(album, now, first)| {
-                    let cover = choose(&root, &album.dir, first.as_deref());
-                    (album, now, cover)
+                    let (cover, unread) = choose(&root, &album.dir, first.as_deref());
+                    let keep = unread && cover == Cover::NONE;
+                    (album, (!unread).then_some(now), (!keep).then_some(cover))
                 })
                 .collect()
         })
@@ -153,9 +155,11 @@ pub async fn update(
     }
     let mut tx = db.begin_write().await?;
     for (album, now, cover) in &chosen {
-        save(&mut tx, album.id, cover).await?;
-        if album.stamp.as_deref() != Some(now.as_str()) {
-            save_stamp(&mut tx, album.id, Some(now.as_str())).await?;
+        if let Some(cover) = cover {
+            save(&mut tx, album.id, cover).await?;
+        }
+        if album.stamp != *now {
+            save_stamp(&mut tx, album.id, now.as_deref()).await?;
         }
     }
     for id in &left {
@@ -193,10 +197,10 @@ async fn save_stamp(db: &mut SqliteConnection, id: i64, stamp: Option<&str>) -> 
 }
 
 /// What changes with the folder image of `dir`: its name, size, and times of change to the
-/// nanosecond; `none` without one. An image rewritten in place changes its own times, not those
-/// of its folder.
+/// nanosecond; `none` without one, or when `dir` cannot be read. An image rewritten in place changes
+/// its own times, not those of its folder.
 fn stamp(dir: &Path) -> String {
-    let Some(name) = folder_image(dir) else {
+    let Ok(Some(name)) = folder_image(dir) else {
         return "none".to_owned();
     };
     let times = fs::metadata(dir.join(&name)).map_or_else(

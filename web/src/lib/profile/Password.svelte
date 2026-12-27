@@ -1,18 +1,20 @@
 <script lang="ts">
   import { api, ApiError, keys, queryClient } from '../api';
+  import PasswordField from '../auth/PasswordField.svelte';
   import Button from '../components/Button.svelte';
   import TextField from '../components/TextField.svelte';
   import { toast } from '../components/toast.svelte';
   import { m } from '../paraglide/messages';
 
   /**
-   * The change of a password of melodico: the current one, the new one (the rules of docs/auth.md) and
-   * whether the other devices sign out.
+   * The change of a password of melodico: the current one, the new one (the rules of docs/auth.md), which
+   * can show since there is no second field, and whether the other devices sign out.
    */
   let { username }: { username: string } = $props();
 
   let current = $state('');
   let next = $state('');
+  let shown = $state(false);
   let revokeOthers = $state(true);
   const rules = $props.id();
   let weak = $state(false);
@@ -27,6 +29,7 @@
         body: { current, new: next, revoke_others: revokeOthers }
       });
       current = next = '';
+      shown = false;
       toast(revokeOthers ? m.password_changed_revoked() : m.password_changed());
       if (revokeOthers) void queryClient.invalidateQueries({ queryKey: keys.sessions });
     } catch (error) {
@@ -53,15 +56,15 @@
       required
       autocomplete="current-password"
     />
-    <TextField
+    <PasswordField
       label={m.password_new()}
-      type="password"
       bind:value={next}
+      bind:shown
       required
       minlength={10}
       maxlength={128}
       autocomplete="new-password"
-      aria-invalid={weak || undefined}
+      invalid={weak}
       aria-describedby={rules}
     />
   </div>

@@ -5,8 +5,15 @@ import { bookReadsAllowed } from '../api/track-refresh';
 import { cancelInitialBooks, keys, queryClient } from '../api/queries';
 import { toast } from '../components/toast.svelte';
 import { m } from '../paraglide/messages';
+import { pageId } from '../player/gesture';
 import { bookmarkTime } from './format';
-import type { AudiobookProgress, Audiobook, AudiobookDetail, AudiobookBookmark } from './types';
+import type {
+  Audiobook,
+  AudiobookBookmark,
+  AudiobookDetail,
+  AudiobookFilePosition,
+  AudiobookProgress
+} from './types';
 
 export const booksKey = keys.audiobooks;
 const catalogueKey = [...booksKey, 'catalogue'];
@@ -71,30 +78,34 @@ queryClient.getQueryCache().subscribe((event) => {
   for (const patch of changes.values()) patch();
 });
 
-// Independent per page, including tabs. A closing page can have two PUTs in flight.
-let clientId: number | undefined;
+// A closing page can have two PUTs in flight.
 let sequence = 0;
 
+/** `automatic`: the page saves on its own, the user chose nothing. `file`: the point in the one that plays. */
+export type SaveDetails = { automatic?: boolean; file?: AudiobookFilePosition };
+
+/** Nothing comes back for a save the server ignores: the user went on with the book on another device. */
 export async function saveProgress(
   id: number,
   position: number,
   skipCache: boolean,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  { automatic = false, file }: SaveDetails = {}
 ) {
-  if (clientId === undefined) {
-    const [high, low] = crypto.getRandomValues(new Uint32Array(2));
-    clientId = (high & 0x1fffff) * 2 ** 32 + low;
-  }
-  const progress = await request<AudiobookProgress>(
+  const progress = await request<AudiobookProgress | undefined>(
     `audiobooks/${id}/progress`,
     'PUT',
-    { position_ms: position, order: { client_id: clientId, sequence: ++sequence } },
+    {
+      position_ms: position,
+      file,
+      order: { client_id: pageId(), sequence: ++sequence, automatic }
+    },
     // A reload can follow a pause before pagehide sees another dirty position.
     true,
     signal
   );
   signal?.throwIfAborted();
-  if (!skipCache) {
+  if (progress && !skipCache) {
     const update = (book: Audiobook): Audiobook =>
       book.id === id
         ? { ...book, progress, status: progress.finished ? 'finished' : 'in_progress' }

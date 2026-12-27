@@ -2,6 +2,9 @@ import { AudioEngine, type EngineOptions } from './engine.svelte';
 import { isPlaybackActive } from './playback';
 import { Queue, type QueueTrack, type Repeat } from './queue.svelte';
 
+/** What changed the queue, the current track or the position: the user, a pause, or the player alone. */
+export type Change = 'gesture' | 'pause' | 'automatic';
+
 export type PlayerOptions = Omit<EngineOptions, 'onadvance' | 'onfailed'> & {
   /** The draw of the shuffle, from 0 to 1; tests give their own. */
   random?: () => number;
@@ -15,8 +18,10 @@ export type PlayerOptions = Omit<EngineOptions, 'onadvance' | 'onfailed'> & {
 export class Player {
   readonly queue: Queue;
   readonly engine: AudioEngine;
-  /** After each change of the queue, of the current track or of the position; `now` on a pause. */
-  onchange?: (now: boolean) => void;
+  /** After each change of the queue, of the current track or of the position. */
+  onchange?: (change: Change) => void;
+  /** Counts what the user starts or pauses: tracks still on their way from the server give way to it. */
+  turns = 0;
   /** Tracks failed one after the other since one played to its end or the user chose one. */
   #failures = 0;
 
@@ -30,14 +35,16 @@ export class Player {
   }
 
   /**
-   * "Riproduci": `tracks` replace the queue and play from `start`. Call it from a gesture of the user.
-   * Returns false if there is no playable track at or after the start, leaving the queue unchanged.
+   * "Riproduci": `tracks` replace the queue and play in order from `start`. Call it from a gesture of the
+   * user. Returns false if there is no playable track at or after the start, leaving the queue unchanged.
    */
   play(tracks: QueueTrack[], start = 0): boolean {
-    const track = this.queue.playNow(tracks, start);
-    if (!track) return false;
-    this.#play(track);
-    return true;
+    return this.#play(this.queue.playNow(tracks, start));
+  }
+
+  /** "Casuale": as `play`, but shuffled from a track at random. A toast says when nothing can play. */
+  shuffle(tracks: QueueTrack[]): boolean {
+    return this.#play(this.queue.playShuffled(tracks));
   }
 
   playNext(tracks: QueueTrack[], label?: string): void {
@@ -73,12 +80,16 @@ export class Player {
 
   /** Pauses; the position is saved at once. */
   pause(): void {
+    this.turns++;
     this.engine.pause();
-    this.onchange?.(true);
+    this.onchange?.('pause');
   }
 
+  /** The queue shown here is the one the user listens to again. Without a track there is none. */
   resume(): void {
+    this.turns++;
     this.engine.resume();
+    if (this.engine.track) this.onchange?.('gesture');
   }
 
   /** Playing, or about to: what the Play/Pause button shows as Pause. */
@@ -94,7 +105,7 @@ export class Player {
 
   seek(seconds: number): void {
     this.engine.seek(seconds);
-    this.onchange?.(false);
+    this.onchange?.('gesture');
   }
 
   /** The queue saved on the server: shown paused at `seconds` of its current track, nothing to save. */
@@ -108,19 +119,16 @@ export class Player {
 
   /** The next track now; at the end of the queue nothing changes. */
   next(): void {
-    const track = this.queue.next();
-    if (track) this.#play(track);
+    this.#play(this.queue.next());
   }
 
   previous(): void {
-    const track = this.queue.previous();
-    if (track) this.#play(track);
+    this.#play(this.queue.previous());
   }
 
   /** Plays the entry `i` of the queue. */
   jump(i: number): void {
-    const track = this.queue.jump(i);
-    if (track) this.#play(track);
+    this.#play(this.queue.jump(i));
   }
 
   setShuffle(on: boolean): void {
@@ -136,20 +144,25 @@ export class Player {
 
   setRepeat(repeat: Repeat): void {
     this.queue.repeat = repeat;
-    this.#changed();
+    // The server does not keep it.
+    this.#changed('automatic');
   }
 
-  #play(track: QueueTrack): void {
+  /** Plays the `track` the queue moved to; false for none. */
+  #play(track: QueueTrack | null): boolean {
+    if (!track) return false;
+    this.turns++;
     this.#failures = 0;
     this.engine.play(track);
     this.#changed();
+    return true;
   }
 
   /** The engine moved on by itself to the track it had as `next`: the queue follows. */
   #advanced(): void {
     this.#failures = 0;
     this.queue.next(true);
-    this.#changed();
+    this.#changed('automatic');
   }
 
   /**
@@ -160,11 +173,11 @@ export class Player {
     const playable = this.queue.tracks.filter((t) => !t.disabled).length;
     const track = ++this.#failures < playable ? this.queue.next() : null;
     if (track) this.engine.play(track);
-    this.#changed();
+    this.#changed('automatic');
   }
 
-  #changed(): void {
+  #changed(change: Change = 'gesture'): void {
     this.engine.next = this.queue.peek();
-    this.onchange?.(false);
+    this.onchange?.(change);
   }
 }

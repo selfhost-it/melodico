@@ -1,6 +1,6 @@
 use std::pin::pin;
 
-use futures_util::StreamExt;
+use futures_util::{FutureExt, StreamExt};
 use melodico_core::access::{Access, Libraries, Permissions, Quality, Role};
 use melodico_core::db::Db;
 use melodico_core::events::{Audience, CAPACITY, Event, Events};
@@ -145,6 +145,33 @@ async fn a_sign_out_ends_the_stream_of_its_session_only() {
     signouts.sign_out(USER.user_id);
     events.publish("library.changed", Audience::All, &json!({ "n": 2 }));
     assert_eq!(next(&mut stays).await.as_deref(), Some(r#"{"n":2}"#));
+    db.close().await;
+}
+
+/// Two sign-outs of the user overlap while a stream checks its session: the second one cancels the token that
+/// the stream has just taken, and the stream of the session that stays goes on.
+#[tokio::test]
+async fn overlapping_sign_outs_do_not_end_the_stream_of_a_valid_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = database(&dir, "user").await;
+    let signouts = Signouts::new(CancellationToken::new());
+    let session = sign_in(&db).await;
+    let user = viewer(&db, &session).await;
+    let watch = watch(&db, &signouts, session).await;
+    let events = Events::default();
+    let mut stream = pin!(visible(events.subscribe(), user, watch));
+
+    // Every read connection is taken, so the check of the session waits until the second sign-out has come.
+    let mut taken = Vec::new();
+    for _ in 0..db.read().options().get_max_connections() {
+        taken.push(db.read().acquire().await.unwrap());
+    }
+    signouts.sign_out(USER.user_id);
+    assert!(stream.next().now_or_never().is_none(), "still checking");
+    signouts.sign_out(USER.user_id);
+    drop(taken);
+    events.publish("library.changed", Audience::All, &json!({ "n": 1 }));
+    assert_eq!(next(&mut stream).await.as_deref(), Some(r#"{"n":1}"#));
     db.close().await;
 }
 

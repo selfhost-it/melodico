@@ -6,9 +6,13 @@ mod common;
 #[path = "common/marker.rs"]
 mod marker;
 
+use std::time::{Duration, Instant};
+
 use common::TestApp;
 use reqwest::header::{CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE};
 use serde_json::Value;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpSocket;
 
 /// A user of `role` and maximum quality `max`: its id and the parameters of a request of its app.
 async fn app_of(app: &TestApp, name: &str, role: &str, max: &str) -> (i64, String) {
@@ -117,17 +121,135 @@ async fn time_offset_starts_a_transcode_at_the_marker() {
 }
 
 #[tokio::test]
+async fn the_last_second_arrives_whole_with_and_without_an_estimated_length() {
+    let app = TestApp::start().await;
+    let file = marker::library(&app).await;
+    sqlx::query("UPDATE tracks SET duration_ms = 30000 WHERE id = 1")
+        .execute(app.db.write())
+        .await
+        .unwrap();
+    let (_, params) = app_of(&app, "lia", "user", "original").await;
+    let params = format!("{params}&id=tr-1&timeOffset=10");
+    for (rate, format, sent) in [
+        (44_100, "format=mp3", "mp3_320"),
+        (48_000, "format=mp3", "mp3_320"),
+        (44_100, "format=mp3&maxBitRate=128", "mp3_128"),
+        (44_100, "format=opus", "opus_128"),
+        // At these rates LAME has at most 160 kbit/s, and 64 at the last one.
+        (24_000, "format=mp3", "mp3_320"),
+        (22_050, "format=mp3", "mp3_320"),
+        (11_025, "format=mp3&maxBitRate=128", "mp3_128"),
+    ] {
+        // On a pure tone Opus goes a quarter above its bit rate. The last second comes after a silence.
+        marker::tone(&file, "not(between(t,28.8,29))", 30, rate);
+        for estimate in [true, false] {
+            let query = format!("{params}&{format}&estimateContentLength={estimate}");
+            let stream = get(&app, "stream", &query).await;
+            assert_eq!(stream.headers()["x-melodico-stream"], sent);
+            let length = stream.headers().contains_key(CONTENT_LENGTH);
+            assert_eq!(length, estimate && sent != "opus_128", "{query}");
+            let audio = stream.bytes().await.unwrap();
+            let (start, long) = marker::last_sound(&app, &audio);
+            assert!(
+                (18_900..19_100).contains(&start) && (1000..1100).contains(&long),
+                "{sent} of {rate} Hz, estimate {estimate}: {long} ms of sound from {start} ms"
+            );
+            // An app takes the duration from the length: no more zeros than the half second added.
+            let zeros = audio.iter().rev().take_while(|byte| **byte == 0).count();
+            assert!(zeros <= 20_000, "{sent} of {rate} Hz: {zeros} zeros");
+        }
+    }
+    app.stop().await;
+}
+
+#[tokio::test]
 async fn an_estimated_length_is_the_length_sent() {
     let app = TestApp::start().await;
     marker::library(&app).await;
     let (_, params) = app_of(&app, "elena", "user", "128").await;
-    // 40 s left at 128 kbit/s: 640 000 bytes.
+    // 40 s left and half a second more at 128 kbit/s: 648 000 bytes.
     let query = format!("{params}&id=tr-1&timeOffset=500&estimateContentLength=true");
     let stream = get(&app, "stream", &query).await;
-    assert_eq!(stream.headers()[CONTENT_LENGTH], "640000");
-    assert_eq!(stream.bytes().await.unwrap().len(), 640_000);
+    assert_eq!(stream.headers()[CONTENT_LENGTH], "648000");
+    assert_eq!(stream.bytes().await.unwrap().len(), 648_000);
     let without = get(&app, "stream", &format!("{params}&id=tr-1")).await;
     assert!(without.headers().get(CONTENT_LENGTH).is_none());
+    app.stop().await;
+}
+
+/// An app that keeps little of the track ahead reads as it plays, 16 kB a second. The socket of the
+/// server takes more only once a third of its buffer is free: over 30 s of this track.
+#[tokio::test]
+async fn an_app_that_reads_as_it_plays_gets_the_whole_track() {
+    let app = TestApp::start().await;
+    marker::library(&app).await;
+    let (_, params) = app_of(&app, "ivo", "user", "128").await;
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.set_recv_buffer_size(64 << 10).unwrap();
+    let address = app.base.strip_prefix("http://").unwrap().parse().unwrap();
+    let mut stream = socket.connect(address).await.unwrap();
+    // HTTP/1.0: the audio comes as it is, until the end of the connection.
+    let request = format!("GET /rest/stream?{params}&id=tr-1 HTTP/1.0\r\n\r\n");
+    stream.write_all(request.as_bytes()).await.unwrap();
+
+    let start = tokio::time::Instant::now();
+    let (mut buffer, mut taken) = ([0; 4096], 0);
+    loop {
+        let read = stream.read(&mut buffer).await.unwrap();
+        if read == 0 {
+            break;
+        }
+        taken += read as u64;
+        if start.elapsed() < Duration::from_secs(40) {
+            tokio::time::sleep_until(start + Duration::from_millis(taken / 16)).await;
+        }
+    }
+    assert!(taken >= 540 * 16_000, "{taken} bytes");
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn a_head_of_a_stream_takes_no_slot() {
+    // One slot, held by a stream that nobody reads.
+    let app = TestApp::start().await;
+    marker::library(&app).await;
+    let (_, params) = app_of(&app, "gino", "user", "320").await;
+    let playing = get(&app, "stream", &format!("{params}&id=tr-1")).await;
+    assert_eq!(playing.headers()["x-melodico-stream"], "mp3_320");
+
+    let transcoder = app.state.transcoder.as_ref().unwrap();
+    let estimate = "estimateContentLength=true";
+    for (method, query, kind, length) in [
+        (
+            "stream",
+            format!("maxBitRate=128&{estimate}"),
+            "mp3_128",
+            Some("8648000"),
+        ),
+        // No length, as the GET: 0 would be an empty file.
+        ("stream.view", "maxBitRate=128".into(), "mp3_128", None),
+        (
+            "stream",
+            format!("format=opus&{estimate}"),
+            "opus_128",
+            None,
+        ),
+    ] {
+        let url = app.url(&format!("/rest/{method}?{params}&id=tr-1&{query}"));
+        let started = Instant::now();
+        let head = app.client.head(url).send().await.unwrap();
+        assert!(started.elapsed() < Duration::from_secs(1), "no wait");
+        assert_eq!(head.status(), 200);
+        assert_eq!(head.headers()["x-melodico-stream"], kind);
+        let sent = head.headers().get(CONTENT_LENGTH);
+        assert_eq!(sent.map(|sent| sent.to_str().unwrap()), length, "{query}");
+        assert_eq!(
+            transcoder.usage().0,
+            0,
+            "the slot is still that of the stream"
+        );
+    }
+    drop(playing);
     app.stop().await;
 }
 

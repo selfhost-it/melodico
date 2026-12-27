@@ -3,8 +3,7 @@
   import Cover from '../components/Cover.svelte';
   import Icon from '../components/Icon.svelte';
   import { m } from '../paraglide/messages';
-  import { appPlayer } from '../player/app';
-  import { tracksOf } from '../player/sources';
+  import { playItem } from '../player/start';
   import { playlistCoverUrl } from './cover';
   import { playlistMeta } from './meta';
   import type { PlaylistSummary } from './queries';
@@ -15,10 +14,6 @@
    * another user shares it.
    */
   let { playlist }: { playlist: PlaylistSummary } = $props();
-
-  async function play() {
-    appPlayer().play(await tracksOf({ kind: 'playlist', id: playlist.id, target: playlist.id }));
-  }
 </script>
 
 <li class="card">
@@ -32,7 +27,7 @@
         type="button"
         class="play"
         aria-label={m.action_play({ title: playlist.name })}
-        onclick={() => void play()}
+        onclick={() => void playItem({ kind: 'playlist', id: playlist.id, target: playlist.id })}
       >
         <Icon name="play" size={22} />
       </button>

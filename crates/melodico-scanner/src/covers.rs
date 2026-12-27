@@ -65,27 +65,40 @@ pub fn hash_file(path: &Path) -> io::Result<String> {
 }
 
 /// The cover of the album in `dir`, relative to `root`, whose first present track is at the path
-/// `first`: a folder image, else the picture embedded in that track, else none.
-pub fn choose(root: &Path, dir: &str, first: Option<&str>) -> Cover {
-    if let Some(name) = folder_image(&root.join(dir)) {
+/// `first`: a folder image, else the picture embedded in that track, else none. True with it when the
+/// system could not read the folder or one of these files: once it can, the cover may be another.
+pub fn choose(root: &Path, dir: &str, first: Option<&str>) -> (Cover, bool) {
+    let mut unread = false;
+    // An image that is too large comes without an error of the system: it stays no cover.
+    let mut failed = |e: io::Error| {
+        unread |= e.raw_os_error().is_some();
+        e.to_string()
+    };
+    let image = folder_image(&root.join(dir)).unwrap_or_else(|e| {
+        // An album without present tracks may have lost its folder for good.
+        if first.is_some() {
+            let error = failed(e);
+            tracing::warn!(path = %dir, %error, "scan: cannot read a cover");
+        }
+        None
+    });
+    if let Some(name) = image {
         let reference = if dir.is_empty() {
             name
         } else {
             format!("{dir}/{name}")
         };
-        let read = read_image(&root.join(&reference)).map_err(|e| e.to_string());
+        let read = read_image(&root.join(&reference)).map_err(&mut failed);
         if let Some(cover) = found("folder", &reference, read) {
-            return cover;
+            return (cover, false);
         }
     }
-    // Most tracks without a picture are fine as they are: no warning.
-    if let Some(path) = first
-        && let Some(picture) = embedded(&root.join(path))
-        && let Some(cover) = found("embedded", path, Ok(picture))
-    {
-        return cover;
-    }
-    Cover::NONE
+    let embedded = first.and_then(|path| {
+        // Most tracks without a picture are fine as they are: no warning.
+        let read = embedded::read(&root.join(path)).transpose()?;
+        found("embedded", path, read.map_err(&mut failed))
+    });
+    (embedded.unwrap_or(Cover::NONE), unread)
 }
 
 /// The cover of the image `read` gave, with its dominant color; `None`, and a warning, when it
@@ -126,15 +139,18 @@ fn image_rank(name: &str) -> Option<(usize, usize)> {
 
 /// The name of the folder image in `dir`: `cover`, `folder` or `front` with the extension
 /// `.jpg`, `.jpeg`, `.png` or `.webp`, in any case; the first of those lists when there are several.
-pub fn folder_image(dir: &Path) -> Option<String> {
-    fs::read_dir(dir)
-        .ok()?
-        .filter_map(Result::ok)
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter_map(|name| Some((image_rank(&name)?, name)))
-        .filter(|(_, name)| dir.join(name).is_file())
-        .min()
-        .map(|(_, name)| name)
+/// An image the system cannot look at counts too: reading it gives the error.
+pub fn folder_image(dir: &Path) -> io::Result<Option<String>> {
+    let mut images = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let name = entry?.file_name().into_string();
+        images.extend(name.ok().and_then(|name| Some((image_rank(&name)?, name))));
+    }
+    images.retain(|(_, name)| match fs::metadata(dir.join(name)) {
+        Ok(meta) => meta.is_file(),
+        Err(e) => e.kind() != io::ErrorKind::NotFound,
+    });
+    Ok(images.into_iter().min().map(|(_, name)| name))
 }
 
 /// The cover of an album as saved: source, reference and hash.

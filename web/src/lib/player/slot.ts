@@ -8,7 +8,7 @@ export type Slot<A = HTMLAudioElement> = {
   track: Track | null;
   /** Where the stream starts in the track, in seconds: a transcode opened with `offset`. */
   offset: number;
-  /** Whether a network error already had its second attempt. */
+  /** Whether this is the second attempt of a stream that failed although the server gives it. */
   retried: boolean;
   /** What the server sends, `X-Melodico-Stream` of a HEAD request: `original` or a transcode. */
   kind?: Promise<string | null>;

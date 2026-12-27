@@ -12,9 +12,11 @@ use crate::{AppState, auth::CurrentUser, error::ApiError};
 use axum::{
     Json,
     extract::{Path, Query, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
 };
 use melodico_core::audiobooks::{
-    self, AudiobookDetail, AudiobookPage, AudiobookProgress, AudiobookQuery,
+    self, AudiobookDetail, AudiobookPage, AudiobookPosition, AudiobookProgress, AudiobookQuery,
 };
 
 /// Filter by listener state, text or exact narrator. For resume use `status=in_progress`, `sort=recent` and `limit=1`.
@@ -49,41 +51,37 @@ pub(crate) async fn detail(
     ))
 }
 
-#[derive(serde::Deserialize, utoipa::ToSchema)]
-pub(crate) struct AudiobookPosition {
-    /// Absolute book position. The end always finishes the book. Automatic completion also applies
-    /// to positive positions with less than two minutes left in books longer than two minutes.
-    position_ms: i64,
-    /// Optional per-page ordering for concurrent or retried requests.
-    order: Option<audiobooks::PlaybackOrder>,
-}
-
-/// Last write wins. Save only active playback, every 15 seconds, on pause and on leaving.
+/// The last device where the user chose a point counts, also further back. Save only active
+/// playback: every 15 seconds, on pause and on leaving, as `automatic`.
 #[utoipa::path(
     put, path = "/api/audiobooks/{id}/progress", operation_id = "audiobooks_progress",
     tag = "audiobooks", params(("id" = i64, Path)), request_body = AudiobookPosition,
-    responses((status = 200, body = AudiobookProgress))
+    responses(
+        (status = 200, body = AudiobookProgress),
+        (status = 204, description = "Ignored: an automatic save after a change on another device")
+    )
 )]
 pub(crate) async fn progress(
     State(state): State<AppState>,
     viewer: CurrentUser,
     Path(id): Path<i64>,
     Json(position): Json<AudiobookPosition>,
-) -> Result<Json<AudiobookProgress>, ApiError> {
+) -> Result<Response, ApiError> {
     let prefs = melodico_core::prefs::load(&state.db, viewer.user_id)
         .await
         .map_err(ApiError::internal)?
         .ok_or_else(crate::auth::unauthorized)?;
-    Ok(Json(
-        audiobooks::save(
-            &state.db,
-            viewer.user_id,
-            id,
-            position.position_ms,
-            prefs.book_auto_finish,
-            position.order,
-        )
-        .await?,
+    let saved = audiobooks::save(
+        &state.db,
+        viewer.user_id,
+        id,
+        &position,
+        prefs.book_auto_finish,
+    )
+    .await?;
+    Ok(saved.map_or_else(
+        || StatusCode::NO_CONTENT.into_response(),
+        |progress| Json(progress).into_response(),
     ))
 }
 
@@ -97,7 +95,7 @@ pub(crate) async fn clear(
     State(state): State<AppState>,
     viewer: CurrentUser,
     Path(id): Path<i64>,
-) -> Result<axum::http::StatusCode, ApiError> {
+) -> Result<StatusCode, ApiError> {
     audiobooks::clear(&state.db, viewer.user_id, id).await?;
-    Ok(axum::http::StatusCode::NO_CONTENT)
+    Ok(StatusCode::NO_CONTENT)
 }

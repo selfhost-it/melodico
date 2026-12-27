@@ -43,11 +43,10 @@ async fn a_transcode_is_cut_or_padded_to_its_length() {
 
 #[test]
 fn the_length_follows_the_bit_rate_and_the_time_left() {
-    assert_eq!(estimate(Profile::Mp3_320, 10_000, 0.0), 400_000);
-    assert_eq!(estimate(Profile::Mp3_128, 540_000, 500.0), 640_000);
-    assert_eq!(
-        estimate(Profile::Opus128(Container::Ogg), 1_500, 0.5),
-        16_000
-    );
-    assert_eq!(estimate(Profile::Mp3_128, 1_000, 5.0), 0, "past the end");
+    assert_eq!(estimate(Profile::Mp3_320, 10_000, 0.0), Some(420_000));
+    assert_eq!(estimate(Profile::Mp3_128, 540_000, 500.0), Some(648_000));
+    let past_the_end = estimate(Profile::Mp3_128, 1_000, 5.0);
+    assert_eq!(past_the_end, Some(0));
+    let opus = Profile::Opus128(Container::Ogg);
+    assert_eq!(estimate(opus, 1_500, 0.5), None);
 }

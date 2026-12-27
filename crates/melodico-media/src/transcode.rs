@@ -5,6 +5,7 @@
 
 mod detect;
 mod process;
+mod source;
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -19,12 +20,22 @@ use bytes::Bytes;
 use futures_util::Stream;
 use tokio::sync::{AcquireError, Semaphore};
 
+use source::Source;
+
 /// The encoders the profiles use.
 pub const ENCODERS: [&str; 2] = ["libmp3lame", "libopus"];
 /// How long a transcode waits for a free slot before it is refused.
 const WAIT: Duration = Duration::from_secs(2);
 /// How long ffmpeg may go without output while the client waits for it.
 const IDLE: Duration = Duration::from_secs(30);
+/// How long the client may take no output. One that plays takes it in steps: its socket accepts more
+/// only once a third of the buffer is free, up to 1.4 MB, and a browser reads about 1 MB at a time.
+/// At 128 kbit/s Chromium and Firefox took nothing for up to 206 s, and at 320 kbit/s for 77 s.
+const STALLED: Duration = Duration::from_mins(5);
+/// The sample rates of a transcode in MP3, the nearest to that of the source. Below 32 kHz LAME lowers
+/// the bit rate to 160 kbit/s at most, and below 16 kHz to 64: an estimated length would be twice the
+/// audio.
+const MP3_RATES: &str = "aformat=sample_rates=44100|48000|32000";
 
 /// What a transcode produces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,10 +104,19 @@ fn args(file: &Path, profile: Profile, offset: f64) -> Vec<OsString> {
     }
     args.extend(["-i".into(), file.into()]);
     let common = ["-map", "0:a:0", "-vn", "-map_metadata", "-1"];
+    // The same bytes at each run. After a network error Chromium asks again and joins the new stream to
+    // the bytes it has: at a new serial number of Ogg, random without this, it ended the track.
+    let exact = ["-fflags", "+bitexact"];
+    let rates: &[&str] = match profile {
+        Profile::Mp3_320 | Profile::Mp3_128 => &["-af", MP3_RATES],
+        Profile::Opus128(_) => &[],
+    };
     args.extend(
         common
-            .into_iter()
-            .chain(profile.codec())
+            .iter()
+            .chain(&exact)
+            .chain(rates)
+            .chain(&profile.codec())
             .map(OsString::from),
     );
     args.push("pipe:1".into());
@@ -122,6 +142,7 @@ pub struct Transcoder {
     per_user: usize,
     wait: Duration,
     idle: Duration,
+    stalled: Duration,
 }
 
 impl Transcoder {
@@ -148,13 +169,15 @@ impl Transcoder {
             per_user: (max_concurrent.get() / 2).max(2),
             wait,
             idle,
+            stalled: STALLED,
         }
     }
 
     /// The output of ffmpeg on `file` in `profile` from `offset` seconds (finite, 0 or more), in
     /// chunks as they are taken. Dropping the
-    /// stream kills ffmpeg and frees its slot. An error ends the stream: ffmpeg failed (its errors
-    /// go to the log), sent nothing for 30 s, or the client took nothing for 30 s.
+    /// stream kills ffmpeg and frees its slot. An error ends the stream: ffmpeg failed or could not read
+    /// the whole file (its errors go to the log), sent nothing for 30 s, or the client took nothing for
+    /// 5 minutes.
     ///
     /// # Errors
     /// [`Refused::Busy`] when the slots of `user`, or every slot, stay taken for 2 s;
@@ -187,16 +210,21 @@ impl Transcoder {
             .await
             .map_err(|_| Refused::Busy)?
             .map_err(|_| Refused::Busy)?;
-        let (args, stdin) = match input {
-            Input::Path(path) => (args(path, profile, offset), Stdio::null()),
+        let (args, input) = match input {
+            Input::Path(path) => {
+                let source = Source::Path(path.to_path_buf());
+                (args(path, profile, offset), (Stdio::null(), source))
+            }
             Input::Open(file) => {
                 // fd: keeps seeking on a regular file. Disable nested network and file URLs.
                 let mut argv = args(Path::new("fd:"), profile, offset);
                 argv.splice(0..0, ["-protocol_whitelist".into(), "fd".into()]);
-                (argv, Stdio::from(file))
+                let source = Source::Open(file.try_clone().map_err(Refused::Spawn)?);
+                (argv, (Stdio::from(file), source))
             }
         };
-        process::run(&self.ffmpeg, args, stdin, slots, self.idle).map_err(Refused::Spawn)
+        let limits = (self.idle, self.stalled);
+        process::run(&self.ffmpeg, args, input, slots, limits).map_err(Refused::Spawn)
     }
 
     /// The slots of `user`.
@@ -206,6 +234,14 @@ impl Transcoder {
             .entry(user)
             .or_insert_with(|| Arc::new(Semaphore::new(self.per_user)))
             .clone()
+    }
+
+    /// The free slots, and the users with slots of their own: these stay in the map when their
+    /// transcodes end. For the tests of the crates that use this one.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn usage(&self) -> (usize, usize) {
+        let users = self.users.lock().unwrap_or_else(PoisonError::into_inner);
+        (self.slots.available_permits(), users.len())
     }
 }
 

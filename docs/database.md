@@ -111,6 +111,9 @@ counts of each artist (`artists.album_count`, `track_count`, `featured_count`).
 
 Migration `0049_replay_gain_rescan` resets `tracks.file_mtime` to zero so the scan reads the
 ReplayGain tags of existing files once. The values go in `tracks.file_tags` under `replay_gain`.
+Migration `0051_cover_rescan` removes `cover_stamp` from the `albums.file_values` of the albums that may
+have lost their cover to a read error, so the next full scan chooses it again
+([scan.md](scan.md#covers)).
 
 - Values read from the files and values imported or edited stay apart, so "Undo Deezer import" always
   works. `albums.file_values` and `tracks.file_tags` hold what the files say, `override_values` what
@@ -119,11 +122,13 @@ ReplayGain tags of existing files once. The values go in `tracks.file_tags` unde
   `json_patch(file_values, override_values)`. Restoring from files empties `override_values` and
   writes the file values back to the columns.
 - Ids are stable: per-user data, playlists and Deezer data refer to `tracks.id`, never to a path. A
-  moved file keeps its id (same fingerprint), and a missing track keeps it for 30 days. Tracks, albums
-  and artists use `AUTOINCREMENT`: the id of a deleted row is never given to a new one.
+  moved file keeps its id (same fingerprint), and a missing track keeps it for 365 days
+  ([scan.md](scan.md#missing-tracks)). Tracks, albums and artists use `AUTOINCREMENT`: the id of a
+  deleted row is never given to a new one.
 - Folders, albums, artists and genres are deleted by the scan, in order: a folder that still has an
   album, or an album that still has tracks, cannot be deleted. Deleting a track, an artist or a genre
-  deletes its links.
+  deletes its links. The rules of smart playlists hold ids of artists and genres, which the scan therefore
+  keeps: `genres` has no `AUTOINCREMENT`, so a new genre would take the id of the last one deleted.
 - Indexes serve the pages: albums by artist, title, date added and genre; tracks by album, date added,
   genre, artist, fingerprint, and missing tracks. A test checks the plan of each query
   (`db/tests/library.rs`). Migration `0013_present_tracks_album` adds the album of each present
@@ -200,6 +205,10 @@ Migration `0015_play_queue` keeps the play queue of each user (`play_queue`, one
 with `ON DELETE CASCADE`): `track_ids` a JSON array in play order, `current_index` from 0,
 `position_ms`, `updated_at` and `changed_by` (the client that saved it). The tracks have no foreign key:
 reading the queue leaves out a track gone from the library ([streaming.md](streaming.md#queue)).
+Migration `0052_queue_client` adds `queue_save_order`, the last sequence of up to eight recently used
+pages per user. Replacing a row gives it the newest rowid. Only that page can save automatically.
+Existing queues and clients without a page identifier use a placeholder. Deleting the queue deletes
+these rows too. The request numbers stay out of user data exports.
 
 ## AI
 

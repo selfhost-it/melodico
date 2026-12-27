@@ -149,6 +149,7 @@ async fn the_text_model_of_cover_prompt_writes_the_prompt_again() {
             .unwrap()
             .contains("in Italian")
     );
+    app.ai_calls_past_midnight().await;
     let used = usage::used(&app.db, admin_id, Function::CoverPrompt, &usage::today()).await;
     assert_eq!(used.unwrap(), 1);
     app.stop().await;

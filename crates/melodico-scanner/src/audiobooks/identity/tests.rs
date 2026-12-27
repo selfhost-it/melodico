@@ -95,6 +95,29 @@ fn repeated_fingerprints_count_and_prefer_matching_names_after_a_move() {
 }
 
 #[test]
+fn a_hidden_book_comes_back_to_its_folder_with_some_of_its_files() {
+    let hidden = |id, keys: &[&str]| Stored {
+        present: false,
+        ..stored(id, "A", keys)
+    };
+    let found = |old: &[Stored], book| ids(&plan(old, &catalog(vec![book]), &Scope::Full));
+    let old = [hidden(1, &["x", "y"]), hidden(2, &["z"])];
+    assert_eq!(found(&old, book("A", &["w", "x", "y"])), [Some(1)]);
+    assert_eq!(found(&old, book("A", &["y"])), [Some(1)]);
+    // Another book, and some of the files in another folder.
+    assert_eq!(found(&old, book("A", &["w"])), [None]);
+    assert_eq!(found(&old, book("B", &["w", "x"])), [None]);
+    // The book in the folder now comes first, then the newest of the hidden ones.
+    let old = [
+        hidden(1, &["x", "y"]),
+        hidden(2, &["x"]),
+        stored(3, "A", &["z"]),
+    ];
+    assert_eq!(found(&old, book("A", &["x", "z"])), [Some(3)]);
+    assert_eq!(found(&old, book("A", &["w", "x"])), [Some(2)]);
+}
+
+#[test]
 fn only_unprotected_losses_in_scope_count_against_the_guard() {
     let old = [
         stored(1, "A", &["x", "x"]),

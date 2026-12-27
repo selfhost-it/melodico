@@ -150,9 +150,9 @@ test('Shift+Enter plays the result: the queue holds its tracks', async ({ page, 
   await page.keyboard.press('Shift+Enter');
   await expect(box(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/$/);
-  await expect.poll(() => saved.length, { timeout: 10_000 }).toBeGreaterThan(0);
+  await expect.poll(() => saved.length).toBeGreaterThan(0);
   expect(saved.at(-1)!.track_ids.length).toBeGreaterThan(0);
-  await expect.poll(() => reported.map((r) => r.state), { timeout: 10_000 }).toContain('playing');
+  await expect.poll(() => reported.map((r) => r.state)).toContain('playing');
   await checkA11y(page);
 });
 

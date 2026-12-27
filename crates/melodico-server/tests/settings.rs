@@ -31,7 +31,7 @@ async fn get(app: &TestApp, client: &reqwest::Client) -> Value {
 
 fn defaults() -> Value {
     json!({
-        "library": { "scan_time": "04:00", "watch": true, "missing_days": 30 },
+        "library": { "scan_time": "04:00", "watch": true, "missing_days": 365 },
         "backup": { "time": "03:30", "keep": 7 },
         "deezer": { "enabled": true },
         "openlibrary":{"enabled":true},

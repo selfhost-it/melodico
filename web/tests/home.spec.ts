@@ -7,7 +7,10 @@ import { catalog } from './radio';
 // The Home against the test server (tests/server.sh, synthlib "edge"):
 // a new user sees every part empty; a user with a synthetic history sees it filled. Each test has a
 // user of its own: plays are per user.
-test.use({ locale: 'it-IT' });
+// Within an hour of midnight UTC the browser is in Tokyo, where it is morning: a play of a minute ago counts in
+// this week and in this month whenever the tests run.
+const hour = new Date().getUTCHours();
+test.use({ locale: 'it-IT', timezoneId: hour === 0 || hour === 23 ? 'Asia/Tokyo' : 'UTC' });
 
 const origin = { 'sec-fetch-site': 'same-origin' };
 const greeting = /^(Buongiorno|Buon pomeriggio|Buonasera), /;

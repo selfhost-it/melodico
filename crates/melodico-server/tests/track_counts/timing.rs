@@ -1,11 +1,13 @@
 //! Run with --ignored --nocapture. Set `TRACK_COUNT_LISTS=1` to measure the
 //! equivalent one-item lists on a build without the dedicated endpoint.
+use std::collections::HashSet;
 use std::time::Instant;
 
 use super::common::TestApp;
+use super::common::http::send_json;
 use futures_util::future::join_all;
-use reqwest::Client;
-use serde_json::Value;
+use reqwest::{Client, Method};
+use serde_json::{Value, json};
 
 const ROLES: [&str; 3] = ["admin", "user", "listener"];
 const SCOPES: [&str; 3] = [
@@ -117,6 +119,90 @@ async fn time_track_counts() {
         .await;
         assert_eq!(first[0]["total"], next[0]["total"]);
         assert_ne!(first[0]["items"][0]["id"], next[0]["items"][0]["id"]);
+    }
+    app.stop().await;
+}
+
+/// The tracks of a list or of a playlist, and how many main artists they have.
+fn drawn(page: &Value) -> (Vec<&Value>, usize) {
+    let tracks: Vec<_> = match page["items"].as_array() {
+        Some(items) => items.iter().collect(),
+        None => page["tracks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| &entry["track"])
+            .collect(),
+    };
+    let artists: HashSet<_> = tracks
+        .iter()
+        .map(|t| t["artists"][0]["id"].as_i64())
+        .collect();
+    (tracks, artists.len())
+}
+
+/// "Shuffle" draws from the whole list or smart playlist: its 500 tracks have more artists than the
+/// first 500 in order.
+#[tokio::test]
+#[ignore = "timing on a synthetic 100k library"]
+async fn time_random_draws() {
+    let app = TestApp::start().await;
+    let (_, client) = app.user("draws", "user").await;
+    let mut lists: Vec<_> = ["", "&unplayed=true", "&quality=lossless", "&genre=1"]
+        .iter()
+        .map(|filter| {
+            (
+                format!("tracks{filter}"),
+                format!("/api/tracks?limit=500{filter}"),
+            )
+        })
+        .collect();
+    for (name, rules, limit) in [
+        ("smart playlist", json!([]), None),
+        (
+            "smart playlist of a genre",
+            json!([{ "field": "genre", "op": "is", "value": 1 }]),
+            None,
+        ),
+        ("smart playlist, first 1000", json!([]), Some(1000)),
+    ] {
+        let mut smart = json!({ "v": 1, "match": "all", "order": "artist_album", "limit": limit });
+        smart["rules"] = rules;
+        let body = json!({ "name": name, "smart": smart });
+        let (status, page) =
+            send_json(&app, &client, Method::POST, "/api/playlists", Some(body)).await;
+        assert_eq!(status, 201, "{name}: {page}");
+        let path = format!("/api/playlists/{}?limit=500", page["id"]);
+        lists.push((name.to_owned(), path));
+    }
+    // After the playlists: the first one would index the names of the whole library for the search.
+    sqlx::raw_sql(include_str!("../fixtures/track_counts/library.sql"))
+        .execute(app.db.write())
+        .await
+        .unwrap();
+    for (name, path) in lists {
+        let mut fewest = Vec::new();
+        for query in ["", "&random=true"] {
+            let mut samples = Vec::new();
+            let mut artists = usize::MAX;
+            for _ in 0..21 {
+                let start = Instant::now();
+                let (page, _) = get(&client, app.url(&format!("{path}{query}"))).await;
+                samples.push(start.elapsed().as_secs_f64() * 1000.0);
+                let (tracks, found) = drawn(&page);
+                let ids: HashSet<_> = tracks.iter().map(|t| t["id"].as_i64()).collect();
+                assert_eq!(ids.len(), 500, "{name}: no track twice");
+                assert!(query.is_empty() || tracks.iter().all(|t| t["disabled"] == false));
+                artists = artists.min(found);
+            }
+            samples.sort_by(f64::total_cmp);
+            println!(
+                "{name} {query}: {artists} artists or more; ms median {:.1}, P95 {:.1}, max {:.1}",
+                samples[10], samples[19], samples[20]
+            );
+            fewest.push(artists);
+        }
+        assert!(fewest[1] > fewest[0], "{name}: {fewest:?}");
     }
     app.stop().await;
 }

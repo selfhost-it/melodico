@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
-import { newUser } from './accounts';
-import { checkA11y, expect, signIn, test } from './fixtures';
+import { newUser, revocation } from './accounts';
+import { checkA11y, expect, signIn, test, withinToastLife } from './fixtures';
+import { removesInTurn } from './row-focus';
 
 // Sessions and keys for the apps on the profile page, in Italian.
 test.use({ locale: 'it-IT' });
@@ -64,10 +65,28 @@ test('a new key shows once with its copy button, then is revoked', async ({
   await expect(row).toContainText(`••••${key.slice(-4)}`);
   await expect(row).toContainText('Mai usata');
   await checkA11y(page);
-  await row.getByRole('button', { name: `Revoca ${name}` }).click();
+  const confirm = await revocation(page, row.getByRole('button', { name: `Revoca ${name}` }), name);
+  expect(await ping(page, key)).toBe('ok');
+  await confirm.getByRole('button', { name: 'Revoca' }).click();
+  await expect(confirm).toBeHidden();
   await expect(page.getByText(`Chiave revocata: ${name}.`)).toBeVisible();
   await expect(row).toHaveCount(0);
   expect(await ping(page, key)).toBe('failed');
+});
+
+test('after a key is revoked the focus goes to the next row', async ({ page, browserName }) => {
+  await newUser(page, `keys-focus-${browserName}`);
+  for (const name of ['Uno', 'Due', 'Tre']) {
+    const made = await page.request.post('/api/me/app-keys', {
+      data: { name },
+      headers: { 'sec-fetch-site': 'same-origin' }
+    });
+    expect(made.status()).toBe(201);
+  }
+  await page.goto('/settings/preferences');
+  await removesInTurn(page, page.getByRole('region', { name: 'Chiavi per le app' }), () =>
+    page.getByRole('dialog').getByRole('button', { name: 'Revoca' }).press('Enter')
+  );
 });
 
 test('the instructions for the apps show without a key', async ({ page }) => {
@@ -109,16 +128,25 @@ test.describe('a failed end or revoke', () => {
     await page.goto('/settings/preferences');
 
     const rows = page.getByRole('region', { name: 'Sessioni' }).getByRole('listitem');
-    await rows.getByRole('button', { name: 'Disconnetti Safari · iOS' }).click();
+    const safari = rows.getByRole('button', { name: 'Disconnetti Safari · iOS' });
+    await safari.press('Enter');
     await expect(page.getByText('Impossibile disconnettere Safari · iOS.')).toBeVisible();
     await expect(rows).toHaveCount(2);
+    await expect(safari).toBeFocused();
     await rows.getByRole('button', { name: 'Disconnetti Chrome · Android' }).click();
     await expect(rows).toHaveCount(1);
-    await expect(page.getByText('Impossibile disconnettere Chrome · Android.')).toHaveCount(0);
+    await expect(page.getByText('Impossibile disconnettere Chrome · Android.')).toHaveCount(
+      0,
+      withinToastLife
+    );
 
     const keys = page.getByRole('region', { name: 'Chiavi per le app' });
-    await keys.getByRole('button', { name: 'Revoca Feishin · pc' }).click();
+    const feishin = keys.getByRole('button', { name: 'Revoca Feishin · pc' });
+    await feishin.press('Enter');
+    await page.getByRole('dialog').getByRole('button', { name: 'Revoca' }).press('Enter');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByText('Impossibile revocare la chiave Feishin · pc.')).toBeVisible();
     await expect(keys.getByRole('listitem').filter({ hasText: 'Feishin · pc' })).toHaveCount(1);
+    await expect(feishin).toBeFocused();
   });
 });

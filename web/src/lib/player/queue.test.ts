@@ -186,14 +186,42 @@ describe('shuffle', () => {
     expect([...ids(q)].sort()).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
-  it('a new list plays shuffled from the chosen track', () => {
-    const q = new Queue(zero);
+  it('a new list plays in its order, and shuffle goes off', () => {
+    const q = queue([1, 2, 3, 4], 0, zero);
     q.setShuffle(true);
-    q.playNow([track(1), track(2), track(3)], 1);
-    expect(q.current?.id).toBe(2);
-    expect(ids(q)[0]).toBe(2);
+    q.playNow([track(5), track(6), track(7)], 1);
+    expect(q.shuffle).toBe(false);
+    expect(ids(q)).toEqual([5, 6, 7]);
+    expect(q.current?.id).toBe(6);
+  });
+
+  it('a new list plays shuffled from a playable track at random', () => {
+    const list = [track(1, true), track(2), track(3), track(4)];
+    expect(new Queue(zero).playShuffled(list)?.id).toBe(2);
+    const q = queue([8, 9], 0, () => 0.99);
+    // Shuffle already on: the new list is mixed all the same.
+    for (const on of [false, true]) {
+      expect(q.shuffle).toBe(on);
+      expect(q.playShuffled(list)?.id).toBe(4);
+      expect(ids(q)).toEqual([4, 2, 3, 1]);
+    }
     q.setShuffle(false);
-    expect(ids(q)).toEqual([1, 2, 3]);
+    expect(ids(q)).toEqual([1, 2, 3, 4]);
+    expect(q.current?.id).toBe(4);
+  });
+
+  it('with nothing to play says so, and leaves the queue and shuffle as they are', () => {
+    for (const on of [false, true]) {
+      const q = queue([1, 2, 3], 1);
+      q.setShuffle(on);
+      const before = q.entries;
+      expect(q.playShuffled([])).toBeNull();
+      expect(q.playShuffled([track(7, true)])).toBeNull();
+      expect([q.entries, q.shuffle, q.current?.id]).toEqual([before, on, 2]);
+      expect(q.playNow([track(7, true)])).toBeNull();
+      expect(q.shuffle).toBe(on);
+    }
+    expect(messages()).toEqual(Array(4).fill(m.queue_shuffle_empty()));
   });
 
   it('what is added, removed or moved while shuffled stays so in the order', () => {

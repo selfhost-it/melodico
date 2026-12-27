@@ -142,6 +142,44 @@ async fn the_tracks_sort_on_every_column_and_filter() {
 }
 
 #[tokio::test]
+async fn a_draw_gives_one_page_of_the_filtered_tracks_that_play() {
+    let app = TestApp::start().await;
+    load(&app.db).await;
+    let (anna, client) = app.user("anna", "listener").await;
+    play(&app.db, anna, 2, 50).await;
+    sqlx::query("INSERT INTO disabled_tracks (user_id, track_id) VALUES (?, 3)")
+        .bind(anna)
+        .execute(app.db.write())
+        .await
+        .unwrap();
+    for (query, expected) in [
+        ("", vec![1, 2]),
+        ("&sort=title", vec![2, 1]),
+        ("&unplayed=true", vec![1]),
+        ("&disabled=true", vec![]),
+    ] {
+        let (status, page) = get(&client, &app, &format!("/api/tracks?random=true{query}")).await;
+        assert_eq!((status, ids(&page)), (200, expected.clone()), "{query}");
+        assert_eq!(page["total"], expected.len(), "{query}");
+    }
+    let mut seen = Vec::new();
+    // One draw in 2 gives each track: 40 draws miss one less than once in a hundred billion runs.
+    for _ in 0..40 {
+        let (_, page) = get(&client, &app, "/api/tracks?random=true&limit=1").await;
+        assert_eq!(
+            (&page["next"], &page["total"]),
+            (&Value::Null, &Value::from(1))
+        );
+        seen.extend(ids(&page));
+    }
+    assert_eq!(seen.len(), 40, "one track each");
+    seen.sort_unstable();
+    seen.dedup();
+    assert_eq!(seen, [1, 2]);
+    app.stop().await;
+}
+
+#[tokio::test]
 async fn the_genres_count_albums_artists_and_tracks() {
     let app = TestApp::start().await;
     load(&app.db).await;

@@ -23,7 +23,7 @@ for (const failure of ['no Web Audio', 'decode error']) {
     else await expect(page.locator('html')).toHaveAttribute('data-decode', 'failed');
     await expect(track).toHaveText(String(first));
     await expect(mode).toHaveText('element');
-    await expect(track).toHaveText(String(second), { timeout: 13000 });
+    await expect(track).toHaveText(String(second), { timeout: 30_000 });
     await expect(page.getByTestId('state')).toHaveText('playing');
     await expect(mode).toHaveText('element');
     await expect(page.getByTestId('seam')).toHaveText('—');

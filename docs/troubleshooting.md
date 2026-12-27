@@ -16,6 +16,7 @@ passwords, tokens, keys or the query of a request, so you can share it when you 
 | What you see | What to do |
 | --- | --- |
 | melodico stops at once: `melodico: configuration: <key>: <reason>` | The key and the reason are in the message: a missing required key, an invalid value, an unknown key, or a secret written in `melodico.toml`. `melodico config check` checks the settings without starting ([configuration.md](configuration.md)) |
+| `unknown environment variables, ignored: …`, and a setting has no effect or its key is missing | These `MELODICO_*` variables set no key: a typo, such as `MELODICO_PUBLICURL` for `MELODICO_PUBLIC_URL`, or a variable of another tool. Correct the name and restart ([configuration.md](configuration.md#environment-variables)) |
 | `data_dir: … is not writable` | The user of melodico cannot write to `data_dir`: give it the folder (`chown`) or choose another one |
 | `master key: …` | The key of `MELODICO_MASTER_KEY` or of `master_key_file` is not 32 bytes (raw, base64 or hex), or its file cannot be read |
 | `… was migrated by a newer melodico …` | The database comes from a newer version: start that version, or go back as [upgrade.md](upgrade.md#going-back) says |
@@ -39,6 +40,7 @@ passwords, tokens, keys or the query of a request, so you can share it when you 
 | Signed out right after signing in | The browser opens melodico over `http://` while `public_url` is `https://`: the session cookie is `Secure` and the browser drops it. Open the `https://` address, or set `public_url` to the address you open |
 | Every device shows the same address, the one of the proxy | `trusted_proxies` lacks the address of the reverse proxy, so melodico does not believe its `X-Forwarded-For` |
 | The page does not update by itself (scans, imports, the title of a radio) | The reverse proxy buffers the live events of `/api/events`: turn buffering off ([deployment/reverse-proxy.md](deployment/reverse-proxy.md#another-proxy)) |
+| When melodico restarts, the player skips the rest of a track or marks an audiobook as finished | The reverse proxy speaks HTTP/1.0 to melodico, as nginx before 1.29.7 does by default: set `proxy_http_version 1.1;` ([deployment/reverse-proxy.md](deployment/reverse-proxy.md#another-proxy)) |
 | Sign-in with Authentik or another OIDC provider | [deployment/authentik.md](deployment/authentik.md#when-it-does-not-work) |
 
 ## Features

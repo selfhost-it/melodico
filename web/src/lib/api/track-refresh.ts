@@ -67,10 +67,15 @@ export function refreshLibrary(client: QueryClient, change?: UserDataChange) {
     // a first read that started before the library changed.
     void client.cancelQueries({ queryKey: [...keys.library, 'summary'], exact: true });
     void client.cancelQueries({ queryKey: keys.genres, exact: true });
+    cancelInitialBooks(client, keys.playlists);
   }
   // A second event can arrive before /me. Resync will reconcile all book views on grant.
   const readBooks = bookReadsAllowed(client);
-  if (readBooks) cancelInitialBooks(client);
+  if (readBooks) {
+    cancelInitialBooks(client);
+    // A change of user data does not load the bookmarks again: a read cancelled then would be lost.
+    if (!change) cancelInitialBooks(client, [...keys.library, 'bookmarks']);
+  }
   const roots = invalidations[change ? 'userdata.changed' : 'library.changed'];
   return Promise.all(
     roots.map((queryKey) => {

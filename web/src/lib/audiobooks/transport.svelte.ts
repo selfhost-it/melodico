@@ -94,6 +94,8 @@ export class BookTransport {
     const formats = support(audio);
     const fail = () => {
       if (signal.aborted) return;
+      // WebKit puts a failed element back at 0: the last position it told stays.
+      this.#read = undefined;
       playback.pause();
       toast(m.book_failed());
     };

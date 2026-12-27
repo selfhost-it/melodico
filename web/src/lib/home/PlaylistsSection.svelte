@@ -2,8 +2,7 @@
   import { resolve } from '$app/paths';
   import { tint } from '../components/cover';
   import { m } from '../paraglide/messages';
-  import { appPlayer } from '../player/app';
-  import { tracksOf } from '../player/sources';
+  import { playItem } from '../player/start';
   import { playlistCoverUrl } from '../playlists/cover';
   import { playlistMeta } from '../playlists/meta';
   import type { PlaylistSummary } from '../playlists/queries';
@@ -28,16 +27,13 @@
 
   function card(p: PlaylistSummary, size: 256 | 512) {
     const id = p.id;
-    async function play() {
-      appPlayer().play(await tracksOf({ kind: 'playlist', id, target: id }));
-    }
     return {
       title: p.name,
       details: playlistMeta(p),
       href: resolve('/(app)/playlists/[id]', { id: String(id) }),
       src: playlistCoverUrl(p, size),
       color: tint(p.name),
-      onplay: p.track_count ? play : undefined
+      onplay: p.track_count ? () => void playItem({ kind: 'playlist', id, target: id }) : undefined
     };
   }
 </script>

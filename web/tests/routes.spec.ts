@@ -7,7 +7,7 @@ import { routes } from './routes';
 test.use({ locale: 'it-IT', expectedErrors: [/status of 404/] });
 
 test('every route opens from its address, with its title', async ({ page, browserName }) => {
-  test.setTimeout(120_000);
+  test.slow();
   await signIn(page);
   for (const [path, title, heading] of routes) {
     // The users and the profile as users of their own: the sessions of the shared admin, hundreds by

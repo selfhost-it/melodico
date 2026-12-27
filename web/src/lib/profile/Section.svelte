@@ -6,19 +6,21 @@
     avatar,
     meta,
     spacious = false,
+    element = $bindable(),
     children
   }: {
     title: string;
     avatar?: Snippet;
     meta?: string;
     spacious?: boolean;
+    element?: HTMLElement;
     children: Snippet;
   } = $props();
 
   const id = $props.id();
 </script>
 
-<section aria-labelledby={id} class:spacious>
+<section bind:this={element} aria-labelledby={id} class:spacious>
   <div class="heading">
     {@render avatar?.()}
     <div>

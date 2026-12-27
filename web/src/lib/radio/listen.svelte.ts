@@ -133,12 +133,15 @@ export class Radio {
       if (this.station) this.heard.add(this.station.id);
     });
     audio.addEventListener('emptied', () => this.onemptied?.());
-    audio.addEventListener('error', () => {
+    const failed = () => {
       if (!audio.src || !this.on) return;
       this.state = 'error';
       this.since = null;
       toast(m.radio_unavailable({ name: this.station?.name ?? '' }));
-    });
+    };
+    audio.addEventListener('error', failed);
+    // A station has no end: it closed the stream, or the server stopped.
+    audio.addEventListener('ended', failed);
     return audio;
   }
 }

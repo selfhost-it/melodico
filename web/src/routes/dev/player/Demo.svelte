@@ -87,6 +87,13 @@
       Seek near the end
     </button>
     <button type="button" class="btn btn-secondary" onclick={() => player.next()}>Next</button>
+    <button
+      type="button"
+      class="btn btn-secondary"
+      onclick={() => player.setShuffle(!player.queue.shuffle)}
+    >
+      Shuffle
+    </button>
   </div>
   <dl>
     <dt>State</dt>

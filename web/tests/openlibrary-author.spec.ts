@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { newUser } from './accounts';
-import { checkA11y, expect, signIn, test } from './fixtures';
+import { checkA11y, expect, signIn, test, withinToastLife } from './fixtures';
 import { longAuthors } from './long-lists';
 import { fakeAuthor, bio, searchRoute } from './openlibrary-author-fake';
 
@@ -59,9 +59,9 @@ test('a failed photo transfer reports the problem and still imports the biograph
   await expect(
     page.getByText('Dati di Ada North importati da Open Library. Impossibile aggiornare la foto.')
   ).toBeVisible();
+  await expect(page.getByText(/Open Library non ne ha una/)).toHaveCount(0, withinToastLife);
   await checkA11y(page);
   await expect(page.locator('#author-bio')).toHaveText(bio);
-  await expect(page.getByText(/Open Library non ne ha una/)).toHaveCount(0);
 });
 
 test('the menu handles empty results, more results and a record without a photo', async ({

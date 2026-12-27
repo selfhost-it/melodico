@@ -3,6 +3,7 @@
   import { menu } from '../actions/actions';
   import Favorite from '../actions/Favorite.svelte';
   import Rating from '../actions/Rating.svelte';
+  import { playButton, playOnClick } from '../actions/row';
   import type { components } from '../api/schema';
   import ContextMenu from '../components/ContextMenu.svelte';
   import DropdownMenu from '../components/DropdownMenu.svelte';
@@ -19,7 +20,7 @@
    * A track of the album page: number or play, title over its artists and guests, the `columns` the
    * user chose ("Il tuo voto", plays, last play, length, quality), favorite and the shared menu. A
    * disabled track is dimmed and does not play; `current` is the track of the player, `playing`
-   * whether it plays.
+   * whether it plays. A click on the row plays it as its button does.
    */
   let {
     track,
@@ -43,13 +44,7 @@
   const actions = $derived(menu({ kind: 'track', track }, me));
   const artists = $derived(track.artists.map((a) => a.name).join(', '));
   const guests = $derived(track.guests.map((a) => a.name).join(', '));
-  const playLabel = $derived(
-    track.disabled
-      ? m.album_track_off_play({ title: track.title })
-      : current && playing
-        ? m.album_pause({ title: track.title })
-        : m.action_play({ title: track.title })
-  );
+  const button = $derived(playButton(track));
 </script>
 
 {#snippet playControl()}
@@ -61,14 +56,8 @@
         {track.number}
       {/if}
     </span>
-    <button
-      type="button"
-      class="play"
-      aria-label={playLabel}
-      aria-disabled={track.disabled}
-      onclick={() => !track.disabled && onplay()}
-    >
-      <Icon name={current && playing ? 'pause' : 'play'} size={18} />
+    <button type="button" class="play" aria-label={button.label} aria-disabled={button.off}>
+      <Icon name={button.icon} size={18} />
     </button>
   </div>
 {/snippet}
@@ -105,7 +94,7 @@
 
 <li class="row" class:off={track.disabled} class:current>
   <ContextMenu {...actions}>
-    <div class="cells">
+    <div class="cells" {...playOnClick(track, onplay)}>
       {@render playControl()}
       {@render titleCell()}
       {#each columns as column (column)}
@@ -140,6 +129,15 @@
     padding: 0 var(--space-3);
     border-radius: var(--radius-xl);
     transition: background var(--duration-fast) ease;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  /* A click there starts nothing. */
+  .off .cells,
+  .rating,
+  .actions {
+    cursor: auto;
   }
 
   .row.current .cells {

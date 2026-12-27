@@ -9,6 +9,9 @@ const track = (id: number): QueueTrack => ({ id, duration_ms: 100_000, title: `T
 
 type Call = { method: string; body?: unknown };
 let calls: Call[];
+/** Whether each PUT said that the page saves on its own. */
+let automatic: boolean[];
+let audios: FakeAudio[];
 let beacons: unknown[];
 let saved: SavedQueue | null;
 let failing: boolean;
@@ -17,10 +20,13 @@ let gate: Promise<void> | null;
 
 const fetch = (async (url: string, init?: RequestInit) => {
   if (url === QUEUE_URL) {
-    calls.push({
-      method: init?.method ?? 'GET',
-      body: init?.body && JSON.parse(String(init.body))
-    });
+    if (init?.body) {
+      const { client_id, automatic: own, ...body } = JSON.parse(String(init.body));
+      expect(client_id).toBeGreaterThanOrEqual(0);
+      delete body.sequence;
+      automatic.push(own);
+      calls.push({ method: init.method!, body });
+    } else calls.push({ method: 'GET' });
     if (failing) throw new TypeError('offline');
     if (!init?.method) return Response.json(saved);
     await gate;
@@ -37,22 +43,28 @@ const beacon = (_url: string, body: Blob) => {
 /** A player on simulated audio, saved through `fetch` and `beacon` above. */
 function musicPlayer(): Player {
   return new Player({
-    create: () => new FakeAudio() as unknown as HTMLAudioElement,
+    create: () => {
+      audios.push(new FakeAudio());
+      return audios.at(-1) as unknown as HTMLAudioElement;
+    },
     fetch,
-    storage: { getItem: () => null, setItem: () => {} }
+    storage: { getItem: () => null, setItem: () => {} },
+    random: () => 0
   });
 }
 
 function setup(): { player: Player; sync: QueueSync } {
   const player = musicPlayer();
   const sync = new QueueSync(player, { fetch, beacon });
-  player.onchange = (now) => (now ? sync.paused() : sync.changed());
+  player.onchange = (change) => sync.changed(change);
   return { player, sync };
 }
 
 beforeEach(() => {
   vi.useFakeTimers();
   calls = [];
+  automatic = [];
+  audios = [];
   beacons = [];
   saved = null;
   failing = false;
@@ -63,6 +75,12 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+
+// Recovery can reach the server, but the browser cannot decode the audio it serves.
+function failTrack(): void {
+  vi.stubGlobal('addEventListener', vi.fn());
+  audios[0].fail(3);
+}
 
 const puts = () => calls.filter((c) => c.method === 'PUT');
 
@@ -94,19 +112,23 @@ describe('the queue saved on the server', () => {
     expect(beacons).toHaveLength(saves);
   });
 
-  it('waits for the changes to stop for two seconds, then saves once', async () => {
+  it('sends a choice before sleep and debounces automatic changes for two seconds', async () => {
     const { player } = setup();
     player.play([track(1), track(2), track(3)], 1);
     player.add([track(4)]);
-    await vi.advanceTimersByTimeAsync(SAVE_DELAY - 1);
-    expect(puts()).toEqual([]);
     player.move(3, 0);
-    await vi.advanceTimersByTimeAsync(SAVE_DELAY);
+    await vi.advanceTimersByTimeAsync(0);
     expect(puts()).toEqual([
       { method: 'PUT', body: { track_ids: [4, 1, 2, 3], current_index: 2, position_ms: 0 } }
     ]);
-    await vi.advanceTimersByTimeAsync(SAVE_DELAY * 2);
-    expect(puts()).toHaveLength(1);
+    vi.setSystemTime(Date.now() + 3_600_000);
+    player.setRepeat('all');
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY - 1);
+    player.setRepeat('one');
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY - 1);
+    expect(automatic).toEqual([false]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(automatic).toEqual([false, true]);
   });
 
   it('saves the position at once on a pause', async () => {
@@ -149,11 +171,71 @@ describe('the queue saved on the server', () => {
     await vi.advanceTimersByTimeAsync(0);
     sync.leave();
     expect(beacons).toHaveLength(1);
-    expect(JSON.parse(await (beacons[0] as Blob).text())).toEqual({
+    expect(JSON.parse(await (beacons[0] as Blob).text())).toMatchObject({
       track_ids: [1],
       current_index: 0,
-      position_ms: 42_000
+      position_ms: 42_000,
+      automatic: true
     });
+  });
+
+  it.each<[string, (p: Player) => void, boolean]>([
+    ['Play after a pause', (p) => p.toggle(), false],
+    ['another track', (p) => p.jump(2), false],
+    ['a seek', (p) => p.seek(30), false],
+    ['a change of the queue', (p) => p.add([track(4)]), false],
+    ['shuffle', (p) => p.setShuffle(true), false],
+    ['the end of a track', () => audios[0].emit('ended'), true],
+    ['a track that cannot be decoded', failTrack, true],
+    ['a pause', (p) => p.pause(), true],
+    ['repeat', (p) => p.setRepeat('all'), true]
+  ])('tells whether the user changed something: %s', async (name, act, own) => {
+    const { player } = setup();
+    player.play([track(1), track(2), track(3)]);
+    audios[0].emit('playing');
+    if (name === 'Play after a pause') player.pause();
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY);
+    expect(automatic).toEqual([false]);
+    act(player);
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY);
+    expect(automatic).toEqual([false, own]);
+  });
+
+  it('does not send Play again when hidden while its answer is pending', async () => {
+    const { player, sync } = setup();
+    const answer = Promise.withResolvers<void>();
+    gate = answer.promise;
+    player.play([track(1), track(2)]);
+    audios[0].emit('playing');
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY);
+    sync.leave();
+    player.pause();
+    player.resume();
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY);
+    answer.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(JSON.parse(await (beacons[0] as Blob).text())).toMatchObject({ automatic: true });
+    expect(automatic).toEqual([false, true, false]);
+  });
+
+  it('a lost answer to Play leaves the next queue save automatic', async () => {
+    const { player, sync } = setup();
+    failing = true;
+    player.play([track(1)]);
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY);
+    player.pause();
+    await vi.advanceTimersByTimeAsync(0);
+    failing = false;
+    await sync.save();
+    expect(automatic).toEqual([false, true, true]);
+  });
+
+  it('Play without a queue leaves the one on the server as it is', async () => {
+    const { player, sync } = setup();
+    player.resume();
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY);
+    sync.leave();
+    expect([calls, beacons]).toEqual([[], []]);
   });
 
   it('tries a failed save again at the next chance', async () => {
@@ -252,6 +334,34 @@ describe('the queue found again', () => {
     sync.leave();
     expect(puts()).toEqual([]);
     expect(beacons).toEqual([]);
+  });
+
+  it('a shuffled queue comes back as it was saved, with its changes and a track twice', async () => {
+    const { player, sync } = setup();
+    // The draw 0 plays 1, 3, 4, 5, 6, 2.
+    player.shuffle([1, 2, 3, 4, 5, 6].map(track));
+    player.playNext([track(7)]);
+    player.add([track(3), track(8)]);
+    player.remove(3);
+    player.move(2, 4);
+    // The second time of the track 3: only the index tells which one plays.
+    player.jump(6);
+    player.engine.position = 12;
+    player.pause();
+    const body = sync.body();
+    expect(body).toEqual({
+      track_ids: [1, 7, 5, 6, 3, 2, 3, 8],
+      current_index: 6,
+      position_ms: 12_000
+    });
+    expect(puts()).toEqual([{ method: 'PUT', body }]);
+
+    saved = answer(body.track_ids.map(track), 6, 12_000);
+    const other = setup();
+    await other.sync.restore();
+    expect(other.sync.body()).toEqual(body);
+    // The server keeps the order alone: shuffle is off, and its button mixes this order.
+    expect(other.player.queue.shuffle).toBe(false);
   });
 
   it('gives way to what the user played meanwhile, and to a server that does not answer', async () => {

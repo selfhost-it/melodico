@@ -1,10 +1,11 @@
 //! The name the rules suggest, as the rules editor does: "Nome proposto dalle regole.
-//! Puoi cambiarlo."
+//! Puoi cambiarlo.", and the names of the genres and artists in them.
 
 use serde::Serialize;
 
 use super::{Checked, Cmp, Cond};
 use crate::db::Db;
+use crate::library::Named;
 use crate::playlists::Error;
 
 /// A name in Italian and English.
@@ -34,6 +35,37 @@ pub(crate) async fn propose(db: &Db, smart: &Checked) -> Result<Names, Error> {
         None => None,
     };
     Ok(phrase(genre.as_deref(), stars))
+}
+
+/// The genres and the artists that the rules of `smart` name, also those without tracks now.
+pub(crate) async fn named(db: &Db, smart: &Checked) -> Result<(Vec<Named>, Vec<Named>), Error> {
+    let ids = |of: fn(&Cond) -> Option<i64>| {
+        let ids: Vec<i64> = smart.conds.iter().filter_map(of).collect();
+        serde_json::to_string(&ids).expect("ids serialize")
+    };
+    let genres = ids(|cond| match cond {
+        Cond::Genre(_, id) => Some(*id),
+        _ => None,
+    });
+    let artists = ids(|cond| match cond {
+        Cond::Artist(_, id) => Some(*id),
+        _ => None,
+    });
+    let genres = sqlx::query_as!(
+        Named,
+        r#"SELECT id AS "id!", name FROM genres WHERE id IN (SELECT value FROM json_each(?))"#,
+        genres
+    )
+    .fetch_all(db.read())
+    .await?;
+    let artists = sqlx::query_as!(
+        Named,
+        r#"SELECT id AS "id!", name FROM artists WHERE id IN (SELECT value FROM json_each(?))"#,
+        artists
+    )
+    .fetch_all(db.read())
+    .await?;
+    Ok((genres, artists))
 }
 
 /// "Elettronica da 4 stelle", "Elettronica · smart", "Voto 4 e più" or "Nuova playlist smart".

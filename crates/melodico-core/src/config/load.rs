@@ -10,13 +10,13 @@ use figment::value::{Dict, Map};
 use figment::{Figment, Metadata, Profile, Provider};
 use url::Url;
 
-use super::{Config, ai};
+use super::{Config, ai, unknown};
 
 /// The file read when no other is given, if it exists.
 pub const DEFAULT_FILE: &str = "melodico.toml";
 
 /// The first-level keys read from the environment as TOML values: the schema's. Other `MELODICO_*`
-/// variables belong to other tools and are left alone.
+/// variables are typos or belong to other tools: a warning names them (`unknown::unknown_variables`).
 const KEYS: [&str; 22] = [
     "listen",
     "public_url",
@@ -91,13 +91,7 @@ impl Config {
                 Env::prefixed("MELODICO_")
                     .ignore(&["LOG"])
                     .split("__")
-                    .filter(|key| {
-                        // The key keeps the variable's case: `DATA_DIR`, `LOG.FORMAT`.
-                        let first = key.as_str().split('.').next().unwrap_or_default();
-                        KEYS.iter().any(|known| known.eq_ignore_ascii_case(first))
-                            && !every_secret()
-                                .any(|(secret, ..)| secret.eq_ignore_ascii_case(key.as_str()))
-                    }),
+                    .filter(|key| is_key(key.as_str())),
             )
             .merge(
                 Env::raw()
@@ -117,7 +111,7 @@ impl Config {
         let mut config: Config = figment.extract().map_err(|errors| {
             errors
                 .into_iter()
-                .map(|e| e.to_string())
+                .map(|e| unknown::explain(&e))
                 .collect::<Vec<_>>()
                 .join("; ")
         })?;
@@ -204,8 +198,16 @@ fn syntax_error(text: &str, error: &toml::de::Error) -> String {
     format!("line {line}, column {column}: {}", error.message())
 }
 
+/// Whether the variable of `key`, in the variable's case (`DATA_DIR`, `LOG.FORMAT`), is read as a TOML value:
+/// its first part is a key of the schema, and it is no secret.
+pub(super) fn is_key(key: &str) -> bool {
+    let first = key.split('.').next().unwrap_or_default();
+    KEYS.iter().any(|known| known.eq_ignore_ascii_case(first))
+        && !every_secret().any(|(secret, ..)| secret.eq_ignore_ascii_case(key))
+}
+
 /// Every secret: those above and the keys of the AI providers.
-fn every_secret() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
+pub(super) fn every_secret() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
     SECRETS.into_iter().chain(ai::SECRETS)
 }
 

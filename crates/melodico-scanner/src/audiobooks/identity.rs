@@ -108,6 +108,8 @@ impl Stored {
 
 /// Keep unchanged copies separate. A unique content match wins over a different book now at
 /// the old path. Same-path edits can match by shared content or unchanged single-file metadata.
+/// Without a match with the book now in its folder, shared content also brings back a hidden one,
+/// which can have lost its files in more than one scan.
 fn book_ids(
     old: &[Stored],
     books: &[Book],
@@ -159,11 +161,20 @@ fn book_ids(
             used.insert(*id);
         }
     }
+    let mut hidden = HashMap::<_, Vec<_>>::new();
+    for book in old.iter().filter(|book| !book.present) {
+        hidden.entry(book.folder.as_str()).or_default().push(book);
+    }
     for (id, book) in ids.iter_mut().zip(books).filter(|(id, _)| id.is_none()) {
-        if let Some(prior) = paths.get(book.folder.as_str())
-            && !used.contains(&prior.id)
-            && (shares_content(prior, book) || prior.matches_retagged_file(book))
-        {
+        let folder = book.folder.as_str();
+        let present = paths
+            .get(folder)
+            .filter(|prior| shares_content(prior, book) || prior.matches_retagged_file(book));
+        // Of more than one, the newest.
+        let hidden = hidden.get(folder).into_iter().flatten().rev();
+        let hidden = hidden.filter(|prior| shares_content(prior, book));
+        let mut priors = present.into_iter().chain(hidden);
+        if let Some(prior) = priors.find(|prior| !used.contains(&prior.id)) {
             used.insert(prior.id);
             *id = Some(prior.id);
         }

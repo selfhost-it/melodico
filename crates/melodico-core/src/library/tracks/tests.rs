@@ -154,6 +154,51 @@ async fn the_filters_narrow_the_tracks() {
 }
 
 #[tokio::test]
+async fn a_draw_comes_from_the_whole_filtered_list_in_its_order() {
+    let (_dir, db) = library().await;
+    // Track 2 is disabled. 1000 more, half of them lossy: by title "1000" comes before "12".
+    sqlx::raw_sql(
+        "WITH RECURSIVE n(i) AS (SELECT 3 UNION ALL SELECT i + 1 FROM n WHERE i < 1002)
+         INSERT INTO tracks (id, album_id, folder_id, path, file_size, file_mtime, fingerprint,
+                             track_no, title, sort_title, codec, container, is_lossless, is_hires)
+         SELECT i, 1, 2, 'Artist/Album/' || i, 1, 0, 'fp' || i, i, i, i, 'mp3', 'mp3', i % 2, 0
+         FROM n",
+    )
+    .execute(db.write())
+    .await
+    .unwrap();
+    let lossy = TrackQuery {
+        sort: TrackSort::Title,
+        quality: Some(QualityClass::Lossy),
+        limit: Some(500),
+        ..TrackQuery::default()
+    };
+    let query = TrackQuery {
+        random: true,
+        limit: Some(100),
+        ..lossy.clone()
+    };
+    let page = list(&db, 1, &query).await.unwrap();
+    assert_eq!((page.items.len(), page.total, page.next), (100, 100, None));
+    let drawn: Vec<i64> = page.items.iter().map(|t| t.id).collect();
+    assert!(drawn.iter().all(|id| id % 2 == 0), "the filter: {drawn:?}");
+    // About 50 of the 100 are above 502; of the first 100 of the list, 2.
+    let late = drawn.iter().filter(|id| **id > 502).count();
+    assert!((20..80).contains(&late), "{late} of {drawn:?}");
+    let mut listed = ids(&db, lossy).await;
+    listed.retain(|id| drawn.contains(id));
+    assert_eq!(drawn, listed, "the order of the list");
+    assert_ne!(ids(&db, query).await, drawn, "a new draw each time");
+
+    let all = TrackQuery {
+        random: true,
+        genre: Some(1),
+        ..TrackQuery::default()
+    };
+    assert_eq!(ids(&db, all).await, [1], "a disabled track stays out");
+}
+
+#[tokio::test]
 async fn by_ids_reads_replay_gain_from_the_original_file_tags() {
     let (_dir, db) = library().await;
     sqlx::query(

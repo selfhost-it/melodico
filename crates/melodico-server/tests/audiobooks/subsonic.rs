@@ -2,10 +2,15 @@ use crate::{
     common::{library, schema::assert_valid},
     fixture::{api, get, media, save, send, start},
 };
-use axum::{Router, body::Body, http::Request};
+use axum::{
+    Router,
+    body::Body,
+    http::{Method, Request},
+};
 use serde_json::{Value, json};
+use tower::ServiceExt;
 
-async fn key(router: &Router, cookie: &str) -> String {
+pub async fn key(router: &Router, cookie: &str) -> String {
     let response = api(
         router,
         cookie,
@@ -26,7 +31,7 @@ fn request(key: &str, method: &str, params: &str) -> Request<Body> {
     .unwrap()
 }
 
-async fn call(router: &Router, key: &str, method: &str, params: &str) -> Value {
+pub async fn call(router: &Router, key: &str, method: &str, params: &str) -> Value {
     let (_, bytes) = send(
         router,
         request(key, method, &format!("f=json&{params}")),
@@ -215,6 +220,18 @@ async fn app_media_uses_the_same_secure_stream_and_cover() {
     .await;
     assert_eq!(headers["x-melodico-stream"], "mp3_128");
     assert!((14000..20000).contains(&bytes.len()));
+    // Nobody reads this stream, which holds the only slot: a HEAD needs none.
+    let stream = || request(&reader, "stream", "id=bf-1");
+    let playing = router.clone().oneshot(stream()).await.unwrap();
+    let mut head = stream();
+    *head.method_mut() = Method::HEAD;
+    let (headers, _) = send(&router, head, 200).await;
+    assert_eq!(headers["x-melodico-stream"], "mp3_128");
+    assert!(
+        !headers.contains_key("content-length"),
+        "0 is an empty file"
+    );
+    drop(playing);
     app.stop().await;
 }
 

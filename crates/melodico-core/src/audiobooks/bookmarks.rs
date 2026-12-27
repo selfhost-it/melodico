@@ -23,7 +23,8 @@ pub struct RecentAudiobookBookmark {
 /// The library preview spans all available books. Break ties within one second by insertion order.
 pub async fn recent(db: &Db, user: i64) -> Result<Vec<RecentAudiobookBookmark>, Error> {
     Ok(sqlx::query_as(
-        "SELECT m.id,m.position_ms,m.chapter_idx,m.note,m.created_at,m.book_id,b.title AS book_title
+        "SELECT m.id,min(m.position_ms,b.duration_ms) AS position_ms,m.chapter_idx,m.note,
+                m.created_at,m.book_id,b.title AS book_title
          FROM audiobook_bookmarks m JOIN audiobooks b ON b.id=m.book_id
          WHERE m.user_id=? AND b.missing_since IS NULL
          ORDER BY m.created_at DESC,m.id DESC LIMIT 6",
@@ -45,8 +46,9 @@ pub async fn list(db: &Db, user: i64, book: i64) -> Result<Vec<AudiobookBookmark
         .await?
         .ok_or(Error::NotFound)?;
     Ok(sqlx::query_as(
-        "SELECT id,position_ms,chapter_idx,note,created_at FROM audiobook_bookmarks
-         WHERE user_id=? AND book_id=? ORDER BY position_ms,id",
+        "SELECT m.id,min(m.position_ms,b.duration_ms) AS position_ms,m.chapter_idx,m.note,m.created_at
+         FROM audiobook_bookmarks m JOIN audiobooks b ON b.id=m.book_id
+         WHERE m.user_id=? AND m.book_id=? ORDER BY m.position_ms,m.id",
     )
     .bind(user)
     .bind(book)
@@ -88,7 +90,8 @@ pub async fn edit(
     sqlx::query_as(
         "UPDATE audiobook_bookmarks SET note=? WHERE id=? AND user_id=? AND book_id=?
          AND EXISTS (SELECT 1 FROM audiobooks WHERE id=book_id AND missing_since IS NULL)
-         RETURNING id,position_ms,chapter_idx,note,created_at",
+         RETURNING id,min(position_ms,(SELECT duration_ms FROM audiobooks WHERE id=book_id))
+                   AS position_ms,chapter_idx,note,created_at",
     )
     .bind(clean(note))
     .bind(id)

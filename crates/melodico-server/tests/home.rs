@@ -13,6 +13,16 @@ async fn get(client: &reqwest::Client, app: &TestApp, path: &str) -> (u16, Value
     (status, response.json().await.unwrap())
 }
 
+/// A time zone where the hour before now and the hour after it are in the same day: a play of a minute ago
+/// counts in this week and in this month whenever the test runs, the first minute of a Monday included.
+fn zone() -> &'static str {
+    if (3600..82_800).contains(&now().rem_euclid(86_400)) {
+        "UTC"
+    } else {
+        "Asia/Tokyo"
+    }
+}
+
 #[tokio::test]
 async fn each_user_gets_a_home_of_their_own() {
     let app = TestApp::start().await;
@@ -25,7 +35,7 @@ async fn each_user_gets_a_home_of_their_own() {
         .execute(app.db.write())
         .await
         .unwrap();
-    let (status, home) = get(&client, &app, "/api/me/home?tz=Europe/Rome").await;
+    let (status, home) = get(&client, &app, &format!("/api/me/home?tz={}", zone())).await;
     assert_eq!(status, 200, "{home}");
     assert_eq!(home["week"]["listened_ms"], 60_000);
     assert_eq!(home["week"]["days_ms"].as_array().unwrap().len(), 7);
@@ -101,12 +111,7 @@ async fn stopping_stats_freezes_only_the_rhythm_and_week() {
     let (anna, client) = app.user("anna", "user").await;
     // Stop one minute ago, so no wall-clock wait is needed for the boundary play.
     let at = now() - 60;
-    let zone = if now().rem_euclid(86_400) < 3600 {
-        "Asia/Tokyo"
-    } else {
-        "UTC"
-    };
-    let path = format!("/api/me/home?tz={zone}");
+    let path = format!("/api/me/home?tz={}", zone());
     let prefs = serde_json::json!({"listening_stats": false, "listening_stats_off_at": at});
     sqlx::query("UPDATE users SET prefs = ? WHERE id = ?")
         .bind(prefs.to_string())

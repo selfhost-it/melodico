@@ -52,6 +52,8 @@ async fn a_smart_playlist_opens_with_its_tracks_now() {
         ("Jazz", "smart")
     );
     assert_eq!(mine.smart, Some(jazz));
+    assert_eq!(mine.rule_genres[0].name, "Jazz");
+    assert_eq!(mine.rule_artists, []);
     assert_eq!(ids(&mine), [1], "Anna disabled Two, Three is missing");
     assert_eq!(mine.summary.track_count, 1);
     let listed = crate::playlists::list(&db, 1).await.unwrap();
@@ -74,8 +76,58 @@ async fn a_smart_playlist_opens_with_its_tracks_now() {
         Some(2),
         "as Bruno sees it"
     );
-    let after = crate::playlists::page(&db, 1, id, 1, 10).await.unwrap();
+    let after = crate::playlists::page(&db, 1, id, Some(1), 10)
+        .await
+        .unwrap();
     assert_eq!((after.tracks.len(), after.summary.track_count), (0, 1));
+}
+
+#[tokio::test]
+async fn a_draw_comes_from_the_whole_playlist_within_its_limit_in_its_order() {
+    let (_dir, db) = library().await;
+    // The tracks 4 to 1003, by title from the last to the first. Bruno disabled the even ones.
+    sqlx::raw_sql(
+        "WITH RECURSIVE n(i) AS (SELECT 4 UNION ALL SELECT i + 1 FROM n WHERE i < 1003)
+         INSERT INTO tracks (id, album_id, folder_id, path, file_size, file_mtime, fingerprint,
+                             title, sort_title, codec, container, is_lossless, is_hires)
+         SELECT i, 1, 2, 'Artist/Album/' || i, 1, 0, 'f' || i, i, printf('%04d', 1003 - i), 'flac',
+                'flac', 1, 0 FROM n;
+         INSERT INTO disabled_tracks (user_id, track_id)
+         SELECT 2, id FROM tracks WHERE id > 3 AND id % 2 = 0",
+    )
+    .execute(db.write())
+    .await
+    .unwrap();
+    let first = Definition {
+        limit: Some(800),
+        ..def(json!([]))
+    };
+    let id = create(&db, 1, "First", "", &first).await.unwrap();
+    let shared = Edit {
+        shared: Some(true),
+        ..Edit::default()
+    };
+    update(&db, 1, id, &shared).await.unwrap();
+    let draw = |user| crate::playlists::page(&db, user, id, None, 500);
+
+    let page = draw(1).await.unwrap();
+    assert_eq!((page.summary.track_count, page.tracks.len()), (800, 500));
+    let positions: Vec<i64> = page.tracks.iter().map(|e| e.position).collect();
+    assert_eq!(positions, (0..500).collect::<Vec<i64>>());
+    let drawn = ids(&page);
+    assert!(
+        drawn.iter().all(|id| (204..=1003).contains(id)),
+        "{drawn:?}"
+    );
+    assert!(drawn.is_sorted_by(|a, b| a > b), "by title: {drawn:?}");
+    // 3 in 8 come after the first 500, the ones its page shows: about 187.
+    let late = drawn.iter().filter(|id| **id < 504).count();
+    assert!((100..275).contains(&late), "{late} of {drawn:?}");
+    assert_ne!(ids(&draw(1).await.unwrap()), drawn, "a new draw each time");
+
+    let others = ids(&draw(2).await.unwrap());
+    let odd = (204..=1003).rev().filter(|id| id % 2 == 1);
+    assert_eq!(others, odd.collect::<Vec<i64>>());
 }
 
 #[tokio::test]

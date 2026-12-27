@@ -9,6 +9,7 @@ use serde::Serialize;
 use super::Error;
 use super::smart::{self, Definition};
 use crate::db::Db;
+use crate::library::Named;
 use crate::library::tracks::{self, Track};
 
 /// A playlist in the list, and the head of its page.
@@ -63,6 +64,10 @@ pub struct Playlist {
     pub summary: Summary,
     /// The rules of a smart playlist; null for a manual one.
     pub smart: Option<Definition>,
+    /// The genres that the rules of a smart playlist name, also those without tracks now.
+    pub rule_genres: Vec<Named>,
+    /// The artists that the rules of a smart playlist name, also those without tracks now.
+    pub rule_artists: Vec<Named>,
     /// In order; for a smart playlist, those of the page asked for, computed now.
     pub tracks: Vec<Entry>,
 }
@@ -224,12 +229,19 @@ pub async fn available_positions(db: &Db, user: i64, id: i64) -> Result<Vec<i64>
 /// The page of the playlist `id` as `user` sees it, with its tracks in order: `NotFound` if the
 /// user cannot see it. A smart playlist has its first [`PAGE`] tracks.
 pub async fn show(db: &Db, user: i64, id: i64) -> Result<Playlist, Error> {
-    page(db, user, id, 0, PAGE).await
+    page(db, user, id, Some(0), PAGE).await
 }
 
-/// As [`show`]; a smart playlist, computed now, has its tracks from `offset`, at most `count`,
-/// while a manual one has all of them.
-pub async fn page(db: &Db, user: i64, id: i64, offset: i64, count: i64) -> Result<Playlist, Error> {
+/// As [`show`]; a smart playlist, computed now, has its tracks from `offset`, at most `count`, or
+/// without `offset` as many drawn at random from all those `user` has not disabled, while a manual one
+/// has all of them.
+pub async fn page(
+    db: &Db,
+    user: i64,
+    id: i64,
+    offset: Option<i64>,
+    count: i64,
+) -> Result<Playlist, Error> {
     let summary = summary(db, user, id).await?;
     if summary.kind == "smart" {
         return smart::page(db, user, summary, offset, count).await;
@@ -255,6 +267,8 @@ pub async fn page(db: &Db, user: i64, id: i64, offset: i64, count: i64) -> Resul
     Ok(Playlist {
         summary,
         smart: None,
+        rule_genres: Vec::new(),
+        rule_artists: Vec::new(),
         tracks,
     })
 }

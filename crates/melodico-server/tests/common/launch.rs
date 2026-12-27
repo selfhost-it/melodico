@@ -46,11 +46,10 @@ pub(super) async fn jobs(
     (jobs, stopping)
 }
 
-/// The transcoder of the ffmpeg in `PATH`, which the dev shell has, with one slot so a test can
-/// fill it.
-pub(super) async fn transcoder() -> Option<Arc<Transcoder>> {
+/// The transcoder of the ffmpeg in `PATH`, which the dev shell has, with `slots` slots; none for 0.
+pub(super) async fn transcoder(slots: usize) -> Option<Arc<Transcoder>> {
     let (ffmpeg, ffprobe) = ("ffmpeg".as_ref(), "ffprobe".as_ref());
-    let found = Transcoder::detect(ffmpeg, ffprobe, NonZeroUsize::MIN).await;
+    let found = Transcoder::detect(ffmpeg, ffprobe, NonZeroUsize::new(slots)?).await;
     Some(Arc::new(found.expect("ffmpeg in PATH")))
 }
 
@@ -61,8 +60,8 @@ pub struct Launch {
     pub oidc: Oidc,
     /// The radio streams and their clicks: none by default.
     pub radio: Option<(Streams, Arc<Clicks>)>,
-    /// With the ffmpeg in `PATH`.
-    pub transcoding: bool,
+    /// The transcodes at once: one by default, so a test can take every slot; 0 without ffmpeg.
+    pub slots: usize,
     /// The Deezer API: nowhere by default.
     pub deezer: url::Url,
     pub openlibrary: url::Url,
@@ -79,7 +78,7 @@ impl Default for Launch {
             setup: Setup::default(),
             oidc: Oidc::default(),
             radio: None,
-            transcoding: true,
+            slots: 1,
             deezer: nowhere(),
             openlibrary: nowhere(),
             ai: Ai::default(),

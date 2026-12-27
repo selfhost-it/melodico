@@ -3,7 +3,7 @@ import { booksEnabled, booksKey, listBooks } from '../audiobooks/api';
 import { api, body, keys } from '../api';
 import { toast } from '../components/toast.svelte';
 import { m } from '../paraglide/messages';
-import { appPlayer } from '../player/app';
+import { startTracks } from '../player/start';
 import type { Mix } from './home';
 
 // The data of the Home page: GET /api/me/home and GET /api/me/mixes (docs/library-api.md).
@@ -47,9 +47,13 @@ export const firstAlbumQuery = (enabled: () => boolean) =>
 /** Plays the tracks of `mix` today in place of the queue. Call it from a gesture of the user. */
 export async function playMix(mix: Mix): Promise<void> {
   const seed = mix.kind === 'artist_radio' ? mix.artist?.id : undefined;
-  const { data } = await api.GET('/api/mixes/{kind}', {
-    params: { path: { kind: mix.kind }, query: { tz: timeZone(), seed } }
+  const tracks = api
+    .GET('/api/mixes/{kind}', {
+      params: { path: { kind: mix.kind }, query: { tz: timeZone(), seed } }
+    })
+    .then(({ data }) => data?.tracks ?? []);
+  await startTracks(tracks, (player, list) => {
+    if (!list.length) toast(m.home_mix_play_empty());
+    return player.play(list);
   });
-  if (data?.tracks.length) appPlayer().play(data.tracks);
-  else toast(m.home_mix_play_empty());
 }

@@ -153,7 +153,7 @@ test('"Esci" while a track plays: the server hears it stop, and nothing gets a 4
   const top = page.getByRole('banner');
   await top.getByRole('button', { name: 'Riproduci', exact: true }).click();
   await expect(top.getByRole('button', { name: 'Pausa', exact: true })).toBeVisible();
-  // The next track: a change of the queue, saved 2 s later, unless the sign-out saves it first.
+  // The sign-out waits for the save of the next track.
   await page.keyboard.press('Shift+ArrowRight');
   const refused: string[] = [];
   page.on('response', (answer) => {

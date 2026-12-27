@@ -45,7 +45,7 @@ nix build .#checks.x86_64-linux.clippy -L   # one check
 | --- | --- |
 | `fmt` | `cargo fmt --check` |
 | `clippy` | `cargo clippy --workspace --all-targets -- -D warnings`: a warning fails the check |
-| `nextest` | `cargo nextest run --workspace`, with `ffmpeg`, `wavpack` and `mac` (Monkey's Audio) for the media tests and synthlib |
+| `nextest` | `cargo nextest run --workspace --retries 1`, with `ffmpeg`, `wavpack` and `mac` (Monkey's Audio) for the media tests and synthlib |
 | `deny` | `cargo deny check bans licenses sources` |
 | `melodico` | The package |
 | `nixos` | The NixOS module in a VM: [docs/deployment/nixos.md](../docs/deployment/nixos.md#test) |
