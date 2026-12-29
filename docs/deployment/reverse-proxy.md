@@ -34,8 +34,8 @@ On NixOS:
   answers (`/api/events`) and answers without a length (transcoded tracks, radio) to the browser as they
   arrive. Do not add `encode`: melodico already compresses what it can, and never audio.
 - **Headers.** Caddy sets `X-Forwarded-For` and replaces any that a client sends.
-- **Caching.** melodico sets `Cache-Control` itself: the files of the web app and the covers stay in the
-  browser cache for a year, under addresses that change with their content ([images.md](../images.md)),
+- **Caching.** melodico sets `Cache-Control` itself: files under `/_app/immutable/` and covers with
+  their current version in `v` can stay in the browser cache for a year ([images.md](../images.md)),
   and the page of the app is checked at every visit. Do not override it with a `header` directive: the
   browser could keep an old version of the app.
 - **The port of melodico.** Keep port 4747 closed to the outside (the default of the NixOS module,
@@ -50,7 +50,7 @@ On NixOS:
 | `trusted_proxies` | The address of the proxy; the default, `["127.0.0.1/32", "::1/128"]`, fits a proxy on the same machine | melodico believes `X-Forwarded-For` only from these peers, to know the address of each client |
 | `home_networks` | Your LAN, plus `100.64.0.0/10` for a Tailscale tailnet | Clients counted as "home" in the list of devices |
 
-As a `melodico.toml`, or the same keys as `MELODICO_*` variables ([configuration.md](../configuration.md)):
+Add these top-level keys to `melodico.toml` alongside `data_dir`, or use `MELODICO_*` variables ([configuration.md](../configuration.md)):
 
 ```toml
 public_url = "https://music.example.org"
@@ -79,17 +79,23 @@ services:
     ports: ["80:80", "443:443", "443:443/udp"]
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./caddy-data:/data
+      - caddy-data:/data
+volumes:
+  caddy-data: {}
 ```
 
-There the Caddyfile reaches melodico by its service name, `reverse_proxy melodico:4747`; publish melodico
-on `127.0.0.1` only, with `HOST_PORT` as above.
+Create `deploy/Caddyfile` before starting Compose. Use `reverse_proxy melodico:4747` in the
+site block above so Caddy reaches melodico by its service name. Publish melodico on
+`127.0.0.1` only, with `HOST_PORT` as above. The named volume keeps certificate data outside
+the clone.
 
 melodico sees Caddy at the address Docker gives it, not at `127.0.0.1`. Caddy on the host reaches the
-container through the Docker bridge, and Caddy in Compose has an address of the Compose network: both are
-in `172.16.0.0/12` with Docker's default address pools. Set `MELODICO_TRUSTED_PROXIES` to
-`["127.0.0.1/32", "::1/128", "172.16.0.0/12"]`, and list there only networks where nothing but the proxy
-can reach port 4747. Check the address Docker uses with `docker network inspect`.
+container through the Docker bridge, and Caddy in Compose has an address of the Compose network: check the gateway
+or the Caddy container address with `docker network inspect <network>`. Trust only the proxy peer.
+For example, if it is `172.18.0.2`, set `MELODICO_TRUSTED_PROXIES=["172.18.0.2/32"]` in
+`deploy/melodico.env`. Check the address again if the container or network is recreated.
+Set `MELODICO_PUBLIC_URL=https://music.example.org` there too, using your own domain,
+and apply the changes with `docker compose up -d` from `deploy/`.
 
 ## Another proxy
 
@@ -102,7 +108,7 @@ Any reverse proxy works if it:
   ([streaming.md](../streaming.md#the-end-of-a-transcode)): the player skips the rest of the track, or
   marks the audiobook as finished. nginx before 1.29.7 speaks HTTP/1.0 by default: add
   `proxy_http_version 1.1;` to the same `location`;
-- sets `X-Forwarded-For`;
+- sets `X-Forwarded-For` to the client address at the edge and appends each subsequent trusted hop;
 - leaves `Cache-Control` and `ETag` as melodico sends them;
 - keeps a quiet connection open for at least 30 seconds: the event stream stays open as long as the page,
   and melodico sends a heartbeat on it every 25 seconds.

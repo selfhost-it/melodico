@@ -35,7 +35,8 @@ dark "m" on a lime tile, so it reads on light and dark surfaces:
   filled when the worker installs;
 - a page of the app (`index.html`): from the network first, from the cache only when the network fails;
 - everything else, `/api`, `/rest` and `/healthz` above all: the browser fetches it as if there were no
-  worker. No answer of the API, no audio and no image is ever cached, and nothing plays offline.
+  worker. The worker never caches API responses, streams or library artwork. Static icons and other
+  files shipped with the shell are available from its cache.
 
 SvelteKit registers no worker by itself (`serviceWorker.register: false` in `web/vite.config.ts`).
 

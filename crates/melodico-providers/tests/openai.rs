@@ -227,3 +227,76 @@ fn presets_know_their_url_and_keys_stay_out_of_debug() {
     );
     assert!(!format!("{client:?}").contains("xai-secret"));
 }
+
+#[tokio::test]
+async fn gemini_lists_only_general_text_models_and_keeps_their_ids() {
+    let list = j!({"data": [
+        {"id": "models/antigravity-preview-05-2026"},
+        {"id": "models/gemini-pro-latest"},
+        {"id": "gemini-2.0-flash-001"},
+        {"id": "models/gemini-2.5-flash"},
+        {"id": "gemini-3.1-flash-lite-preview"},
+        {"id": "models/gemini-2.5-pro-preview-06-05"},
+        {"id": "gemini-3-flash-preview"},
+        {"id": "models/gemini-flash-lite-latest"},
+        {"id": "models/gemini-flash-latest"},
+        {"id": "gemini-2.5-flash-lite"},
+        {"id": "gemini-2.5-pro"},
+        {"id": "models/gemini-2.5-flash-image"},
+        {"id": "gemini-3-pro-image-preview"},
+        {"id": "gemini-2.5-flash-preview-tts"},
+        {"id": "models/gemini-embedding-001"},
+        {"id": "gemini-2.5-flash-live"},
+        {"id": "gemini-2.5-flash-native-audio-preview-12-2025"},
+        {"id": "gemini-robotics-er-1.5-preview"},
+        {"id": "gemini-3-pro-agent"},
+        {"id": "models/gemini-3-flash-preview-unknown"},
+        {"id": "models/unknown"}
+    ]});
+    let server = FakeServer::start(vec![json(200, &list)]).await;
+    let gemini = OpenAiCompatible::new(
+        Preset::Gemini,
+        &format!("{}/openai", server.url),
+        Auth::Bearer("sk-test".into()),
+        "",
+    );
+    let models = gemini.models().await.unwrap();
+    assert_eq!(
+        models,
+        [
+            "gemini-2.0-flash-001",
+            "gemini-2.5-flash-lite",
+            "gemini-2.5-pro",
+            "gemini-3-flash-preview",
+            "gemini-3.1-flash-lite-preview",
+            "models/gemini-2.5-flash",
+            "models/gemini-2.5-pro-preview-06-05",
+            "models/gemini-flash-latest",
+            "models/gemini-flash-lite-latest",
+            "models/gemini-pro-latest",
+        ]
+    );
+    let sent = server.request();
+    assert_eq!(
+        (sent.method.as_str(), sent.uri.as_str()),
+        ("GET", "/openai/models")
+    );
+}
+
+#[tokio::test]
+async fn an_unreadable_google_model_id_is_not_an_empty_or_partial_catalog() {
+    let valid = j!({"id":"models/gemini-2.5-flash"});
+    for bad in [
+        j!({"name":"models/gemini-2.5-pro"}),
+        j!({"id":null}),
+        j!({"id":42}),
+        j!({"id":" "}),
+    ] {
+        let list = j!({"data":[valid,bad]});
+        let server = FakeServer::start(vec![json(200, &list)]).await;
+        let result = client(&server, Preset::Gemini).models().await;
+        assert!(matches!(result, Err(AiError::Provider { status: 200, .. })));
+    }
+    let empty = FakeServer::start(vec![json(200, &j!({"data":[]}))]).await;
+    assert_eq!(client(&empty, Preset::Gemini).models().await, Ok(vec![]));
+}

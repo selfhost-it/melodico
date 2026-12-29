@@ -17,12 +17,13 @@ pub const DEFAULT_FILE: &str = "melodico.toml";
 
 /// The first-level keys read from the environment as TOML values: the schema's. Other `MELODICO_*`
 /// variables are typos or belong to other tools: a warning names them (`unknown::unknown_variables`).
-const KEYS: [&str; 22] = [
+const KEYS: [&str; 23] = [
     "listen",
     "public_url",
     "data_dir",
     "music_dir",
     "audiobooks_dir",
+    "lyrics_dir",
     "trusted_proxies",
     "home_networks",
     "master_key_file",
@@ -125,6 +126,13 @@ impl Config {
         })?;
         if config.data_dir.as_os_str().is_empty() {
             return Err("data_dir: must not be empty".to_owned());
+        }
+        if config
+            .lyrics_dir
+            .as_ref()
+            .is_some_and(|path| !path.is_absolute())
+        {
+            return Err("lyrics_dir: use an absolute path".to_owned());
         }
         if let Some(url) = &config.public_url {
             public_url(url).map_err(|reason| format!("public_url: {reason}"))?;

@@ -239,3 +239,105 @@ async fn retrying_a_cancelled_disc_scan_revisits_the_parent_cover_only() {
                    AND json_extract(file_values, '$.cover_stamp') = 'none'";
     assert_eq!(lib.count(resumed).await, 1);
 }
+
+#[tokio::test]
+async fn the_last_full_refusal_survives_a_watcher_and_a_restart() {
+    let lib = Lib::new().await;
+    lib.add("A/01.flac", 440, 1, &tags("Song", "Lena Varo", "Neve"));
+    lib.scan().await;
+    std::fs::remove_file(lib.path("A/01.flac")).unwrap();
+    let jobs = jobs(&lib).await;
+    let full = jobs.start(KIND, Trigger::Schedule).await.unwrap();
+    let (state, _, counters) = ended(&lib, full).await;
+    assert_eq!(state, "failed");
+    assert!(counters.get("music_refusal").is_none());
+    lib.add("B/01.flac", 550, 1, &tags("Other", "Lena Varo", "Other"));
+    let partial = jobs
+        .start_with(KIND, Trigger::Watcher, json!({"folders": ["B"]}))
+        .await
+        .unwrap();
+    assert_eq!(ended(&lib, partial).await.0, "done");
+    jobs.stop(Duration::from_secs(1)).await;
+    lib.db.close().await;
+
+    let db = melodico_core::db::Db::open(lib.data_dir()).await.unwrap();
+    let state = melodico_scanner::job::admin_state(&db).await.unwrap();
+    assert_eq!(state.last.unwrap().id, partial);
+    let run = state.last_full.unwrap();
+    assert_eq!(run.id, full);
+    assert!(run.finished_at.is_some());
+    assert_eq!(
+        json!(run.music_refusal),
+        json!({"reason": "empty", "missing": 1, "known": 1})
+    );
+    db.close().await;
+}
+
+#[tokio::test]
+async fn remounting_music_retires_only_the_music_warning() {
+    use melodico_scanner::guard::Root;
+    let lib = Lib::new().await;
+    lib.add("A/01.flac", 440, 1, &tags("Song", "Lena Varo", "Neve"));
+    lib.scan().await;
+    let refusal = json!({"reason":"empty","known":1,"missing":1});
+    let id = sqlx::query("INSERT INTO jobs(kind,state,triggered_by,scan_refusals) VALUES('scan','failed','schedule',?)")
+        .bind(json!({"music":refusal,"audiobooks":refusal}).to_string())
+        .execute(lib.db.write()).await.unwrap().last_insert_rowid();
+    let jobs = jobs(&lib).await;
+    let recheck = jobs
+        .start_with(KIND, Trigger::Watcher, json!({"folders":[""]}))
+        .await
+        .unwrap();
+    assert_eq!(ended(&lib, recheck).await.0, "done");
+    let later = jobs
+        .start_with(KIND, Trigger::Watcher, json!({"folders":["A"]}))
+        .await
+        .unwrap();
+    assert_eq!(ended(&lib, later).await.0, "done");
+    jobs.stop(Duration::from_secs(1)).await;
+    let state = melodico_scanner::job::admin_state(&lib.db).await.unwrap();
+    assert_eq!(state.music_checked, Some(recheck));
+    assert!(state.confirmable(Root::Music, id).is_none());
+    assert!(state.confirmable(Root::Audiobooks, id).is_some());
+    assert_eq!(state.last_full.unwrap().id, id);
+}
+
+#[tokio::test]
+async fn read_issues_remain_out_of_public_progress_and_finished_events() {
+    let lib = Lib::new().await;
+    std::fs::create_dir_all(lib.path("Private")).unwrap();
+    std::fs::write(lib.path("Private/broken.flac"), b"invalid").unwrap();
+    let mut events = lib.events.subscribe();
+    let jobs = jobs(&lib).await;
+    let id = jobs.start(KIND, Trigger::User(1)).await.unwrap();
+    let (state, progress, counters) = ended(&lib, id).await;
+    assert_eq!((state.as_str(), progress), ("done", 100));
+    assert_eq!(
+        counters,
+        json!({"files":1,"files_done":1,"albums_added":0,"tracks_added":0,"tracks_changed":0,"tracks_removed":0})
+    );
+    assert_eq!(lib.count("SELECT count(*) FROM scan_issues").await, 1);
+    let mut progress = false;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let event = events.recv().await.unwrap();
+            for hidden in [
+                "Private",
+                "broken.flac",
+                "category",
+                "phase",
+                "failed",
+                "scan_issues",
+            ] {
+                assert!(!event.data.contains(hidden), "{}", event.data);
+            }
+            progress |= event.name == "job.progress";
+            if event.name == "job.finished" {
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(progress);
+}

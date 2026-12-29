@@ -36,8 +36,14 @@
       .map((p) => ({ value: p.name, label: providerNames[p.name] }))
   ]);
   const model = $derived(fn.provider === provider ? (fn.model ?? '') : '');
+  // The saved assignment is separate from the current Google text catalog. Keep it on the
+  // server until the admin changes it, but never offer it as a choice based on the setting alone.
+  const googleText = $derived(provider === 'google' && !fn.image);
+  const missing = $derived(
+    googleText && model !== '' && models.isSuccess && !models.data.includes(model)
+  );
   const modelItems = $derived(
-    [...new Set([...(model ? [model] : []), ...(models.data ?? [])])].map((id) => ({
+    [...new Set([...(model && !googleText ? [model] : []), ...(models.data ?? [])])].map((id) => ({
       value: id,
       label: id
     }))
@@ -68,17 +74,22 @@
     {#if provider}
       {#if models.isError}
         <p class="error">{m.settings_ai_models_failed()} {models.error.message}</p>
+      {:else if googleText && models.isSuccess && !modelItems.length}
+        {#if !missing}<p role="status">{m.settings_google_no_text_models()}</p>{/if}
       {:else}
         <Select
           label={m.settings_ai_model()}
           items={modelItems}
-          value={model}
+          value={missing ? '' : model}
           placeholder={m.settings_ai_pick_model()}
           onchange={pickModel}
         />
       {/if}
     {/if}
   </div>
+  {#if missing}
+    <p class="error" role="status">{m.settings_google_text_model_missing({ model })}</p>
+  {/if}
 </div>
 
 <style>
@@ -113,6 +124,7 @@
   }
 
   .error {
+    overflow-wrap: anywhere;
     margin: 0;
     color: var(--danger-text);
   }

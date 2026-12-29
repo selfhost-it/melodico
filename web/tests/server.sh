@@ -21,6 +21,7 @@ else
   mkdir "$dir/music/Player"
   ffmpeg -nostdin -loglevel error -f lavfi -i sine=frequency=440:duration=60 -metadata title=Lungo \
     "$dir/music/Player/01 - Lungo.flac"
+  printf '%s\n' '[00:00.00]First marker' '[00:12.50]Second marker' >"$dir/music/Player/01 - Lungo.lrc"
   mkdir "$dir/music/Senza pause"
   tone() {
     ffmpeg -nostdin -loglevel error -f lavfi -i sine=frequency=440:sample_rate=44100:duration=16 \

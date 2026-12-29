@@ -78,13 +78,13 @@ test('the warning stays after a reload, from the last scan', async ({ page }) =>
   const nav = page.getByRole('navigation', { name: 'Navigazione principale' });
   await nav.getByRole('button', { name: /Amministratore/ }).click();
   await expect(
-    page.getByRole('menu').getByText(/scansione fermata: cartella vuota o non montata/)
+    page.getByRole('menu').getByText(/scansione fermata per proteggere la libreria/)
   ).toBeVisible();
   await page.keyboard.press('Escape');
   await checkA11y(page);
   await page.goto('/settings/library');
-  const library = page.getByRole('region', { name: 'Libreria' });
-  await expect(library.getByText(/^Scansione fermata: cartella vuota o non montata/)).toBeVisible();
+  const library = page.getByRole('region', { name: 'Libreria', exact: true });
+  await expect(library.getByText(/^Ultima scansione completa fermata/)).toBeVisible();
 
   // "Scansiona ora" of the banner starts a scan.
   const started = page.waitForRequest(

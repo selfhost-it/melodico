@@ -37,6 +37,14 @@
     {playlist.name}
   </a>
   <p class="meta">{playlistMeta(playlist)}</p>
+  {#if playlist.mine && playlist.unavailable_count}
+    <a
+      class="missing"
+      href={resolve('/(app)/playlists/[id]/unavailable', { id: String(playlist.id) })}
+    >
+      {m.playlist_missing_count({ count: playlist.unavailable_count })}
+    </a>
+  {/if}
   {#if !playlist.mine}
     <p class="sub">{m.playlist_shared_by({ owner: playlist.owner })}</p>
   {/if}
@@ -129,6 +137,16 @@
   }
 
   .card:hover .name {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .missing {
+    position: relative;
+    align-self: flex-start;
+    padding: var(--space-1) 0;
+    font-size: var(--font-size-sm);
+    color: var(--accent);
     text-decoration: underline;
     text-underline-offset: 3px;
   }

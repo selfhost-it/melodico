@@ -2,25 +2,26 @@
 
 melodico reads its startup settings once, at start: the defaults, then `melodico.toml`, then the
 `MELODICO_*` environment variables. Each source overrides the one before it. melodico never writes the file.
-[deploy/melodico.toml.example](../deploy/melodico.toml.example) is a commented example with every key.
+[deploy/melodico.toml.example](../deploy/melodico.toml.example) includes all TOML keys, with only `data_dir` enabled.
 
 ## Where settings live
 
 | Where | What | Changed by |
 | --- | --- | --- |
-| `melodico.toml` and `MELODICO_*` | What melodico needs before it starts: address, directories, proxies and networks, ffmpeg, OIDC, the first admin, the AI providers, the radio-browser servers and the Deezer API, scheduled jobs on or off, metrics, logs (the keys below) | The operator, then a restart (with Docker Compose `docker compose up -d`, see below) |
+| `melodico.toml` and `MELODICO_*` | What melodico needs before it starts: address, directories, proxies and networks, ffmpeg, OIDC, the first admin, the AI providers, the radio-browser servers and the Deezer and Open Library APIs, scheduled jobs on or off, metrics, logs (the keys below) | The operator, then a restart (with Docker Compose `docker compose up -d`, see below) |
 | `MELODICO_*` only, usually from an environment file, or files (`*_file`) | Secrets: the master key, the OIDC client secret, the first admin's password, the keys of the AI providers ([Secrets](#secrets)) | The operator, then a restart (the same) |
-| Settings page (saved in the database) | Library: scan time, file watcher, days before missing tracks are removed. Backups: time and copies kept. Deezer on or off. AI: costs accepted, models and limits. The state of each connection, read-only | An admin, while melodico runs |
+| Settings page (saved in the database) | Library: scan time, file watcher (changes take effect after restart), days before missing tracks are removed (0 to 3650, default 365). Backups: time and copies kept. Deezer and Open Library on or off. [Lyrics](lyrics.md) retrieval and storage. AI: costs accepted, models and limits. The state of each connection, read-only | An admin, while melodico runs |
 | Administration pages (saved in the database) | Users, roles, permissions, Subsonic keys | An admin, or each user for their own keys |
 
 Settings → AI and services shows the variables and a [configuration guide](settings.md#configuration-guide)
-for each connection. The Settings page shows the values that come from the TOML read-only. The day and time of the weekly
+for Authentik and the AI providers. Startup settings shown on the Settings page are read-only. The day and time of the weekly
 radio catalog update have no section on the page yet: an admin changes them with
 `PUT /api/admin/settings` ([settings.md](settings.md)).
 
 A restart rereads the variables only where the environment file is read again. With Docker Compose that
 is `docker compose up -d`, which creates the container again; `docker compose restart` keeps the old
-values. Then check that melodico runs: a wrong key stops the start, and the container goes
+values. Then check that melodico runs. An invalid value or unknown key inside a section stops the
+start, and the container goes
 `Restarting` while `docker compose up -d` still says `Started`
 ([deployment/docker.md](deployment/docker.md#settings)).
 
@@ -36,7 +37,7 @@ given but missing is an error, and so is an unknown key.
   `MELODICO_LISTEN`, `MELODICO_LOG__FORMAT`, `MELODICO_OIDC__CLIENT_ID`.
 - Leave a variable empty to keep the value from the file or the default. This also applies to
   `MELODICO_CONFIG=`, which leaves the choice of file to `--config` or the default path.
-- `MELODICO_LOG` is short for `MELODICO_LOG__LEVEL`.
+- `MELODICO_LOG` is short for `MELODICO_LOG__LEVEL` and takes precedence if both are set.
 - Values are read like TOML values: `3` is a number, `true` a boolean, and a list is written
   `["10.0.0.0/8", "fd00::/8"]`. Text made only of digits must be quoted to stay text:
   `MELODICO_OIDC__CLIENT_ID='"12345"'`. Secrets are the exception: they are read as text, as given.
@@ -86,7 +87,7 @@ Each secret comes from its environment variable, or from a file named by its `*_
 | AI provider keys | `MELODICO_AI__OPENAI__API_KEY`, `…__GOOGLE__…`, `…__ANTHROPIC__…`, `…__XAI__…`, `…__MOONSHOT__…` | `ai.<provider>.api_key_file` |
 | Ollama token or password | `MELODICO_AI__OLLAMA__TOKEN`, `MELODICO_AI__OLLAMA__PASSWORD` | `ai.ollama.token_file`, `ai.ollama.password_file` |
 
-- The usual place is an environment file, one `KEY=value` per line without quotes, readable by its
+- The usual place is an environment file, one `KEY=value` per line, readable by its
   owner only ([deploy/melodico.env.example](../deploy/melodico.env.example)). melodico does not read it:
   whoever starts melodico does. Docker reads it with `env_file:`, systemd with `EnvironmentFile=`
   ([deploy/melodico.service](../deploy/melodico.service)), the NixOS module with
@@ -112,7 +113,8 @@ Each secret comes from its environment variable, or from a file named by its `*_
 - `data_dir` is created if missing. If melodico cannot write there, it stops.
 - If `music_dir` or `audiobooks_dir` cannot be read, melodico logs a warning and starts without it.
 - `melodico config check` checks the values and prints the configuration in effect as TOML. It does not
-  touch the directories.
+  touch the directories, read secret files or check the master key and first admin password.
+  The server checks these at startup and requires `public_url` if OIDC is configured.
 
 ## Keys
 
@@ -127,7 +129,7 @@ Address and port of the HTTP server. melodico speaks plain HTTP; HTTPS belongs t
 
 ### `public_url`
 
-The address users reach melodico at: `http://` or `https://`, the host and an optional port. It has no path, query or user, because melodico lives at the root of its domain. melodico uses it for the OIDC callback and password reset links. The Preferences tab in Settings shows this address as the server URL for Subsonic apps. If `GET /api/server/info` returns no `public_url`, the tab shows the browser's current origin. Without it, or with `http://`, melodico works over plain HTTP: cookies are not `Secure`, the log has a warning at start and the UI shows a banner (`secure_context` false in `GET /api/server/info`). Without it, sign-in over plain HTTP works only at a local address (an IP address, `localhost`, a name of one label or under `.local`, `.lan`, `.home.arpa`, `.internal`): a public name over plain HTTP needs `public_url` ([architecture.md](architecture.md), CSRF).
+The address users reach melodico at: `http://` or `https://`, the host and an optional port. It has no path, query, fragment or user information, because melodico lives at the root of its domain. melodico uses it for the OIDC callback and password reset links. The Preferences tab in Settings shows this address as the server URL for Subsonic apps. If `GET /api/server/info` returns no `public_url`, the tab shows the browser's current origin. Without it, or with `http://`, melodico works over plain HTTP: cookies are not `Secure`, the log has a warning at start and the UI shows a banner (`secure_context` false in `GET /api/server/info`). Without it, sign-in over plain HTTP works only at a local address (an IP address, `localhost`, a name of one label or under `.localhost`, `.local`, `.lan`, `.home.arpa`, `.internal`): a public name over plain HTTP needs `public_url` ([architecture.md](architecture.md), CSRF).
 
 - Type: URL
 - Default: none
@@ -150,7 +152,8 @@ is set to 0700 at every start. The first author portrait upload creates `audiobo
 
 ### `music_dir`
 
-Your music. melodico only reads it. Docker uses `/music`.
+Your music. Read-only by default. Saving new lyric files next to tracks requires an explicit
+choice in Settings and write access to the album folder. Docker uses `/music`.
 
 - Type: path
 - Default: none
@@ -166,6 +169,18 @@ Your audiobooks. melodico only reads them. With Docker, mount them on `/audioboo
 - Default: none
 - Environment: `MELODICO_AUDIOBOOKS_DIR`
 - Example: `audiobooks_dir = "/srv/audiobooks"`
+
+### `lyrics_dir`
+
+An optional folder for lyrics that mirrors the layout of `music_dir`. Use the absolute path to
+an existing directory without symlinks, separate from the music, audiobook and data folders. In Docker, mount it
+separately. To save lyrics there, choose the external folder in Settings → AI and services.
+If melodico cannot write a new lyric file, it keeps the lyrics in its data folder.
+
+- Type: absolute path
+- Default: none
+- Environment: `MELODICO_LYRICS_DIR`
+- Example: `lyrics_dir = "/srv/lyrics"`
 
 ### `trusted_proxies`
 
@@ -198,7 +213,7 @@ The master key that encrypts the stored secrets (the Subsonic keys of the apps):
 
 File with the master key that encrypts the stored secrets (the Subsonic keys of the apps): 32 bytes, raw, base64 or hex. Text is always read as base64 or hex, so a 32-character password is not a key. A file that does not hold 32 bytes stops the start, and the error never shows its content. Without this key or `master_key`, melodico generates `data_dir/secrets/master.key` (base64, 0600) at first start and logs a warning to back it up. Include the key in your backups: each encrypted value records which key encrypted it (the first 8 hex digits of the key's SHA-256), and with another key melodico still starts but the stored keys must be entered again.
 
-To make a key: `head -c 32 /dev/urandom | base64 > melodico-master-key`.
+To make a private key file, run `(umask 077 && head -c 32 /dev/urandom | base64 > melodico-master-key)` in a directory without an existing key.
 
 - Type: path
 - Default: none
@@ -207,7 +222,7 @@ To make a key: `head -c 32 /dev/urandom | base64 > melodico-master-key`.
 
 ### `ffmpeg_path`
 
-The ffmpeg program for transcoding and track waveforms. A bare name is looked up in `PATH`. At start melodico checks that ffmpeg and ffprobe answer `-version` and that ffmpeg has the encoders `libmp3lame` and `libopus`; otherwise transcoding is off, tracks play as their original files, the log has a warning with the reason and `GET /api/server/info` gives `transcoding` false ([streaming.md](streaming.md#transcoding)).
+The ffmpeg program for transcoding and track waveforms. A bare name is looked up in `PATH`. At start melodico checks that ffmpeg and ffprobe answer `-version` and that ffmpeg has the encoders `libmp3lame` and `libopus`; otherwise transcoding is off, the log has a warning with the reason and `GET /api/server/info` gives `transcoding` false ([streaming.md](streaming.md#transcoding)). Tracks play as originals when the user’s maximum quality allows it. A stream that needs transcoding to enforce that limit gets 503 `transcode_unavailable`.
 
 - Type: path
 - Default: `ffmpeg`
@@ -215,12 +230,13 @@ The ffmpeg program for transcoding and track waveforms. A bare name is looked up
 - Example: `ffmpeg_path = "/usr/bin/ffmpeg"`
 
 The [music panel waveform](streaming.md#track-waveforms) also uses this executable.
-Without ffmpeg or its `astats` filter the progress bars stay low and seeking still works.
+Without ffmpeg or its `astats` filter, cached waveforms still appear. For other tracks the bars
+stay low and seeking still works.
 Waveforms use a separate queue and consume no transcode slots.
 
 ### `ffprobe_path`
 
-The ffprobe program, for reading media files. A bare name is looked up in `PATH`.
+The ffprobe program, used when scanning audiobooks and checking transcoding support. A bare name is looked up in `PATH`.
 
 - Type: path
 - Default: `ffprobe`
@@ -229,10 +245,10 @@ The ffprobe program, for reading media files. A bare name is looked up in `PATH`
 
 ### `transcode.max_concurrent`
 
-Transcodes running at once. A request beyond it waits up to 2 seconds for a slot, then gets 503 `transcode_busy` with `Retry-After` ([streaming.md](streaming.md#processes)). One user runs half of them at most, and 2 at least.
+Transcodes running at once. A request beyond it waits up to 2 seconds for a slot, then gets 503 `transcode_busy` with `Retry-After` ([streaming.md](streaming.md#processes)). The per-user limit is half the total rounded down, with a minimum of two slots, always subject to the server total.
 
 - Type: whole number, 1 or more
-- Default: the number of CPU cores
+- Default: the parallelism available to the process, falling back to 1
 - Environment: `MELODICO_TRANSCODE__MAX_CONCURRENT`
 - Example: `max_concurrent = 2` under `[transcode]`
 
@@ -263,8 +279,8 @@ the list as `ignoredArticles`.
 
 ## OIDC
 
-Login with an OIDC provider such as Authentik. Without an `[oidc]` section, users log in with their
-password only. With it, `issuer_url`, `client_id`, the client secret (`client_secret` or
+Login with an OIDC provider such as Authentik. Without OIDC settings in the file or environment, users log in with their
+password only. With OIDC, `issuer_url`, `client_id`, the client secret (`client_secret` or
 `client_secret_file`) and `public_url` are required: without them melodico does not start. Monitoring
 shows whether melodico reaches the provider ([settings.md](settings.md#connections)). The redirect URI to register with the provider is
 `{public_url}/api/auth/oidc/callback`. How sign-in works: [auth.md](auth.md), "Sign-in with OIDC"; how to
@@ -333,7 +349,7 @@ The first admin, created at first start instead of the one-time setup code print
 - At every start melodico reads the password. If no user has the username (in any case), it creates
   an admin with that password; if one has, it changes nothing and says so in the log, so a new
   password in the file does not replace the one in use.
-- The password follows the rules of every password (10 to 128 characters, not the username). A final
+- The password must have 10 to 128 characters and differ from the username even ignoring case. A final
   line break in the file is not part of it.
 - A file that is missing or unreadable, or a password that breaks the rules, stops melodico with exit
   code 1 and an error that names the variable, or the key and the file, never the password, for example
@@ -348,7 +364,7 @@ The first admin, created at first start instead of the one-time setup code print
 
 ### `initial_admin.username`
 
-The username of the first admin.
+The username of the first admin. It must contain at least one non-whitespace character.
 
 - Type: text
 - Default: none
@@ -579,9 +595,11 @@ Without one melodico sends the project URL and limits itself to one request per 
 ### `jobs.scheduled`
 
 Whether the scan, the backup and the update of the radio catalog start at the times of their schedules
-([settings.md](settings.md)). With `false` they start only when an admin asks, and at start the scan and
-the backup still catch up once when they are due ([scan.md](scan.md), [backup.md](backup.md)). The
-Playwright server sets `false`, so no job starts while the tests run.
+([settings.md](settings.md)). With `false`, manual starts and file watching still work.
+A user with the scan permission can start a scan. Backups and radio updates require an admin.
+At startup the scan and the backup still catch up once when due ([scan.md](scan.md), [backup.md](backup.md)).
+The server skips the backup catch-up when it has just restored a snapshot.
+The Playwright server sets `false` to prevent scheduled runs during tests.
 
 - Type: boolean
 - Default: `true`

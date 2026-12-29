@@ -30,7 +30,7 @@ test.describe('a server waiting for its first admin', () => {
     const places = page.getByRole('list', { name: 'Dove trovi il codice' }).getByRole('listitem');
     await expect(places).toHaveText([
       /Docker.*\(deploy\/\):.*docker compose logs melodico \| grep 'Setup code'/,
-      /NixOS.*journalctl -u melodico \| grep 'Setup code'/,
+      /Linux con systemd o NixOS.*sudo journalctl -u melodico \| grep 'Setup code' \| tail -1/,
       /Portainer o un’altra interfaccia.*cerca «Setup code»\./
     ]);
     await expect(places.locator('svg')).toHaveCount(3);
@@ -55,6 +55,10 @@ test.describe('a server waiting for its first admin', () => {
     await english(page);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Welcome to melodico');
     await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
+    await expect(page.getByText('Linux with systemd or NixOS')).toBeVisible();
+    await expect(
+      page.getByText("sudo journalctl -u melodico | grep 'Setup code' | tail -1")
+    ).toBeVisible();
     await expect(page.getByRole('list', { name: 'Where to find the code' })).toContainText(
       'Portainer or another interface'
     );

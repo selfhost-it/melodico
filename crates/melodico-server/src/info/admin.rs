@@ -25,6 +25,7 @@ static BOOT_ID: LazyLock<String> = LazyLock::new(|| {
 pub(crate) struct AdminInfo {
     /// `music_dir`, null when it is not configured.
     music_dir: Option<Folder>,
+    lyrics_dir: Option<String>,
     /// `audiobooks_dir`, null when it is not configured.
     audiobooks_dir: Option<Folder>,
     data_dir: Folder,
@@ -140,6 +141,10 @@ pub(super) async fn info(state: &AppState, query: super::InfoQuery) -> Result<Ad
                 client_id: client_id.to_owned(),
             }),
         music_dir,
+        lyrics_dir: state
+            .lyrics_dir
+            .as_ref()
+            .map(|dir| dir.display().to_string()),
         audiobooks_dir,
         data_dir,
         data_used,

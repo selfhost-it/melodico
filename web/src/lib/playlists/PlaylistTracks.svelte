@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import { can } from '../actions/actions';
   import { playButton, playFrom, playOnClick } from '../actions/row';
@@ -31,6 +32,18 @@
   const available = $derived(tracksIn(rows.entries));
   const player = appPlayer();
 
+  // The target may be far below the fold and can move while this page loads.
+  $effect(() => {
+    const target = page.url.hash.match(/^#entry-(\d+)$/)?.[1];
+    if (!target || !playlist.mine) return;
+    const frame = requestAnimationFrame(() => {
+      const row = document.getElementById('entry-' + target);
+      row?.focus({ preventScroll: true });
+      row?.scrollIntoView({ block: 'center' });
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+
   function play(index: number) {
     const start = queueIndex(rows.entries, index);
     if (start !== undefined && playFrom(available, start)) void markPlayed(playlist.id);
@@ -40,6 +53,14 @@
 <section class="tracks" aria-labelledby="playlist-tracks">
   <div class="tracks-head">
     <h2 id="playlist-tracks">{m.nav_tracks()}</h2>
+    {#if playlist.mine && playlist.unavailable_count}
+      <a
+        class="missing"
+        href={resolve('/(app)/playlists/[id]/unavailable', { id: String(playlist.id) })}
+      >
+        {m.playlist_missing_count({ count: playlist.unavailable_count })}
+      </a>
+    {/if}
     {#if playlist.kind === 'manual'}
       <p class="note">
         {rows.editable ? m.playlist_order_custom() : m.playlist_order_by({ owner: playlist.owner })}
@@ -71,6 +92,8 @@
           role="row"
           aria-current={current || undefined}
           data-index={i}
+          id={entry.entry_id ? 'entry-' + entry.entry_id : undefined}
+          tabindex={entry.entry_id ? -1 : undefined}
           draggable={rows.editable}
           {...playOnClick(track, () => play(i))}
         >
@@ -97,7 +120,11 @@
               />
             </span>
             <span class="text">
-              <span class="name">{track?.title ?? m.playlist_unavailable()}</span>
+              <span class="name">
+                {track?.title ??
+                  entry.unavailable?.title ??
+                  (entry.unavailable ? m.playlist_missing_unknown() : m.playlist_unavailable())}
+              </span>
               {#if track}
                 <span class="artists">
                   {#each track.artists as artist, a (artist.id)}{a > 0 ? ', ' : ''}<a
@@ -105,6 +132,15 @@
                     >
                       {artist.name}
                     </a>{/each}
+                </span>
+              {:else if entry.unavailable}
+                {#if entry.unavailable.artist}<span class="artists">
+                    {entry.unavailable.artist}
+                  </span>{/if}
+                <span class="status">
+                  {entry.unavailable.removed
+                    ? m.playlist_missing_removed()
+                    : m.playlist_missing_temporary()}
                 </span>
               {/if}
             </span>
@@ -150,6 +186,21 @@
   h2 {
     margin: 0;
     font-size: var(--font-size-h4);
+  }
+
+  .missing {
+    color: var(--accent);
+    font-size: var(--font-size-md);
+    text-decoration: underline;
+  }
+
+  .status {
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
+  }
+
+  .row:focus {
+    outline: 2px solid var(--accent);
   }
 
   .note,

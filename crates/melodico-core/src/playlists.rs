@@ -21,8 +21,8 @@ pub use cover::{
 };
 pub use played::played;
 pub use read::{
-    Entry, PAGE, Playlist, Summary, available_positions, list, owner_usernames, page, recent_mine,
-    show, song_ids,
+    Entry, PAGE, Playlist, Summary, Unavailable, available_positions, list, owner_usernames, page,
+    recent_mine, show, song_ids, unavailable,
 };
 pub use tracks::{MAX_TRACKS, add, move_to, remove, replace};
 pub use write::{Edit, copy, create, create_with, delete, update, update_with};

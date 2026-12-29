@@ -26,6 +26,9 @@ const press = (key: string, target: unknown = element('BODY'), extra = {}) =>
 
 describe('shortcutOf', () => {
   it('maps the keys of the player', () => {
+    expect(press('t')).toBe('lyrics');
+    expect(press('T')).toBe('lyrics');
+    expect(press('t', element('TEXTAREA'))).toBeUndefined();
     expect(press(' ')).toBe('toggle');
     expect(press('ArrowLeft')).toBe('back');
     expect(press('ArrowRight')).toBe('forward');

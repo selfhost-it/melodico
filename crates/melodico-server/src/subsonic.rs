@@ -11,6 +11,7 @@ mod ids;
 mod info;
 mod items;
 mod lists;
+mod lyrics;
 mod media;
 mod playlists;
 mod queue;
@@ -235,6 +236,10 @@ async fn library(
             browse::genres(state).await
         }
         "getAlbum" => lists::album(state, user()?, params).await,
+        "getLyricsBySongId" => {
+            user()?;
+            lyrics::by_song(state, params).await
+        }
         "getSong" => lists::song(state, user()?, params).await,
         "getAlbumList" => lists::album_list(state, user()?, params, false).await,
         "getAlbumList2" => lists::album_list(state, user()?, params, true).await,

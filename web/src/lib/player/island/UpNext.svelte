@@ -41,7 +41,6 @@
 </script>
 
 <div class="up-next" bind:this={list} tabindex="-1">
-  <h2>{m.player_up_next()}</h2>
   {#if next.length}
     <ul>
       {#each next as entry, row (entry.key)}
@@ -92,18 +91,7 @@
 
 <style>
   .up-next {
-    padding-top: 12px;
-    border-top: 1px solid var(--white-08);
     outline: none;
-  }
-
-  h2 {
-    margin: 0 0 4px;
-    color: var(--text-3);
-    font-size: var(--font-size-xs);
-    font-weight: 600;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
   }
 
   ul {

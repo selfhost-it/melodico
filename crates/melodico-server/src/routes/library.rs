@@ -8,8 +8,8 @@ use melodico_core::access::{Library, Permission};
 use super::{Route, route};
 use crate::auth::{contribute_in, require_in, require_library};
 use crate::library::{
-    albums, artists, deezer, download, folders, now_playing, plays, stream, tracks, user_data,
-    waveform,
+    albums, artists, deezer, download, folders, lyrics, now_playing, plays, stream, tracks,
+    user_data, waveform,
 };
 use crate::{images, mixes, queue};
 
@@ -74,6 +74,8 @@ pub(super) fn routes() -> Vec<Route> {
         ),
         route(M::GET, "/tracks", listen, tracks::list),
         route(M::GET, "/tracks/count", listen, tracks::count),
+        route(M::GET, "/tracks/{id}/lyrics", listen, lyrics::show),
+        route(M::POST, "/tracks/{id}/lyrics", listen, lyrics::fetch),
         // The waveform may take longer than the usual 30 s, including time in the queue.
         route(M::GET, "/tracks/{id}/waveform", listen, waveform::show).stream(),
         // A track plays as long as the listener wants: no API timeout.

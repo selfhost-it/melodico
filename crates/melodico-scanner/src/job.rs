@@ -10,12 +10,13 @@ use melodico_core::db::Db;
 use melodico_core::events::Events;
 use melodico_core::jobs::{Job, JobFn};
 use melodico_core::metrics::metrics;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::audiobooks;
-use crate::scan::{Report, ScanError, scan_with};
+use crate::guard::{Reason, Refusal, Root};
+use crate::scan::{Report, ScanError, scan_approved};
 use crate::scope::Scope;
+use crate::{audiobooks, cleanup};
 
 /// The kind of the job.
 pub const KIND: &str = "scan";
@@ -52,14 +53,32 @@ pub fn with_audiobooks(
             {
                 let scanned =
                     audiobooks::scan(&db, &events, root, ffprobe, &scope, !only_books, &job).await;
+                if only_books && scope.is_full() && scanned.is_ok() {
+                    recovered(&db, &job, "audiobooks").await?;
+                }
                 return result.and(scanned);
             }
             if music_dir.is_none() && books.is_none() {
                 return Err("no music folder: set music_dir in the configuration".to_owned());
             }
+            if scoped && !only_books && music_dir.is_some() && scope.is_full() && result.is_ok() {
+                recovered(&db, &job, "music").await?;
+            }
             result
         })
     })
+}
+
+// Record the scope while job parameters are still available. Only a job
+// that actually finishes as done can supersede an earlier refusal.
+async fn recovered(db: &Db, job: &Job, root: &str) -> Result<(), String> {
+    sqlx::query("UPDATE jobs SET scan_refusals = json_object('checked', ?) WHERE id = ?")
+        .bind(root)
+        .bind(job.id())
+        .execute(db.write())
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 async fn music(
@@ -75,13 +94,21 @@ async fn music(
         None
     };
     let started = Instant::now();
-    match scan_with(db, events, root, scope, estimate, job).await {
+    let approved = Root::Music
+        .approved(db, job)
+        .await?
+        .zip(job.params()["missing_days"].as_i64());
+    match scan_approved(db, events, root, scope, estimate, job, approved).await {
         Ok(report) => {
             let label = if scope.is_full() { "full" } else { "partial" };
             metrics().scan(label, started.elapsed(), &changes(&report));
             Ok(())
         }
         Err(ScanError::Cancelled) => Ok(()),
+        Err(ScanError::Refused(refusal)) => {
+            Root::Music.record(db, job, refusal).await?;
+            Err("the music folder seems empty or not mounted".to_owned())
+        }
         Err(e) => Err(e.to_string()),
     }
 }
@@ -134,10 +161,24 @@ async fn last_files(db: &Db) -> Option<usize> {
 pub struct State {
     pub running: Option<Run>,
     pub last: Option<Run>,
+    /// Admin only. A watcher or folder job does not replace this run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_full: Option<Run>,
+    /// Admin only. Latest refusals since the last full scan, newest first (at most two runs).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub partial_refusals: Vec<Run>,
+    /// Latest successful single-root recheck, independent of the historical full job.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub music_checked: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audiobooks_checked: Option<i64>,
+    /// Admin only. Retention for missing music tracks, in days.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missing_days: Option<i64>,
 }
 
 /// A scan, as its job row holds it.
-#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 #[schema(as = ScanRun)]
 pub struct Run {
     pub id: i64,
@@ -151,34 +192,113 @@ pub struct Run {
     pub error: Option<String>,
     pub started_at: Option<i64>,
     pub finished_at: Option<i64>,
+    /// Admin only. Counts tracks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub music_refusal: Option<Refusal>,
+    /// Admin only. Counts audio files.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audiobooks_refusal: Option<Refusal>,
+}
+
+impl State {
+    /// Prefer a new refusal for this root, without hiding a full scan's warning after
+    /// a successful partial scan. An unreadable root gives no reliable loss count.
+    pub fn confirmable(&self, root: Root, id: i64) -> Option<Refusal> {
+        let checked = match root {
+            Root::Music => self.music_checked,
+            Root::Audiobooks => self.audiobooks_checked,
+        };
+        if checked.is_some_and(|job| job >= id) {
+            return None;
+        }
+        self.partial_refusals
+            .iter()
+            .chain(&self.last_full)
+            .find_map(|run| {
+                let refusal = match root {
+                    Root::Music => run.music_refusal,
+                    Root::Audiobooks => run.audiobooks_refusal,
+                }?;
+                Some((run.id, refusal))
+            })
+            .filter(|(job, r)| *job == id && r.reason != Reason::Missing && r.missing > 0)
+            .map(|(_, r)| r)
+    }
 }
 
 /// The scan running now and the last one that ended.
 pub async fn state(db: &Db) -> sqlx::Result<State> {
+    load(db, false).await
+}
+
+/// Include the last full job and both guard results for the administrative UI.
+pub async fn admin_state(db: &Db) -> sqlx::Result<State> {
+    load(db, true).await
+}
+
+#[derive(Default, Deserialize)]
+struct Refusals {
+    music: Option<Refusal>,
+    audiobooks: Option<Refusal>,
+}
+
+async fn load(db: &Db, admin: bool) -> sqlx::Result<State> {
     let rows = sqlx::query!(
         r#"SELECT id AS "id!",
                   triggered_by = 'watcher' OR triggered_by LIKE '%:folder' AS "partial!: bool",
                   state, progress,
-                  counters, error, started_at, finished_at
+                  counters, error, started_at, finished_at, scan_refusals
            FROM jobs WHERE id IN (
                SELECT max(id) FROM jobs WHERE kind = 'scan' AND state = 'running'
                UNION
                SELECT max(id) FROM jobs
-               WHERE kind = 'scan' AND state IN ('done', 'failed', 'cancelled'))"#
+               WHERE kind = 'scan' AND state IN ('done', 'failed', 'cancelled')
+               UNION
+               SELECT max(id) FROM jobs
+               WHERE ?1 AND kind = 'scan' AND state IN ('done', 'failed', 'cancelled')
+                     AND triggered_by <> 'watcher' AND triggered_by NOT LIKE '%:folder'
+               UNION
+               SELECT max(id) FROM jobs
+               WHERE ?1 AND kind = 'scan' AND state = 'failed' AND scan_refusals IS NOT NULL
+                     AND json_type(scan_refusals, '$.music') = 'object'
+               UNION
+               SELECT max(id) FROM jobs
+               WHERE ?1 AND kind = 'scan' AND state = 'failed' AND scan_refusals IS NOT NULL
+                     AND json_type(scan_refusals, '$.audiobooks') = 'object')
+           ORDER BY id DESC"#,
+        admin
     )
     .fetch_all(db.read())
     .await?;
     let mut state = State {
         running: None,
         last: None,
+        last_full: None,
+        music_checked: None,
+        audiobooks_checked: None,
+        partial_refusals: Vec::new(),
+        missing_days: if admin {
+            let mut reader = db.read().acquire().await?;
+            Some(cleanup::missing_days(&mut reader).await?)
+        } else {
+            None
+        },
     };
     for row in rows {
+        let refusals: Refusals = row
+            .scan_refusals
+            .as_deref()
+            .filter(|_| admin && row.state == "failed")
+            .and_then(|json| serde_json::from_str(json).ok())
+            .unwrap_or_default();
         let run = Run {
             id: row.id,
             partial: row.partial,
             percent: row.progress,
             counters: serde_json::from_str(&row.counters).unwrap_or_default(),
-            error: row.error,
+            error: row.error.filter(|_| admin),
+            music_refusal: refusals.music,
+            audiobooks_refusal: refusals.audiobooks,
             started_at: row.started_at,
             finished_at: row.finished_at,
             state: row.state,
@@ -186,8 +306,30 @@ pub async fn state(db: &Db) -> sqlx::Result<State> {
         if run.state == "running" {
             state.running = Some(run);
         } else {
-            state.last = Some(run);
+            // Rows arrive newest first. A full scan supersedes every earlier warning.
+            if admin && state.last_full.is_none() {
+                if !run.partial {
+                    state.last_full = Some(run.clone());
+                } else if run.music_refusal.is_some() || run.audiobooks_refusal.is_some() {
+                    state.partial_refusals.push(run.clone());
+                }
+            }
+            state.last.get_or_insert(run);
         }
+    }
+    if admin
+        && state
+            .partial_refusals
+            .iter()
+            .chain(&state.last_full)
+            .any(|run| run.music_refusal.is_some() || run.audiobooks_refusal.is_some())
+    {
+        (state.music_checked, state.audiobooks_checked) = sqlx::query_as(
+            "SELECT max(id) FILTER (WHERE json_extract(scan_refusals, '$.checked') = 'music'),
+                    max(id) FILTER (WHERE json_extract(scan_refusals, '$.checked') = 'audiobooks')
+             FROM jobs WHERE kind = 'scan' AND state = 'done' AND scan_refusals IS NOT NULL AND id > ?")
+            .bind(state.last_full.as_ref().map_or(0, |run| run.id))
+            .fetch_one(db.read()).await?;
     }
     Ok(state)
 }

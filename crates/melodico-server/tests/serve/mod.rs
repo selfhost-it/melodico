@@ -23,7 +23,7 @@ pub fn free_port() -> u16 {
 /// exist. Dropping it kills the process.
 pub struct Server {
     pub child: Child,
-    /// `127.0.0.1:<port>`.
+    /// The configured address or a free port on 127.0.0.1.
     pub listen: String,
     pub data_dir: TempDir,
 }
@@ -31,7 +31,14 @@ pub struct Server {
 impl Server {
     /// Starts it with the variables `env`; its logs go to a pipe.
     pub fn spawn(env: &[(&str, &str)]) -> Server {
-        let listen = format!("127.0.0.1:{}", free_port());
+        let listen = env
+            .iter()
+            .rev()
+            .find(|(name, _)| *name == "MELODICO_LISTEN")
+            .map_or_else(
+                || format!("127.0.0.1:{}", free_port()),
+                |(_, value)| value.to_string(),
+            );
         let data_dir = tempfile::tempdir().unwrap();
         let child = Command::new(env!("CARGO_BIN_EXE_melodico"))
             .arg("serve")

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
+  import HealthPage from '../../../../lib/settings/health/HealthPage.svelte';
   import LibraryTab from '../../../../lib/settings/LibraryTab.svelte';
   import PrefsTab from '../../../../lib/settings/PrefsTab.svelte';
   import ServicesTab from '../../../../lib/settings/ServicesTab.svelte';
@@ -14,7 +15,8 @@
 
   const me = meQuery();
   const admin = $derived(me.data?.role === 'admin');
-  const route = $derived(settingsRoute(page.params.section ?? '', admin));
+  const music = $derived(me.isSuccess && me.data.libraries.includes('music'));
+  const route = $derived(settingsRoute(page.params.section ?? '', admin, music));
   // These two results also feed the badges. Keep a single observer across tab changes.
   const list = usersQuery(() => admin);
   const connections = connectionsQuery(() => admin);
@@ -36,6 +38,8 @@
     >
       {#if route.tab === 'preferences'}
         <PrefsTab />
+      {:else if route.health}
+        <HealthPage />
       {:else if route.tab === 'library'}
         <LibraryTab />
       {:else if route.tab === 'users'}

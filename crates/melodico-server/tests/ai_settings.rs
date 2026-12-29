@@ -267,3 +267,45 @@ async fn only_an_admin_reads_and_changes_the_ai() {
     assert_eq!(settings["functions"].as_array().unwrap().len(), 4);
     app.stop().await;
 }
+
+#[tokio::test]
+async fn a_malformed_or_empty_google_catalog_keeps_both_cover_assignments() {
+    let server = MockServer::start().await;
+    let app = app(&server, KEY, &[Provider::Google]).await;
+    let (_, client) = app.user("admin", "admin").await;
+    let costs = "/api/admin/ai/costs/google";
+    let accept = json!({"accepted":true});
+    assert_eq!(send(&app, &client, "PUT", costs, Some(accept)).await.0, 200);
+    for (function, model) in [
+        ("cover_prompt", "models/gemini-2.5-flash"),
+        ("cover_image", "gemini-2.5-flash-image"),
+    ] {
+        let url = format!("/api/admin/ai/functions/{function}");
+        let choice = json!({"provider":"google", "model":model});
+        assert_eq!(send(&app, &client, "PUT", &url, Some(choice)).await.0, 200);
+    }
+    let settings = "/api/admin/ai";
+    let before = send(&app, &client, "GET", settings, None).await;
+    assert_eq!(before.0, 200);
+    for (data, expected) in [
+        (json!([{"id":"gemini-2.5-pro"}, {}]), 502),
+        (json!([]), 200),
+    ] {
+        let _listed = Mock::given(method("GET"))
+            .and(path("/models"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data":data})))
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+        let catalog = "/api/admin/ai/models/google";
+        let (status, answer) = send(&app, &client, "GET", catalog, None).await;
+        assert_eq!(status, expected);
+        if expected == 502 {
+            assert_eq!(answer["error"]["code"], "provider_error");
+        } else {
+            assert_eq!(answer, json!([]));
+        }
+        assert_eq!(send(&app, &client, "GET", settings, None).await, before);
+    }
+    app.stop().await;
+}

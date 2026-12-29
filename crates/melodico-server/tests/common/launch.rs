@@ -33,10 +33,20 @@ pub(super) async fn jobs(
     events: &Events,
     data: &Path,
     music: &Path,
+    audiobooks: Option<&Path>,
 ) -> (Jobs, CancellationToken) {
     let restart = melodico_server::restore::Restart::default();
     let stopping = restart.stopping.clone();
-    let mut kinds = melodico_server::job_kinds(db, events, data, Some(music), None, restart);
+    let books = audiobooks.map(|root| (root.to_owned(), "ffprobe".into()));
+    let mut kinds = melodico_server::job_kinds_with_audiobooks(
+        db,
+        events,
+        data,
+        Some(music),
+        books,
+        None,
+        restart,
+    );
     for (kind, work) in &mut kinds {
         if *kind == "radio_catalog" {
             *work = Arc::new(|_| Box::pin(async { Ok(()) }));
@@ -65,6 +75,8 @@ pub struct Launch {
     /// The Deezer API: nowhere by default.
     pub deezer: url::Url,
     pub openlibrary: url::Url,
+    pub lrclib: url::Url,
+    pub lyrics_dir: Option<std::path::PathBuf>,
     /// The AI providers: none by default.
     pub ai: Ai,
     /// With an audiobooks folder, `audiobooks` in the data folder; without one by default.
@@ -81,6 +93,8 @@ impl Default for Launch {
             slots: 1,
             deezer: nowhere(),
             openlibrary: nowhere(),
+            lrclib: nowhere(),
+            lyrics_dir: None,
             ai: Ai::default(),
             audiobooks: false,
         }

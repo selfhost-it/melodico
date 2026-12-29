@@ -2,9 +2,17 @@ use melodico_core::{config::Config, db::Db};
 use melodico_media::logo::Logos;
 use melodico_media::radio::Streams;
 use melodico_providers::deezer::{self, Archive, Deezer};
+use melodico_providers::lrclib::Lrclib;
 use melodico_providers::openlibrary;
 use std::{process::ExitCode, sync::Arc};
-type Providers = (Arc<Logos>, Arc<Streams>, Archive, openlibrary::Archive);
+
+type Providers = (
+    Arc<Logos>,
+    Arc<Streams>,
+    Archive,
+    openlibrary::Archive,
+    Arc<Lrclib>,
+);
 /// The logos and the streams of the radio stations, and metadata archives.
 pub(super) fn providers(db: &Db, config: &Config) -> Result<Providers, ExitCode> {
     let logos = Logos::new(&config.data_dir).map_err(|e| {
@@ -26,6 +34,10 @@ pub(super) fn providers(db: &Db, config: &Config) -> Result<Providers, ExitCode>
         Arc::new(streams),
         deezer(db, config)?,
         books,
+        Arc::new(Lrclib::new().map_err(|e| {
+            tracing::error!("LRCLIB: {e}");
+            ExitCode::FAILURE
+        })?),
     ))
 }
 

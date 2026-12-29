@@ -6,7 +6,7 @@ case and the accents: "beyonce" finds "Beyoncé". The web app's ⌘K palette and
 
 ## Index
 
-Migration `0012_search` holds the index:
+Migration `0012_search` creates the index. Migration `0014_playlists` adds the playlist triggers.
 
 | Table | Contents |
 | --- | --- |
@@ -40,7 +40,7 @@ Each match is exact (the whole name), a prefix (the start of the name) or a subs
 
 ## API
 
-`GET /api/search?q=&types=album,artist,track,playlist&limit=`, for a signed-in user:
+`GET /api/search?q=beyonce&types=album,artist,track,playlist&limit=10`, for a signed-in user:
 
 | Parameter | Meaning |
 | --- | --- |
@@ -92,8 +92,8 @@ match tens of thousands of tracks, and only the first `limit` of them get their 
 
 ## Palette
 
-The web app's search is a palette (`web/src/lib/search/`): ⌘K or Ctrl+K opens it from any page,
-and so does the search pill of the top bar.
+Open the search palette (`web/src/lib/search/`) with ⌘K, Ctrl+K or the search pill in the top bar.
+On Audiobooks and Authors, including their detail pages, the shortcut focuses the local search field.
 
 - It asks `/api/search` with `limit=5` 150 ms after the last key, and lists the results by kind: albums,
   artists, tracks, playlists, each with its cover (an artist, or an album without a cover, has a

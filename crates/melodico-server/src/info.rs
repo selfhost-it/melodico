@@ -55,6 +55,8 @@ pub(crate) struct Features {
     /// The function `cover_image` has a provider, configured and with its costs accepted:
     /// "Genera copertina" can work.
     ai_cover: bool,
+    /// Whether starting playback should request lyrics.
+    lyrics_auto: bool,
 }
 
 #[derive(Deserialize, utoipa::IntoParams)]
@@ -98,6 +100,8 @@ pub(crate) async fn server_info(
             radio: melodico_core::radio::has_stations(&state.db)
                 .await
                 .map_err(ApiError::internal)?,
+            lyrics_auto: crate::settings::lyrics(&state.db).await?.mode
+                == crate::settings::LyricsMode::Automatic,
             ai: crate::ai::admin::any_usable(&state).await?,
             ai_cover: crate::ai::admin::function_usable(&state, Function::CoverImage).await?,
         }),

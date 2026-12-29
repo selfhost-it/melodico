@@ -13,6 +13,8 @@ use crate::db::testing::temp_db;
 /// The tables that hold no user data: server settings, job history, migrations, the sessions and the
 /// keys of the apps, which hold only secrets, the scanned library, and the book and radio catalogs.
 const NOT_USER_DATA: &[&str] = &[
+    "scan_issues",
+    "scan_issue_scope",
     "_sqlx_migrations",
     "jobs",
     "sessions",
@@ -28,6 +30,8 @@ const NOT_USER_DATA: &[&str] = &[
     "albums",
     "tracks",
     "track_waveforms",
+    "accepted_album_gaps", // Shared catalog diagnostics, independent of user accounts.
+    "track_lyrics",        // Shared recording data, without any listener or lookup history.
     "audiobooks",
     "audiobook_files",
     "audiobook_authors",

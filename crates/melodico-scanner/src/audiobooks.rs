@@ -135,6 +135,7 @@ pub(super) async fn scan(
     allow_confirmation: bool,
     job: &Job,
 ) -> Result<(), String> {
+    let approved = guard::Root::Audiobooks.approved(db, job).await?;
     let start = Instant::now();
     let root = root.clone();
     let ffprobe = ffprobe.clone();
@@ -175,13 +176,17 @@ pub(super) async fn scan(
         },
         plan.missing,
         plan.present,
-    ) && (!catalog.root_readable || !confirmed)
+    ) && (!catalog.root_readable
+        || !approved.map_or(confirmed, |expected| {
+            allow_confirmation && expected == refusal
+        }))
     {
         // A full scan consumes its confirmation even when the root cannot be read.
         // No catalog rows have been written yet.
         tx.commit().await.map_err(|error| error.to_string())?;
+        guard::Root::Audiobooks.record(db, job, refusal).await?;
         events.publish("audiobooks.unmounted", Audience::Admins, &refusal);
-        return Err(format!("audiobook scan: {refusal}"));
+        return Err("the audiobook folder seems empty or not mounted".to_owned());
     }
     for id in plan.release {
         store::mark_missing(&mut tx, id)

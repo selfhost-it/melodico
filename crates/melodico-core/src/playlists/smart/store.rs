@@ -133,6 +133,8 @@ pub(crate) async fn page(
         .into_iter()
         .zip(offset.unwrap_or(0).max(0)..)
         .map(|(track, position)| Entry {
+            entry_id: None,
+            unavailable: None,
             position,
             track_id: track.id,
             added_at: track.added_at,

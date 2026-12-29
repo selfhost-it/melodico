@@ -1,5 +1,6 @@
 mod audiobook_analysis;
 mod covers;
+mod scan_refusals;
 
 use std::borrow::Cow;
 use std::path::Path;
@@ -84,7 +85,7 @@ async fn an_up_to_date_database_opens_without_a_snapshot() {
     assert_eq!(backups(dir.path()), Vec::<String>::new());
 }
 
-/// A library migrated up to 0022, with the sort keys of before migration 0023.
+/// A library migrated up to 0022, with the sort keys of before migration 0024.
 async fn before_the_sort_keys(data_dir: &Path) -> Db {
     let before = MIGRATOR
         .iter()
@@ -106,7 +107,7 @@ async fn before_the_sort_keys(data_dir: &Path) -> Db {
     db
 }
 
-/// Opens the library in `data_dir` and checks that its sort keys are those of migration 0023.
+/// Opens the library in `data_dir` and checks that its sort keys are those of migration 0024.
 async fn assert_sort_keys_folded(data_dir: &Path) {
     let db = Db::open(data_dir).await.unwrap();
     let keys: (String, String, String, String) = sqlx::query_as(
@@ -138,7 +139,7 @@ async fn the_migration_of_the_sort_keys_folds_the_names_of_the_library() {
 async fn a_start_stopped_before_the_sort_keys_are_written_writes_them_at_the_next_one() {
     let dir = tempfile::tempdir().unwrap();
     let db = before_the_sort_keys(dir.path()).await;
-    // Migration 0023 applied, and the start stopped before the rewrite.
+    // Migration 0024 applied, and the start stopped before the rewrite.
     MIGRATOR.run(db.write()).await.unwrap();
     db.close().await;
     assert_sort_keys_folded(dir.path()).await;

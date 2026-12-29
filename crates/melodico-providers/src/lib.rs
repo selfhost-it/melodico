@@ -4,6 +4,7 @@ pub mod ai;
 pub mod deezer;
 mod files;
 mod limit;
+pub mod lrclib;
 pub mod openlibrary;
 pub mod radio_browser;
 mod switch;

@@ -42,7 +42,7 @@ export const scanKey = [...keys.jobs, 'scan'];
 export const scanQuery = (poll = false) =>
   createQuery(() => ({
     queryKey: scanKey,
-    queryFn: async () => body(await api.GET('/api/library/scan')),
+    queryFn: async ({ signal }) => body(await api.GET('/api/library/scan', { signal })),
     refetchInterval: (query) =>
       poll && (query.state.data?.running || !query.state.data?.last) ? 2000 : false
   }));

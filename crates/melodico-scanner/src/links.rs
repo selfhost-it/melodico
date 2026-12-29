@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use melodico_core::db::Db;
 use sqlx::SqliteConnection;
 
 use crate::credits::{Credits, norm};
@@ -17,6 +18,41 @@ impl Ids {
     pub fn forget(&mut self, ids: &BTreeSet<i64>) {
         self.0.retain(|_, id| !ids.contains(id));
     }
+}
+
+/// Resolve an incoming album's artist and genres to the display names that
+/// `artist` and `genre` would reuse, without creating any rows during a preview.
+pub async fn display_names(
+    db: &Db,
+    artist: &mut String,
+    genres: Vec<&mut String>,
+) -> sqlx::Result<()> {
+    let key = norm(artist);
+    if let Some(name) = sqlx::query_scalar!("SELECT name FROM artists WHERE name_norm = ?", key)
+        .fetch_optional(db.read())
+        .await?
+    {
+        *artist = name;
+    }
+    if genres.is_empty() {
+        return Ok(());
+    }
+    let keys: Vec<_> = genres.iter().map(|name| norm(name)).collect();
+    let wanted = serde_json::json!(keys).to_string();
+    let found = sqlx::query!(
+        "SELECT name_norm, name FROM genres WHERE name_norm IN (SELECT value FROM json_each(?))",
+        wanted
+    )
+    .fetch_all(db.read())
+    .await?;
+    let mut names: HashMap<_, _> = found
+        .into_iter()
+        .map(|row| (row.name_norm, row.name))
+        .collect();
+    for (name, key) in genres.into_iter().zip(keys) {
+        name.clone_from(names.entry(key).or_insert_with(|| name.clone()));
+    }
+    Ok(())
 }
 
 /// The id of the artist `name`, created if no artist has its normalized name.

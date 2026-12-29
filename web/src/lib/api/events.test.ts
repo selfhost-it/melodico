@@ -9,24 +9,7 @@ import {
   userData
 } from './events.svelte';
 import { keys } from './queries';
-
-/** An EventSource the test drives. */
-class FakeSource {
-  onopen: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  closed = false;
-  listeners = new Map<string, ((event: { data: string }) => void)[]>();
-  constructor(readonly url: string) {}
-  addEventListener(name: string, listener: (event: { data: string }) => void) {
-    this.listeners.set(name, [...(this.listeners.get(name) ?? []), listener]);
-  }
-  close() {
-    this.closed = true;
-  }
-  emit(name: string, data: unknown = {}) {
-    for (const listener of this.listeners.get(name) ?? []) listener({ data: JSON.stringify(data) });
-  }
-}
+import { FakeSource } from './fake-event-source';
 
 let sources: FakeSource[];
 let client: QueryClient;
@@ -58,6 +41,14 @@ afterEach(() => {
 });
 
 describe('connectEvents', () => {
+  it('refreshes lyrics availability and automatic lookup when an admin changes settings', () => {
+    const lyrics = [...keys.library, 'lyrics', 1];
+    for (const key of [lyrics, keys.settings, keys.server]) client.setQueryData(key, 'old');
+    last().emit('settings.changed', { sections: ['lyrics'] });
+    for (const key of [lyrics, keys.settings, keys.server]) expect(stale(key)).toBe(true);
+    expect(stale([...keys.albums, 1])).toBe(false);
+  });
+
   it('connects to /api/events and tells when the server is online', () => {
     expect(last().url).toBe('/api/events');
     expect(connection.online).toBe(false);
@@ -254,6 +245,15 @@ it('writes a change of a track into the loaded pages of the tracks page, without
   // The other pages stay as they were: the rows on them render nothing new.
   expect(data.pages[0]).toBe(first);
   expect(stale(key)).toBe(false);
+});
+
+it('keeps the full result and recovery period when a partial scan finishes', () => {
+  const key = [...keys.jobs, 'scan'];
+  const last_full = { id: 8, partial: false, state: 'failed' };
+  const running = { id: 9, partial: true, state: 'running' };
+  client.setQueryData(key, { running, last_full, missing_days: 17 });
+  last().emit('job.finished', { id: 9, kind: 'scan', state: 'done' });
+  expect(client.getQueryData(key)).toMatchObject({ running: null, last_full, missing_days: 17 });
 });
 
 it('ends the running scan in its query at once, before it reloads', () => {

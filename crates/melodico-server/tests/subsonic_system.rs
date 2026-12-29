@@ -37,6 +37,7 @@ async fn ping_license_and_extensions() {
             { "name": "apiKeyAuthentication", "versions": [1] },
             { "name": "formPost", "versions": [1] },
             { "name": "indexBasedQueue", "versions": [1] },
+            { "name": "songLyrics", "versions": [1] },
             { "name": "transcodeOffset", "versions": [1] },
         ])
     );

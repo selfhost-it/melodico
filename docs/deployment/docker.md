@@ -10,10 +10,10 @@ The [Dockerfile](../../Dockerfile) builds it from the sources. It holds the `mel
 | --- | --- |
 | Port | `4747`, plain HTTP: HTTPS belongs to the reverse proxy ([reverse-proxy.md](reverse-proxy.md)) |
 | `/data` | Volume, read-write: database, caches, backups, exports, `secrets/master.key` |
-| `/music` | Your library, mounted read-only (`:ro`); the audiobooks only if you add them ([Your changes](#your-changes)) |
+| `/music` | Your library, mounted read-only (`:ro`); use a separate mount for audiobooks ([Your changes](#your-changes)) |
 | User | UID:GID `1000:1000`, never root |
-| Health | `melodico healthcheck`: the container turns `healthy` once `/healthz` answers |
-| Stop | SIGTERM: melodico finishes the requests in flight and exits within 10 s |
+| Health | `melodico healthcheck`: the container turns `healthy` when `/healthz` returns HTTP 200 at the configured address and port (using `127.0.0.1` for `0.0.0.0` and `::1` for `::`) |
+| Stop | SIGTERM: melodico allows up to 8 s for requests in flight and 1 s for jobs |
 
 ## Start with Compose
 
@@ -30,7 +30,7 @@ docker compose up -d
 docker compose ps
 ```
 
-Once `docker compose ps` shows `healthy`, run `docker compose logs melodico | grep 'Setup code'`.
+Once `docker compose ps` shows `healthy`, run `docker compose logs melodico | grep 'Setup code' | tail -1`.
 Then open `http://<server>:4747`: the setup wizard asks for the setup code of the log and creates the
 first admin ([README](../../README.md#quick-start-with-docker)).
 
@@ -42,18 +42,21 @@ Compose for the path of the music and the published port), `docker-compose.overr
 
 The port is published on every address of the machine, in plain HTTP: melodico works, logs a warning and
 the web app shows a banner. For HTTPS put a reverse proxy in front ([reverse-proxy.md](reverse-proxy.md))
-and publish the port on `127.0.0.1` only: `HOST_PORT=127.0.0.1:4747` in `.env`.
+and, for a proxy on the same host, publish the port on `127.0.0.1` only with
+`HOST_PORT=127.0.0.1:4747` in `.env`. Keep the container listening on `0.0.0.0:4747`.
 
 Without Compose, and without a clone, from the folder that holds `data/` (owned by `1000:1000`), with the
-version of the [Published image](#published-image) in place of `<version>`:
+version of the [Published image](#published-image) you want to run (here `0.1.0-rc.18`):
 
 ```sh
 docker run -d --name melodico --restart unless-stopped -p 127.0.0.1:4747:4747 \
-  -v "$PWD/data:/data" -v /srv/music:/music:ro -e TZ=Europe/Rome slfhst/melodico:<version>
+  -v "$PWD/data:/data" -v /srv/music:/music:ro -e TZ=Europe/Rome slfhst/melodico:0.1.0-rc.18
 ```
 
 Add `--env-file melodico.env` for the secrets and the settings, a copy of
-[deploy/melodico.env.example](../../deploy/melodico.env.example).
+[deploy/melodico.env.example](../../deploy/melodico.env.example). This command only publishes
+the port on the host's loopback interface. Open `http://localhost:4747` there and get the code
+with `docker logs melodico 2>&1 | grep 'Setup code' | tail -1`.
 
 ### Build from the sources
 
@@ -103,7 +106,7 @@ Without them melodico has no audiobook folder, and the setup says so.
 Each release publishes the image for `linux/amd64` and `linux/arm64` on Docker Hub, public:
 
 ```sh
-docker pull slfhst/melodico:<version>     # for example 0.1.0; no login
+docker pull slfhst/melodico:0.1.0-rc.18
 ```
 
 Every release also moves `:latest`, release candidates (`0.1.0-rc.N`) included, and a stable version also
@@ -133,7 +136,7 @@ the host do not reach it (the bind is `rprivate`):
   Docker waits for. A share mounted after the container started shows in it only after
   `docker compose restart melodico`.
 - A share unmounted while the container runs stays visible inside it, as it was, until the next restart.
-  After a restart with the share missing, `/music` is an empty folder: the setup says that it is empty,
+  After a restart with the share missing but an empty mount point still present, `/music` is empty,
   and a scan changes nothing and shows "The music folder seems empty or not mounted" until the share is
   back and the container restarted.
 - After you mount the share again, `docker compose restart melodico`, then "Scan now" in Settings.
@@ -145,18 +148,19 @@ The image already sets `MELODICO_DATA_DIR=/data`, `MELODICO_MUSIC_DIR=/music`,
 `MELODICO_LISTEN=0.0.0.0:4747` and `GLIBC_TUNABLES`, which lets glibc give freed memory back to the
 system ([configuration.md](../configuration.md#memory)). The ones you usually set:
 
-- `MELODICO_PUBLIC_URL`: the address users reach melodico at, `https://` behind the proxy. Leave it
-  unset while you open melodico over plain HTTP: with `https://` the session cookie is `Secure`, and the
-  browser drops it over HTTP;
+- `MELODICO_PUBLIC_URL` is the address users reach melodico at. Use `https://` behind an HTTPS
+  proxy so the session cookie is `Secure`. On plain HTTP, leave it unset for a local address or set
+  the exact `http://` origin for a public name ([configuration](../configuration.md#public_url)).
 - `MELODICO_TRUSTED_PROXIES` and `MELODICO_HOME_NETWORKS`: see [reverse-proxy.md](reverse-proxy.md);
-- `TZ`, in `melodico.env` too: the time zone of the schedules (scan, backup), for example
+- `TZ`, in `melodico.env` too: the time zone of the schedules (scan, backup, radio catalog), for example
   `Europe/Rome`; the default of the image is UTC.
 
 melodico reads its settings at start. After a change of `melodico.env` (or of `.env`), apply it with
 `docker compose up -d`, which creates the container again: `docker compose restart` keeps the variables
 the container was created with. `docker compose up -d` prints `Started` even when melodico refuses the
 new settings, so check `docker compose ps`: `healthy` within a minute; `Restarting` means that melodico
-stops at start, and `docker compose logs melodico` says why, for example an unknown key.
+stops at start, and `docker compose logs melodico` says why, for example an unknown key inside a section.
+Unrecognized top-level variables only cause a warning.
 
 ## Secrets
 
@@ -164,7 +168,10 @@ The secrets (master key, OIDC client secret, password of a preset admin, AI keys
 as [deploy/melodico.env.example](../../deploy/melodico.env.example) shows, readable by its owner only
 (`chmod 600`). Their values can be read by whoever runs `docker inspect`: where that matters, give them
 as files with Docker secrets and the `*_FILE` variables instead, in `docker-compose.override.yml`. Each
-secret is a file in `/run/secrets/`:
+secret appears in `/run/secrets/` inside the container. Store the source files outside the clone
+to keep them out of Git and the Docker build context. For example, with the master key and
+[OIDC](authentik.md) enabled, set the public URL, issuer URL and client ID in `melodico.env`
+and add this override. Omit both references to the OIDC secret and its file entry without OIDC.
 
 ```yaml
 services:
@@ -175,17 +182,23 @@ services:
     secrets: [melodico_master_key, melodico_oidc_secret]
 secrets:
   melodico_master_key:
-    file: ./melodico-master-key       # head -c 32 /dev/urandom | base64 > melodico-master-key
+    file: /etc/melodico/melodico-master-key
   melodico_oidc_secret:
-    file: ./melodico-oidc-secret
+    file: /etc/melodico/melodico-oidc-secret
 ```
 
 Compose mounts these files as they are on the host: make them readable by UID 1000 (or the user of
-`user:`) and by no one else, for example `sudo chown 1000:1000 melodico-*` and `chmod 600 melodico-*`.
+`user:`) and by no one else, for example
+`sudo chown 1000:1000 /etc/melodico/melodico-master-key` and
+`sudo chmod 600 /etc/melodico/melodico-master-key`. Apply the same permissions to the OIDC secret.
 The same secret as a variable and as a file is an error ([configuration.md](../configuration.md#secrets)).
-Without a master key, melodico creates `/data/secrets/master.key` at the first start.
+To generate a new key for a fresh installation, see [master_key_file](../configuration.md#master_key_file).
+Without a supplied master key, melodico creates `/data/secrets/master.key` at the first start.
 
 ## Update
+
+Read [Before upgrading](../upgrade.md#before) and back up your data first. Run these commands
+from the root of the clone.
 
 ```sh
 git pull          # or git checkout v<version>: docker-compose.yml names the image of that version
@@ -196,7 +209,7 @@ docker compose up -d
 
 Once the new version runs, remove the previous image (about 560 MB):
 `docker image rm slfhst/melodico:<previous version>`. Without Compose, `docker pull` the new version, then
-`docker rm -f melodico` and the same `docker run` with the new version.
+`docker stop melodico && docker rm melodico` and the same `docker run` with the new version.
 
 With the image built from the sources ([Build from the sources](#build-from-the-sources)), `git pull` then
 the same `docker compose up -d --build`. Each build leaves the previous image without a name (`<none>` in
@@ -208,19 +221,21 @@ in `/data/backups/` ([database.md](../database.md)). Take a backup of `/data` be
 
 ## Backup
 
-Everything melodico owns is in `/data`. It takes a snapshot of the database every night in
+Keep the configuration and any external secrets with your backups. By default melodico takes a
+snapshot of the database every night in
 `/data/backups/` ([backup.md](../backup.md)); copy that folder to another disk. Also keep the master
-key: `/data/secrets/master.key`, or the file of `MELODICO_MASTER_KEY_FILE`. The snapshots do not contain
+key from `/data/secrets/master.key`, `MELODICO_MASTER_KEY_FILE` or `MELODICO_MASTER_KEY`. The snapshots do not contain
 it, and the stored keys (the Subsonic keys of the apps) open only with the key that encrypted them.
 
 A [database restore](../backup.md#restore) exits with code 75. Compose restarts melodico with
 `restart: unless-stopped`. Without automatic restarts, start the container again to finish the restore.
 
-For a full copy of `/data`, stop the container first so that the database is not changing:
+For a full copy of `/data`, choose an existing backup directory outside the clone (here `/var/backups`).
+Stop the container first so that the database is not changing.
 
 ```sh
 docker compose stop melodico
-sudo tar -czf melodico-data-$(date +%F).tar.gz data   # from deploy/
+sudo sh -c 'umask 077 && tar -czf /var/backups/melodico-data-$(date +%F-%H%M%S).tar.gz data'  # from deploy/
 docker compose start melodico
 ```
 

@@ -89,3 +89,30 @@ export function coverPanelQuery(id: number, enabled: () => boolean) {
     gcTime: 0
   }));
 }
+
+export const missingPageSize = 50;
+
+/** Read only the affected rows, including for large playlists. */
+export function unavailableQuery(id: () => number, offset: () => number, owner: () => boolean) {
+  const allowed = musicAccess();
+  return createQuery(() => {
+    const playlist = id();
+    const start = offset();
+    return {
+      queryKey: [...keys.playlists, playlist, 'unavailable', start],
+      enabled: owner() && allowed(),
+      queryFn: async ({ signal }) => {
+        try {
+          const answer = await api.GET('/api/playlists/{id}/unavailable', {
+            params: { path: { id: playlist }, query: { offset: start, limit: missingPageSize } },
+            signal
+          });
+          return answer.data ?? [];
+        } catch (e) {
+          if (e instanceof ApiError && (e.status === 403 || e.status === 404)) return null;
+          throw e;
+        }
+      }
+    };
+  });
+}

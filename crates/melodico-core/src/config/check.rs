@@ -33,6 +33,9 @@ impl Config {
     /// folder cannot be read; melodico starts without that folder.
     pub fn check_dirs(&self) -> Result<Vec<String>, String> {
         let data = &self.data_dir;
+        if let Some(lyrics) = &self.lyrics_dir {
+            self.check_lyrics_dir(lyrics)?;
+        }
         writable(data).map_err(|e| format!("data_dir: {} is not writable: {e}", data.display()))?;
         for folder in LAYOUT {
             let dir = data.join(folder);
@@ -60,6 +63,39 @@ impl Config {
                 ))
             }))
             .collect())
+    }
+
+    /// Keep a mirror separate from the library even when the latter uses a symbolic link.
+    /// It is selected by the operator. Checking it must never write a file there.
+    fn check_lyrics_dir(&self, lyrics: &Path) -> Result<(), String> {
+        if !lyrics.is_dir() || lyrics.canonicalize().as_deref().ok() != Some(lyrics) {
+            return Err(
+                "lyrics_dir: use the absolute path of an existing directory without symlinks"
+                    .into(),
+            );
+        }
+        for (key, root) in [
+            ("data_dir", Some(&self.data_dir)),
+            ("music_dir", self.music_dir.as_ref()),
+            ("audiobooks_dir", self.audiobooks_dir.as_ref()),
+        ] {
+            let Some(root) = root else { continue };
+            // Data may not exist yet, and a media drive may be unmounted at startup.
+            let path = std::path::absolute(root).map_err(|e| format!("{key}: {e}"))?;
+            let ancestor = path.ancestors().find(|p| p.exists()).unwrap_or(&path);
+            let base = ancestor.canonicalize().map_err(|e| format!("{key}: {e}"))?;
+            let suffix = path.strip_prefix(ancestor).expect("ancestor of path");
+            let other = base.join(suffix);
+            if suffix
+                .components()
+                .any(|c| c == std::path::Component::ParentDir)
+                || lyrics.starts_with(&other)
+                || other.starts_with(lyrics)
+            {
+                return Err(format!("lyrics_dir: choose a folder separate from {key}"));
+            }
+        }
+        Ok(())
     }
 }
 

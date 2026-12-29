@@ -124,3 +124,16 @@ fn a_sigterm_as_soon_as_the_port_opens_stops_cleanly() {
     let status = server.stop();
     assert!(status.success(), "{status}");
 }
+
+/// Linux routes all of 127/8 locally. A check against 127.0.0.1 alone would miss this server.
+#[cfg(target_os = "linux")]
+#[test]
+fn healthcheck_follows_the_configured_listener() {
+    let listen = std::net::TcpListener::bind("127.0.0.2:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .to_string();
+    let mut server = Server::start(&[("MELODICO_LISTEN", &listen)]);
+    assert!(server.stop().success());
+}

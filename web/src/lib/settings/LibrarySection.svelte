@@ -6,7 +6,7 @@
   import { live } from '../api';
   import { m } from '../paraglide/messages';
   import Section from '../profile/Section.svelte';
-  import { lastScan, scanView } from '../shell/scan';
+  import { lastScan, scanView, scanWarnings, warningReason } from '../shell/scan';
   import { scanQuery } from '../shell/session';
   import ConfigNote from './ConfigNote.svelte';
   import Facts from './Facts.svelte';
@@ -75,8 +75,12 @@
         {m.settings_scanning({ percent: view.percent })}
       </p>
       <ProgressBar value={view.percent} label={m.scan_progress()} />
-    {:else}
-      <p class="last">{lastScan(view)}</p>
+    {/if}
+    {#if scan.data}
+      <p class="last">{lastScan(scan.data)}</p>
+      {#each scanWarnings(scan.data, false) as warning (warning.library)}
+        <p class="line">{warningReason(warning)}</p>
+      {/each}
     {/if}
   </div>
   <form novalidate onsubmit={save}>
@@ -90,6 +94,7 @@
       min={0}
       max={3650}
     />
+    <p class="last">{m.settings_missing_hint()}</p>
     <div><Button type="submit" variant="primary" disabled={busy}>{m.settings_save()}</Button></div>
   </form>
 </Section>

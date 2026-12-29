@@ -1,8 +1,8 @@
 # AI providers
 
-`melodico_providers::ai` holds the clients of the AI providers. melodico calls them only when a
-user with the AI permission uses an AI feature, and only if the admin configured a provider.
-The keys are in the server's environment, one per provider, never in the database or in the UI;
+`melodico_providers::ai` holds the clients of the AI providers. melodico calls a configured provider when a
+user with the AI permission requests a cover or prompt, or an admin checks the connection or lists models.
+Provider keys come from environment variables or files. They stay out of the database and UI.
 Settings → AI and services → Monitoring checks a key by listing the
 models of the provider.
 
@@ -43,8 +43,8 @@ The admin API ([settings.md](settings.md#ai)):
 | --- | --- |
 | `GET /api/admin/ai` | Every provider (`configured`, `images`, `costs`: `{by, at}` or null) and every function (`provider` and `model`, or null) |
 | `PUT /api/admin/ai/costs/{provider}` | `{"accepted": true}` records who accepts the costs of a configured provider and when; `false` takes it back |
-| `GET /api/admin/ai/models/{provider}` | The models of the provider, read from it now; `?image=true` the image models. A failure is 502 `provider_error` with the reason |
-| `PUT /api/admin/ai/functions/{function}` | `{"provider", "model"}`: the provider must be configured, its costs accepted, and make images for `cover_image`; else 422 `invalid_request` |
+| `GET /api/admin/ai/models/{provider}` | The models of the provider, read from it now; `?image=true` the image models. An unconfigured provider or unsupported image listing returns 422 `invalid_request`. A provider failure returns 502 `provider_error` with a message |
+| `PUT /api/admin/ai/functions/{function}` | `{"provider", "model"}`: the trimmed model ID must be 1 to 200 bytes. The provider must be configured, its costs accepted, and make images for `cover_image`; else 422 `invalid_request` |
 | `DELETE /api/admin/ai/functions/{function}` | Turns the function off |
 
 `features.ai` of `GET /api/server/info` is true when at least one provider is configured and its costs
@@ -61,7 +61,12 @@ Every feature calls a provider through `melodico_server::ai::call::call`, which 
    before it starts: else 429 `ai_user_limit` ("you reached today's limit for this function") or
    `ai_server_limit` ("the server reached today's limit").
 4. A provider failure returns 502 `provider_error` with its code in `error.details.reason`.
-   The server releases the reservation for that day from both limits, including for an unusable image.
+   The server releases the reservation for that day from both limits, including for an image
+   the provider client rejects.
+5. A **Suggest** request has a 30-second deadline across all attempts. If that deadline
+   interrupts the provider call, the API returns 504 `timeout`. The server releases the
+   reservation in the background on the original day, even if the request crosses midnight.
+   This restores the local daily allowances. The provider may still bill an interrupted request.
 
 The limits are calls a day, in the server's local time, set in Settings → AI and services (`ai` of
 `/api/admin/settings`, key `ai.limits` in `settings`), each from 0 (off) to 100 000:
@@ -73,13 +78,14 @@ The limits are calls a day, in the server's local time, set in Settings → AI a
 | `server_text` | 500 | Every text function of every user |
 | `server_images` | 100 | `cover_image` of every user |
 
-One statement checks both limits and counts the call, so concurrent calls never go over a limit. Each call
-writes one log line `ai call` with the user id, the function, the provider, the model, the outcome (`ok`
-or the error code, such as `invalid_key`) and the time it took: never the prompt, the answer or the key.
+One statement checks both limits and counts the call, so concurrent calls never go over a limit.
+When the provider call returns, the server writes one log line `ai call` with the user id, the function,
+the provider, the model, the outcome (`ok` or the error code, such as `invalid_key`) and the time it took: never the prompt, the answer or the key.
 
 ## Generated playlist covers
 
-The playlist owner or an admin on a shared playlist can request an AI image with `use_ai`.
+A playlist owner with the User or Admin role or an admin on a shared playlist can request an AI
+image. Both Music access and `use_ai` are required.
 
 1. `POST /api/playlists/{id}/cover/prompt?lang=it` suggests a description in Italian. The default
    language is English (`lang=en`). Other values receive 422. The response is
@@ -95,8 +101,8 @@ The playlist owner or an admin on a shared playlist can request an AI image with
    away; the web app shows them under the prompt.
 3. `POST /api/playlists/{id}/covers/generate` with `{"description"}` generates the cover, as one call of
    `cover_image` (its daily limits: `user_images`, `server_images`). melodico checks permissions and
-   the prompt first (an empty prompt is 422 and no call), then the image: it must decode as a JPEG,
-   PNG or WebP of at most 10 MiB with each side from 256 to 4096 pixels, else 502
+   the prompt first (an empty prompt is 422 and no call), then the image: the provider client accepts JPEG
+   or PNG of at most 10 MiB with each side from 256 to 4096 pixels, else 502
    `provider_error` (log outcome `invalid_output`). It cuts the central square and saves a new
    JPEG of 1024×1024 without metadata. The route runs without the
    API timeout of 30 s; the image model has 120 s.
@@ -111,13 +117,29 @@ The cost notice explains who pays the provider and shows today's image usage and
 or reuse one from the history. **Generate** saves an image and updates the usage bar.
 It is disabled with an empty description, while waiting or at the daily limit.
 
-The web app distinguishes an invalid key, a refused description and a timeout by the
-provider's error reason. It also distinguishes a user limit from a server limit.
+If **Generate** fails, the web app distinguishes an invalid key, a refused description and a
+timeout by the provider's error reason. It also distinguishes a user limit from a server limit.
 A failed attempt leaves the description in place so you can edit it or retry.
+If **Suggest** times out, a message confirms that the editor kept your text and you can try again.
 
-Privacy: besides the genres, the name and description of the playlist go to the `cover_prompt` text
-model, and the description the user submits goes to the image model; the note on privacy in Settings → AI and services
-says so.
+The text provider receives the playlist name, description and genres. The image provider
+receives the description the user submits. Settings → AI and services explains what is shared.
+
+### If Suggest fails with Google
+
+A provider error leaves the current text in the editor and enables **Suggest** again. You can
+edit the description yourself. To retry with another text model, keep the editor open.
+
+1. As an admin, open **Settings → AI and services → AI features** in another tab. Look under
+   **Description of the covers**. Reload the settings page for a fresh model list.
+2. If the saved model is missing from the list, a warning names it. The server keeps using the
+   saved ID until you change the assignment. If the list could not be read, Settings reports the
+   read error instead. A missing, non-string or blank model ID invalidates the entire Google
+   text catalog. Retry the lookup before deciding whether the model is missing.
+3. Pick another text model, or set **Provider** to **Off** for this feature to use the local
+   draft without calling a text provider. Leave **Image of the covers** as it is.
+4. Return to the playlist and choose **Suggest** again. A successful suggestion replaces the
+   description. Only **Generate** requests an image, and **Use this cover** applies it.
 
 ## Text models
 
@@ -140,6 +162,12 @@ and `"additionalProperties": false` on every object.
 
 OpenAI and xAI get the token limit as `max_completion_tokens`, the others as `max_tokens`.
 
+Google's OpenAI-compatible catalog includes models for other tasks. For text, melodico offers
+general-purpose Gemini Flash, Flash-Lite and Pro IDs, including numbered releases, previews
+and `latest` aliases. The filter uses the name, so it can omit new naming patterns. It preserves
+the exact ID, including any `models/` prefix, for `POST /chat/completions`. Listing a model
+does not test whether it accepts the strict JSON schema. The image catalog is separate.
+
 ## Image generators
 
 The trait `ImageModel` generates one square image of 1024×1024 from a prompt and lists the image models
@@ -155,9 +183,11 @@ A prompt or an image stopped by the safety filters fails with `refused`.
 
 ## Errors
 
-A failed generation or suggestion reports the provider code below in `error.details.reason`
-and does not consume a daily allowance.
-
+A provider failure during generation or suggestion returns 502 `provider_error` with
+`error.details.reason` and does not consume either daily allowance in melodico. For **Suggest**,
+a generic `provider` error can mean a rejected request or a successful HTTP response with
+missing content. The error alone cannot identify a model incompatibility. An explicit refusal
+in the chat response has reason `refused`.
 
 Every failure is an `AiError`, with a stable `code()` for the web app and an English message:
 
@@ -170,7 +200,7 @@ Every failure is an `AiError`, with a stable `code()` for the web app and an Eng
 | `refused` | Refused by the safety filters |
 | `invalid_output` | Invalid JSON twice, or a broken image |
 | `unavailable` | No connection, or 5xx |
-| `provider` | Any other error: the status and the first 300 characters of the provider's message |
+| `provider` | Other HTTP errors, unreadable responses or missing fields in the provider's reply |
 
 Keys never appear in errors, in `Debug` output or in logs: header values carrying them are marked
 sensitive.

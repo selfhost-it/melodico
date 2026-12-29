@@ -37,8 +37,8 @@ server counts them once per connection: with `perf100k`, a database of 91 MiB, t
 after 3,000 requests with a memory map and 66 MB without. The kernel
 can drop these pages, but the memory tools show them as the server's.
 
-When no write has started for 60 seconds, `melodico serve` copies the WAL into the database file and
-truncates it (`PRAGMA wal_checkpoint(TRUNCATE)`). If a reader holds part of the WAL, it tries again after
+Every 60 seconds, `melodico serve` checks for new writes. After a full period without a write,
+it copies any outstanding WAL into the database file and truncates it (`PRAGMA wal_checkpoint(TRUNCATE)`). If a reader holds part of the WAL, it tries again after
 the next idle period. While writes go on, SQLite checkpoints by itself every
 1000 pages.
 
@@ -74,13 +74,13 @@ Changes made after the snapshot are lost.
 
 ## Queries
 
-- Values reach SQL only as bind parameters (`?`), never inside the SQL text. The one exception is the
-  smart playlist query builder, which adds identifiers from a closed list. The lists of the
-  library API (`melodico_core::library`) build their SQL with `sqlx::QueryBuilder` from
+- Values reach SQL only as bind parameters (`?`), never inside the SQL text. The smart playlist
+  query builder adds identifiers from a closed list. The lists of the library API
+  (`melodico_core::library`) build their SQL with `sqlx::QueryBuilder` from
   constant fragments of the code, one per sort and filter, and bind every value of the request
   (`push_bind`); no text of the request becomes SQL. sqlx takes SQL text
   only as `&'static str`; text built at run time must be wrapped in `sqlx::AssertSqlSafe`. Review
-  enforces the rule: `AssertSqlSafe` appears only in tests and in that builder.
+  enforces the rule: `AssertSqlSafe` appears only in tests.
 - Queries use the macros `sqlx::query!`, `query_as!` and `query_scalar!`: the build checks the SQL, the
   parameters and the column types against the schema of the migrations. `sqlx::query` is for the
   statements the macros cannot check, such as pragmas and `VACUUM INTO`.
@@ -122,11 +122,12 @@ have lost their cover to a read error, so the next full scan chooses it again
   `json_patch(file_values, override_values)`. Restoring from files empties `override_values` and
   writes the file values back to the columns.
 - Ids are stable: per-user data, playlists and Deezer data refer to `tracks.id`, never to a path. A
-  moved file keeps its id (same fingerprint), and a missing track keeps it for 365 days
+  moved file keeps its id (same fingerprint), and a missing track keeps it until cleanup (365 days by default)
   ([scan.md](scan.md#missing-tracks)). Tracks, albums and artists use `AUTOINCREMENT`: the id of a
   deleted row is never given to a new one.
-- Folders, albums, artists and genres are deleted by the scan, in order: a folder that still has an
-  album, or an album that still has tracks, cannot be deleted. Deleting a track, an artist or a genre
+- The scan removes empty albums before empty folders, then checks for orphan artists and genres.
+  It keeps artists that users have rated or saved as favorites. A folder that still has an album,
+  or an album that still has tracks, cannot be deleted. Deleting a track, an artist or a genre
   deletes its links. The rules of smart playlists hold ids of artists and genres, which the scan therefore
   keeps: `genres` has no `AUTOINCREMENT`, so a new genre would take the id of the last one deleted.
 - Indexes serve the pages: albums by artist, title, date added and genre; tracks by album, date added,
@@ -194,6 +195,10 @@ Migration `0014_playlists` holds the playlists of each user (`playlists`, `owner
 `ON DELETE CASCADE`) and their tracks by position (`playlist_tracks`). A track of a playlist has no
 foreign key, so a track that leaves the library stays as unavailable ([playlists.md](playlists.md)).
 
+Migration `0057_playlist_unavailable` indexes `playlist_tracks.track_id`. Before a track
+is deleted, a trigger stores its title and ordered artist names on each affected playlist
+row. Rows that were already orphaned keep null names.
+
 Migration `0047_playlist_plays` stores the last web play in Unix seconds in `playlist_plays`.
 Its primary key is `(user_id, playlist_id)`. Deleting the user or playlist removes the row.
 Clear history removes all `playlist_plays` rows for the signed-in user in the same transaction
@@ -206,6 +211,13 @@ The primary key `track_id` references `tracks(id)` with cascading deletion. A ro
 while its `fingerprint` matches the current track. The 56 bytes of the `bars` blob are the
 normalized RMS levels from the original audio, in playback order. Backups include the
 cache. User data exports omit it.
+
+## Track lyrics
+
+Migration `0054_track_lyrics` stores one [LRCLIB result](lyrics.md) per track. The fingerprint
+must match the current recording. A JSON body contains lines. With a null body, `retry_at`
+is the expiry time of a miss in Unix seconds or null for an instrumental recording.
+Deleting a track cascades to its entry. Local tags and files are read on demand.
 
 ## Play queue
 
@@ -228,9 +240,9 @@ function and day (`ai_usage`, `user_id` with `ON DELETE CASCADE`), for the daily
 
 ## Search
 
-Migration `0012_search` holds the search index: `search_items`, one row per album, artist, track and
-playlist kept by triggers on the library tables, and `search_fts`, FTS5 with the trigram tokenizer over
-their folded names ([search.md](search.md)).
+Migration `0012_search` creates `search_items` and `search_fts`. Triggers maintain one search item per
+album, artist and track. Migration `0014_playlists` adds playlist triggers. FTS5 indexes the folded
+names with the trigram tokenizer ([search.md](search.md)).
 
 ## Tables replaced whole
 
@@ -256,8 +268,8 @@ let secret = master_key.decrypt(&stored, &aad)?; // Zeroizing<Vec<u8>>, zeroed w
 - Each value has a random 96-bit nonce and records the id of the key that encrypted it.
 - `DecryptError::OtherKey`: another master key encrypted the value. Show the secret as "to be entered
   again"; the start goes on. `DecryptError::Invalid`: the value is malformed or was changed.
-- Secrets and the key never go to the logs or back to the browser.
-- AI provider keys are not stored in the database: they stay in the server's environment.
+- Stored keys never appear in logs. The browser receives a new app key once, when it is created.
+- AI provider keys are not stored in the database: the server reads them from its environment or files.
 - `MasterKey::lookup(value)` is the HMAC-SHA256 of a secret, in hex, under a key derived from the master
   key: a column of it, `UNIQUE`, finds a row by its secret without decrypting every row.
 

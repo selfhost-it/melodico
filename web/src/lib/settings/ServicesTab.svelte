@@ -8,6 +8,7 @@
   import AiFunctionRow from './AiFunctionRow.svelte';
   import AiLimits from './AiLimits.svelte';
   import AiProviders from './AiProviders.svelte';
+  import LyricsSection from './LyricsSection.svelte';
   import MetadataProviders from './MetadataProviders.svelte';
   import Monitor from './Monitor.svelte';
   import { settingsQuery, type connectionsQuery } from './settings';
@@ -31,6 +32,7 @@
       <div class="pair">
         <MetadataProviders settings={settings.data} />
       </div>
+      <LyricsSection settings={settings.data.lyrics} />
       <header>
         <h2>{m.settings_ai()}</h2>
         <p>{m.settings_ai_intro()}</p>

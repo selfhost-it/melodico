@@ -5,6 +5,7 @@ mod fallback;
 mod gain;
 mod name;
 
+use crate::issues::Category;
 use std::fs::File;
 use std::io::Seek;
 use std::path::Path;
@@ -136,7 +137,23 @@ pub struct Read {
 /// file that makes the readers panic: they parse files melodico did not write, and one malformed
 /// file must fail alone, not the scan of the whole library.
 pub fn read(path: &Path) -> Result<Read, String> {
-    guarded(|| read_file(path))
+    read_classified(path).map_err(|(_, message)| message)
+}
+
+/// Keep the error class until the scanner has recorded it. Raw errors stay in the log.
+pub(crate) fn read_classified(path: &Path) -> Result<Read, (Category, String)> {
+    guarded(|| Ok(read_file(path))).map_err(|message| (Category::Unknown, message))?
+}
+
+fn classify(error: &dyn std::error::Error) -> Category {
+    let mut source = error.source();
+    while let Some(cause) = source {
+        if let Some(io) = cause.downcast_ref::<std::io::Error>() {
+            return io.kind().into();
+        }
+        source = cause.source();
+    }
+    Category::Format
 }
 
 /// The result of `work`, or an error when it panics.
@@ -145,7 +162,7 @@ pub(crate) fn guarded<T>(work: impl FnOnce() -> Result<T, String>) -> Result<T, 
         .unwrap_or_else(|_| Err("a malformed file: its reader failed".to_owned()))
 }
 
-fn read_file(path: &Path) -> Result<Read, String> {
+fn read_file(path: &Path) -> Result<Read, (Category, String)> {
     // Without the pictures: only the choice of a cover needs one, and reads it then.
     let file = Probe::open(path)
         .and_then(|probe| {
@@ -158,7 +175,7 @@ fn read_file(path: &Path) -> Result<Read, String> {
                 .options(ParseOptions::new().read_cover_art(false))
                 .read()
         })
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| (classify(&e), e.to_string()))?;
     let tag = file.primary_tag().or_else(|| file.first_tag());
     let tags = tag.map_or_default(normalize);
     let mut audio = audio(file.file_type(), file.properties());
@@ -169,7 +186,7 @@ fn read_file(path: &Path) -> Result<Read, String> {
         }
     }
     if audio.duration_ms <= 0 {
-        return Err("no duration".to_owned());
+        return Err((Category::Format, "no duration".to_owned()));
     }
     let title = tags.title.clone().unwrap_or_else(|| title_from_name(path));
     Ok(Read { tags, audio, title })

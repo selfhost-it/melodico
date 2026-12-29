@@ -5,6 +5,7 @@ mod common;
 
 use common::{Lib, tags};
 use melodico_core::events::Audience;
+use melodico_core::library::health::HealthQuery;
 use melodico_scanner::guard::{CONFIRM_REMOVAL, Reason, Refusal};
 use melodico_scanner::{ScanError, Scope, scan_with};
 
@@ -43,6 +44,10 @@ async fn refused(lib: &Lib, reason: Reason, missing: usize) {
     );
     assert_eq!(*event.data, *serde_json::to_string(&expected).unwrap());
     assert_eq!(lib.count(MISSING).await, 0);
+    let page = melodico_core::library::health::missing(&lib.db, &HealthQuery::default())
+        .await
+        .unwrap();
+    assert_eq!(page.total, 0);
     assert_eq!(lib.count("SELECT COUNT(*) FROM tracks").await, 4);
 }
 

@@ -20,9 +20,10 @@ nix build .#melodico            # or: nix build
   code rebuilds melodico only.
 - The toolchain comes from `rust-toolchain.toml`, like the dev shell.
 - `SQLX_OFFLINE=true`: the query cache `.sqlx/` stands in for a database at build time. Keep it up to date
-  with `cargo sqlx prepare --workspace` (docs/database.md).
-- The source is a file set of what cargo and the tests read (`src` in `crate.nix`): an edit elsewhere, for
-  example in `docs/`, rebuilds nothing. A new file that the build or a test reads goes in that list.
+  with `tools/sqlx-prepare` ([database guide](../docs/database.md)).
+- The source is a file set of what cargo and the tests read (`src` in `crate.nix`): the tests
+  also read `docs/configuration.md` and the TOML and environment examples in `deploy/`. A new file
+  that the build or a test reads goes in that list.
 - Version from `Cargo.toml` (`workspace.package.version`), `meta.license = agpl3Plus`,
   `meta.mainProgram = "melodico"`.
 - `melodico --version` shows the commit of the flake (`BUILD_COMMIT`, first 12 characters of `self.rev`).

@@ -143,3 +143,72 @@ fn a_partial_walk_skips_what_the_full_walk_skips() {
     let empty = tempfile::tempdir().unwrap();
     assert!(walk_scope(empty.path(), &scope, &Tally::default()).empty_root);
 }
+
+#[tokio::test]
+async fn an_interrupted_listing_protects_only_its_folder_and_counts_a_failure() {
+    use melodico_core::db::testing::temp_db;
+    use melodico_core::events::Events;
+    use synthlib::format::{Tone, by_name, encode};
+
+    let (_data, db) = temp_db().await;
+    let events = Events::default();
+    let music = tempfile::tempdir().unwrap();
+    let root = music.path();
+    for folder in ["A", "B"] {
+        fs::create_dir(root.join(folder)).unwrap();
+        for n in 0..4 {
+            let path = root.join(format!("{folder}/{n}.flac"));
+            encode(
+                by_name("flac-16-44").unwrap(),
+                Tone {
+                    frequency: 300 + 10 * n,
+                    seconds: 1,
+                },
+                &path,
+            )
+            .unwrap();
+        }
+    }
+    assert_eq!(crate::scan(&db, &events, root).await.unwrap().added, 8);
+    fs::remove_file(root.join("B/3.flac")).unwrap();
+    // jwalk reports a failed read_dir item with the depth but no name.
+    // Replace the second entry in A with that error, keeping its siblings.
+    let mut seen = 0;
+    let listing = super::entries(root, super::is_audio).map(|result| {
+        let entry = result?;
+        if entry.parent_path() == root.join("A") {
+            seen += 1;
+            if seen == 2 {
+                return Err((entry.depth, None, None));
+            }
+        }
+        Ok(entry)
+    });
+    let walked = super::collect(root, &Tally::default(), listing);
+    assert_eq!(seen, 4);
+    let status = crate::progress::Status::new(&(), None);
+    let report = crate::scan::apply_walk(&db, &events, root, &Scope::Full, status, walked, None)
+        .await
+        .unwrap();
+    let missing: Vec<String> =
+        sqlx::query_scalar("SELECT path FROM tracks WHERE missing_since IS NOT NULL ORDER BY path")
+            .fetch_all(db.read())
+            .await
+            .unwrap();
+    assert_eq!(
+        (report.failed, report.missing, missing),
+        (1, 1, vec!["B/3.flac".to_owned()])
+    );
+}
+
+#[test]
+fn an_interrupted_root_listing_protects_the_root_even_through_a_symlink() {
+    let dir = tempfile::tempdir().unwrap();
+    touch(dir.path(), "music/A/track.flac", 1);
+    let root = dir.path().join("link");
+    symlink(dir.path().join("music"), &root).unwrap();
+    let listing = super::entries(&root, super::is_audio).chain([Err((1, None, None))]);
+    let result = super::collect(&root, &Tally::default(), listing);
+    assert_eq!(paths(&result.files), ["A/track.flac"]);
+    assert_eq!(result.unreadable, [""]);
+}

@@ -112,8 +112,9 @@ random, new ones at each request, from the whole playlist within its limit, with
 the user who reads. They come in the order of the playlist, which the queue shows again when shuffle goes
 off. The counts stay those of the whole playlist.
 
-The order "a caso" stays the same all day: its seed is the first 31 bits of the SHA-256 of
-`<playlist id>/<date>`, the date in the server's local time (`TZ`), and each track sorts by
+The order "a caso" stays the same all day. Its seed is the low 31 bits of the first big-endian
+32-bit word of the SHA-256 digest of `<playlist id>/<date>`, using the server's local date (`TZ`).
+Each track sorts by
 `x² mod p`, with `x = (track id × 1103515245 + seed) mod p` and `p = 2^31 − 1`. It changes at
 midnight.
 
@@ -163,8 +164,9 @@ The rules editor is in `web/src/lib/smart/`. It opens at
   Elettronica or Electronic, shown only when the library has it), "Mai ascoltati", "Novità del mese"
   (added in the last 30 days), "Solo alta risoluzione" and "Brani brevi e amati" (shorter than 4
   minutes and favorite). The third preset, “Rediscoveries” (“Riscoperte”), selects tracks played
-  at least once but last played more than three months ago. Change the period in the second rule.
-  The highest ratings come first, and unrated tracks qualify too. A new playlist starts from the first one. A preset replaces the rules; any change of a rule unselects it.
+  at least once but last played more than 90 days ago. Change the period in the second rule.
+  The highest ratings come first, and unrated tracks qualify too. Unless you start from Tracks, a new playlist
+  starts from the first preset. A preset replaces the rules. Any change to a rule unselects it.
 - **The name**: the one the rules suggest ("Nome proposto dalle regole. Puoi cambiarlo."), the
   preset's own name for the other presets, or the one the user sets with "Rinomina" ("Nome scelto
   da te."). The name follows each key, so "Salva" keeps a name written and not confirmed; Enter
@@ -184,7 +186,8 @@ The rules editor is in `web/src/lib/smart/`. It opens at
   share of the library and the limit; "Salva playlist smart" saves (the toast "Salvata «nome»: N
   brani. Si aggiornerà da sola.") and opens the page; "Annulla" goes back without saving.
 - **"Brani della playlist"**: the preview, 250 ms after the last change, with the data of the user;
-  the first 40 tracks with "Mostra altri 40", up to the 500 the preview gives. A click on a row plays
+  the first 40 tracks with "Show more" up to 500. For longer playlists the preview keeps the full
+  track count visible at the end. A click on a row plays
   the tracks shown from there. With no track, "Nessun
   brano rispetta queste regole"; without rules, the note that the playlist would hold the whole
   library.
@@ -196,7 +199,7 @@ that playlist. The other playlists are still available.
 
 ## Starting from Tracks
 
-The Tracks page keeps the selected status, genre, decade, quality and column order in its URL.
+The Tracks page keeps the selected status, genre, decade, quality, sort column and direction in its URL.
 With a filter active, “Save as smart playlist” opens an editable draft with the same query string.
 Cancel returns to those controls. Only confirming the save creates a playlist. Listeners cannot
 open this editor. The draft uses all rules, with no limit, regardless of the visible track page.

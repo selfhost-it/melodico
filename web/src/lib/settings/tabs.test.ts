@@ -14,6 +14,15 @@ describe('settings routes', () => {
     );
   });
 
+  it('opens the health report only for music admins', () => {
+    const section = 'library/health';
+    expect(settingsHref('library', 'health')).toBe('/settings/library/health');
+    expect(settingsRoute(section, false, true).redirect).toBe('/settings/preferences');
+    expect(settingsRoute(section, true, false).redirect).toBe('/settings/library');
+    expect(settingsRoute(section, true, true)).toEqual({ tab: 'library', health: true });
+    expect(settingsRoute('library/music/health', true, true)).toEqual({ tab: 'library' });
+  });
+
   it('redirects unknown sections to settings', () => {
     for (const section of ['other', 'users/1', 'preferences/1', 'library2']) {
       expect(settingsRoute(section, true).redirect).toBe('/settings');

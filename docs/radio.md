@@ -1,8 +1,8 @@
 # Radio
 
 The radio plays the stations of [radio-browser](https://www.radio-browser.info), a public catalog of
-about 50,000 working stations. melodico keeps a copy of the catalog: it calls radio-browser only to
-update it, every week or when an admin asks.
+about 50,000 working stations. melodico updates its local copy every week or when an admin asks.
+It also reports [station starts](#streams) to radio-browser.
 
 ## radio-browser client
 
@@ -173,7 +173,7 @@ A station's URL comes from radio-browser, so anyone may have written it.
 
 ## Personal stations, favorites and history
 
-Each user keeps favorites and a history, and may add stations by hand. One id names a
+Each listener has a history. Contributors can keep favorites and add stations by hand. One id names a
 station everywhere (`/api/radio/stations/{id}/…`, favorites, history): the `uuid` of radio-browser
 for the catalog, a random uuid (version 4) for a personal station.
 
@@ -191,26 +191,28 @@ trigger).
   may use the local network. A new URL is tried again; a station whose URL stays is not.
 - HLS is refused with `hls_not_supported` and a message that says so: a URL that answers with an
   HLS playlist, directly or through the first entry of an M3U or PLS, or an uploaded M3U8 of HLS.
-- `name`: 1 to 200 characters; `url`, `homepage` and `logo`: `http` or `https` URLs (the
-  last two may be empty). The logo is loaded by the server, as those of the catalog.
+- `name`: 1 to 200 characters; `url`, `homepage` and `logo`: `http` or `https` URLs of at most
+  2048 bytes each (the last two may be empty). The logo is loaded by the server, as those of the catalog.
 - Other users never see the URL and the logo URL of a station: only its owner and the admin do.
 
 **Favorites** (`radio_favorites`: `user_id`, `station`, `position`, `created_at`) keep the user's
 order. A favorite the user cannot see now (a station out of the catalog since the last update, or
 no longer published) stays, but is not listed: it comes back with its station. A listen-only user
-keeps no favorites and adds no stations (403 `listener_readonly`).
+cannot change favorites or add stations (403 `listener_readonly`).
 
 **History** (`radio_history`: `user_id`, `station`, `started_at`): one row each time a stream
 starts, for "Ultima radio" and the stations never heard. It replaces `radio_listens`,
 whose rows it took over (migration `0010_radio_personal`).
 
-API (every route requires the Radio library; those that change something, a user who is not a
-listener):
+The `/api/radio` routes require the Radio library. Testing a station, changing a station or
+editing favorites also requires a contributor role. The `/api/admin/radio` routes require an
+admin and work even without Radio access.
+Stream tests on their own or during a save share the playback limit (503 `too_many_streams`).
 
 | Route | What it does |
 | --- | --- |
 | `GET /api/radio/custom-stations` | The user's stations and the published ones: `id`, `name`, `homepage`, `published`, `mine`, `created_at`; `url` and `logo` for the owner |
-| `POST /api/radio/custom-stations` | `{"name", "url" or "playlist", "homepage"?, "logo"?}`: 201 with the station; 422 `invalid_request`, `hls_not_supported` or `station_unavailable` (with the reason) |
+| `POST /api/radio/custom-stations` | `{"name", "url" or "playlist", "homepage"?, "logo"?}`: 201 with the station; 422 `invalid_request`, `hls_not_supported` or `station_unavailable` (reason shown to admins only) |
 | `POST /api/radio/custom-stations/test` | `{"url" or "playlist"}`: tries the stream, `{"url", "content_type"}` or the errors above |
 | `PUT /api/radio/custom-stations/{id}` | Changes a station of the user, same body as `POST`, and makes it private again; 404 for any other station |
 | `DELETE /api/radio/custom-stations/{id}` | Deletes a station of the user: 204, or 404 |
@@ -318,9 +320,9 @@ API (every route requires the Radio library):
 | Route | What it does |
 | --- | --- |
 | `GET /api/radio/overview` | `{"stations", "countries", "continents": [{"code", "stations", "countries": [{"countrycode", "lat", "long", "stations"}]}]}`, the continents and their countries with the most stations first; a country counts all its stations, with a place or without, and `lat` and `long` are null without coordinates |
-| `GET /api/radio/places?continent=&country=&place=` | The 60 places with the most stations, of the continent and of the country when given; in a country the stations without a place take a row only after every place with a name; `place` gives that place alone, empty for the stations of the country without one: `continent`, `countrycode`, `place` (null for the stations of the country without a place), `lat`, `long` (the mean of its stations in the cell of 1 degree that holds most of them, among all the stations of the country for the country alone; null without coordinates), `stations` |
-| `GET /api/radio/stations?continent=&country=&place=&fresh=` | 60 stations of the catalog, the most voted first, with the fields of a favorite; `place` empty means the stations of the country without one; `fresh=true` keeps those the user never started |
-| `GET /api/radio/search?q=` | `{"places", "stations"}`: 12 places whose name or country (in English) holds `q`, and 12 stations whose name does, in any case |
+| `GET /api/radio/places?continent=EU&country=IT` | The 60 places with the most stations, of the continent and of the country when given; in a country the stations without a place take a row only after every place with a name; `place` gives that place alone, empty for the stations of the country without one: `continent`, `countrycode`, `place` (null for the stations of the country without a place), `lat`, `long` (the mean of its stations in the cell of 1 degree that holds most of them, among all the stations of the country for the country alone; null without coordinates), `stations` |
+| `GET /api/radio/stations?continent=EU&country=IT&place=Roma&fresh=true` | 60 stations of the catalog, the most voted first, with the fields of a favorite; `place` empty means the stations of the country without one; `fresh=true` keeps those the user never started |
+| `GET /api/radio/search?q=Roma` | `{"places", "stations"}`: 12 places whose name or country (in English) holds `q`, and 12 stations whose name does, in any case |
 | `GET /api/radio/surprise` | `{"station", "continent"}`: a random station of the catalog that worked at its last check and that the user never started; 404 `not_found` once every one has been heard |
 
 ## Fixtures

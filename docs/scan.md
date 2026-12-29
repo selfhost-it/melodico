@@ -16,7 +16,9 @@ It skips:
 - links to folders. A link to a file is followed: the track is the target file, at the link's path;
 - names that are not UTF-8, with a warning in the log.
 
-A file or folder that cannot be read is logged and the walk goes on; the tracks under it are not missing.
+If a directory listing stops partway through, the scanner counts a read error and protects the
+tracks under that directory, including entries it never saw. Other directories are still scanned
+normally. Walk warnings retain relative names in the server log only.
 
 ## Changes
 
@@ -26,7 +28,7 @@ path in the database. The files and tracks fall into four sets:
 | Set | What | Read again |
 | --- | --- | --- |
 | Unchanged | Same path, size and time | No |
-| Changed | Same path, another size or time; or a missing track back at its path | Tags |
+| Changed | Same path, another size or time; or a missing track back at its path | Fingerprint and tags |
 | New | A path the database does not know | Fingerprint and tags |
 | Missing | A track present until now whose file is gone | No |
 
@@ -36,7 +38,8 @@ tags once to pick up ReplayGain, keeping track ids, ratings and Deezer imports.
 ## Tags
 
 Each new or changed file is read with lofty (`crates/melodico-scanner/src/tags.rs`). The tags are trimmed,
-empty values are left out, and they are saved as `tracks.file_tags` (JSON):
+empty values are left out, and they are saved as `tracks.file_tags` (JSON). Text values are limited
+to 1,024 UTF-8 bytes each and multi-value fields to 64 values.
 
 | Field | From |
 | --- | --- |
@@ -69,8 +72,8 @@ after the number, `Lena Varo - Neve` the part after the artist. Any other name s
 extension, for Deezer matching later.
 
 A file that cannot be read (an empty or corrupt file, or one the server may not open) is logged and
-counted in `failed`; the scan goes on, and the file is not a track. A folder that cannot be read is
-counted in `failed` too.
+counted in `failed`; the scan continues. A failed read creates no new track. An existing track keeps its previous
+data if the scanner cannot read the changed file. A folder that cannot be read counts as a failure too.
 
 ## Albums
 
@@ -174,8 +177,8 @@ first in alphabetical order on a tie.
 The lists sort artists, albums and tracks by a sort key (`sort_name`, `sort_title`;
 `melodico_core::search::sort_key`): the name folded as search folds it (lower case, without
 accents, so "Élodie" sorts under E), with a leading `#` when it does not start with a letter from a to
-z, so those names come first, where the alphabetical index of the web app puts them. Migration 0023
-writes the keys of an existing library again at the next start; a start stopped or failed before the
+z, so those names come first, where the alphabetical index of the web app puts them. Migration 0024
+marks the sort keys of an existing library for rewriting at startup; a start stopped or failed before the
 end writes them at the following one.
 
 ## Genres
@@ -189,9 +192,9 @@ spelling most of its present tracks give.
 ## Counts and orphans
 
 In the same refresh the scan counts, for each artist the writes touched, the albums it is the
-artist of that have present tracks (`artists.album_count`), the present tracks it is the main artist of
-(`track_count`) and those it is a guest on (`featured_count`). An album without present tracks keeps its
-values and counts zero.
+artist of that have present tracks (`artists.album_count`), the present tracks on those albums or
+credited to it as a main artist (counted once in `track_count`) and those it is a guest on
+(`featured_count`). An album without present tracks keeps its values and counts zero.
 
 An artist or a genre that no link and no album refers to any more is deleted, in the same transaction.
 An artist a user rated or saved as a favourite stays, and so does an artist or a genre that a rule of a
@@ -206,8 +209,9 @@ A scan that finds no change writes nothing: it touches no row, so nothing is ref
 A track keeps its id, and with it ratings, plays, favorites and imported values, while its file changes
 or moves. The rules, in order:
 
-1. Same path, size and time: the same track, nothing is read.
-2. Same path, the file changed: the tags are read again, the id stays.
+1. Present track with the same path, size and time. No further read is needed.
+2. Changed file or missing track back at the same path. The scanner reads the fingerprint and tags
+   again and keeps the id.
 3. A new path whose fingerprint equals that of a missing track: a move, the id stays.
 4. A move and a change in the same scan: a new file and a track missing since this scan pair when the
    duration is within 1 s and the normalized title (lower case, single spaces), the main artist and the
@@ -215,7 +219,7 @@ or moves. The rules, in order:
    later.
 5. Otherwise: a new track.
 
-The fingerprint is the file size and the xxh3-128 hash of three 32 KiB blocks at 25%, 50% and 75% of
+The fingerprint is the file size and the xxh3-128 hash of three blocks of up to 32 KiB at 25%, 50% and 75% of
 the file (`<size>:<hash>`). A change to the tags at the head or the tail keeps it only if the file keeps its
 size, as when the new tags fit in the padding of the old ones: a tag that changes the size of the file changes
 the fingerprint too. Rule 3 also matches tracks missing since earlier scans; rule 4 only those missing since
@@ -231,11 +235,18 @@ The tracks it left behind join the album of their own folder.
 
 ## Missing tracks
 
-A track whose file is gone gets `missing_since` and is hidden. If its file comes back, at the same path
-or elsewhere, the track is present again with all its data. After `scan.missing_days` days (setting,
+A track whose file is gone gets `missing_since` and is hidden. If its file comes back at the same path
+or matches by fingerprint elsewhere, the track is present again with all its data. After `scan.missing_days` days (setting,
 365 by default) the next full scan deletes it, with the ratings, favorites and plays of every user: a
 file that comes back later is a new track, with a new id. Albums left without tracks and folders left
 without albums, tracks or subfolders go with it.
+
+Admins with Music access can open **Settings → Library management → Library health → Missing**
+to see each missing path, when it disappeared and its earliest cleanup time. The date uses the
+current retention setting, even for an absence that started before the setting changed. With
+zero days, cleanup can happen during the same full scan. Until cleanup, a playlist may still
+list an unavailable entry. The separate warning about a refused scan means that scan stopped
+before it could mark new absences. Reading the report never starts or confirms a scan.
 
 A track stays past its days while its file may be back:
 
@@ -243,7 +254,7 @@ A track stays past its days while its file may be back:
 - A full scan keeps the tracks whose file it found, even if it stopped before it wrote them or could
   not read their tags. A later scan brings them back.
 - A full scan that cannot list a folder, reach a file or fingerprint a new one deletes no track: any of
-  them may be there under a new name. The log names what it could not read (`scan: cannot read`). A
+  them may be there under a new name. The server log includes the relative path when available. A
   folder that the server can never read, such as the recycle bin of a NAS, holds back every deletion
   until the server can read it or it leaves the music folder.
 
@@ -256,22 +267,21 @@ Before it marks any track missing, the scan stops without touching anything when
 - more than 25% of the tracks present until now would go missing, after moves are matched
   (`too_many_missing`).
 
-It logs a warning and sends the admins the event `library.unmounted` with `reason`, `missing` and
-`known` (tracks present until now). The web app shows a banner "La cartella della musica sembra vuota o non
-montata" / "The music folder seems empty or not mounted", which says to check the mount and has a
-"Scan now" button. In an open page it goes once a full scan of the music folder ends well (event
-`library.mounted`), even if the audiobook part of that scan stops: the [file watcher](#file-watcher) starts
-one when the disk is back. A partial scan does not clear it: it does not see whether the other folders are
-back. A page that loads again, or connects again after a break,
-follows the last scan of any kind, as the admin's user menu and Settings → Library do: there a partial scan
-that ended well hides the one that stopped.
-The error of the scan and the log say why in words: "the folder has no audio file; 83 of 83 tracks
-missing".
+The scan sends admins a `library.unmounted` event with the reason, the number of tracks that would
+disappear and the number previously present. Check the disk or network mount first. If the folder
+is unavailable, reconnect it and choose **Scan now**. An unreadable path gives no evidence that
+its tracks are missing. A successful full music scan sends `library.mounted`.
 
-When the removal is wanted, an admin confirms it with `POST /api/admin/library/confirm-removal` (204):
-it sets the setting `scan.confirm_removal`, and the next full scan marks the tracks missing anyway.
-Every full scan clears the setting, so a confirmation counts once; a partial scan leaves it alone. A folder that does not exist marks nothing
-missing even then: the tracks under an unreadable path are never missing.
+If you removed the files yourself, use the confirmation in the warning. Review the counts and the
+recovery period before continuing. The server scans both configured libraries again. Only the
+chosen library can bypass its guard, once, for the same reason and counts. A larger loss or a
+different reason stops that library again. If recovery is set to zero days, a clean full scan can
+delete the missing tracks immediately.
+
+Settings → Library keeps the time and result of the last full scan across restarts. A scan of
+one folder or a watcher update leaves that result in place. If both libraries stop, each has its
+own reason and counts. Scans recorded before the server started saving these counts still have
+their time and result. Run a full scan to get the details.
 
 A partial scan (below) applies the same rules to the whole library: the tracks outside its folders
 count as found, and a music folder with nothing in it at all is `empty`. In one read transaction
@@ -289,8 +299,8 @@ the single writer connection in one transaction. The covers are chosen on a pool
 as many as the images a scan may decode at once.
 
 New files are fingerprinted ahead of the writes only when some track is missing, since only then can a
-new file be a move. Otherwise, as in a first scan, the fingerprint is taken with the tags, and each file
-is opened once.
+new file be a move. Otherwise, as in a first scan, the scanner computes the fingerprint in the same batch
+as it reads the tags.
 
 In memory a scan keeps the paths with their size and time (the walk, and the tracks of the database by
 path), and one batch at a time.
@@ -298,15 +308,17 @@ path), and one batch at a time.
 
 A scan runs as the background job `scan` (`crates/melodico-scanner/src/job.rs`), one at a time:
 
-- **full**: the whole music folder. An admin starts it ("Scansiona ora"), the schedule, or the start of
-  the server;
+- **full** scans both configured roots, music first and then audiobooks. A refusal for one root can
+  leave the other updated. Users with `start_scan`, the scheduler and server startup can trigger it.
 - **partial**: some folders of the music folder, given as `{"folders": ["Artist/Album"]}` in the
   parameters of the job (`Jobs::start_with`). The file watcher starts it (`triggered_by` is
-  `watcher`). Only the tracks under those folders can be changed, added or go missing; a folder that
+  `watcher`), or a user requests a folder scan. Only the tracks under those folders can be changed, added or go missing; a folder that
   no longer exists holds no file, so its tracks go missing. A folder inside another one of the list is
   walked once; a folder that the full walk would skip (hidden, `@eaDir`, under a link) holds no file.
+  The audiobook watcher uses `"audiobooks": true` to scan only audiobook folders.
 
-Without `music_dir` in the configuration the job fails with "no music folder".
+With only `audiobooks_dir` configured, a full scan runs for audiobooks alone. Without either root
+the job fails with "no music folder: set music_dir in the configuration".
 
 ### When it runs
 
@@ -315,7 +327,7 @@ Without `music_dir` in the configuration the job fails with "no music folder".
   the file watcher is running then, the full scan starts at the first check after it ends;
 - at start, a full scan only if none ever ended well or the last one that did is older than 24 hours;
   a scan that failed or was cancelled does not count, nor does a partial scan;
-- when an admin asks ("Scan now", `POST /api/library/scan`);
+- when a user with `start_scan` asks ("Scan now", `POST /api/library/scan`);
 - when a user with `start_scan` requests a partial scan with `POST /api/library/scan` and
   `{"folder": …}`. In the web app, admins open a music folder under Settings → Library management
   → Folders and choose "Rescan folder". The scan is recorded as `user:<id>:folder`.
@@ -343,7 +355,8 @@ the `notify` crate):
   the changes;
 - every 5 seconds the server looks at the music folder itself. When its disk is unmounted, or was not
   mounted at the start, the watcher waits. Once the disk is back it watches the folder again, without a
-  restart, and a scan of the whole folder finds what changed meanwhile. If setting up the watches
+  restart, and a scan of the whole folder finds what changed meanwhile. A successful recheck clears
+  the active warning for that root only. Settings still shows the historical full scan. If setting up the watches
   fails temporarily, the next check tries again. After a disk mounted on a folder inside it comes
   back, restart the server. With Docker restart the container in any case
   ([deployment/docker.md](deployment/docker.md#music-on-a-network-share)).
@@ -352,14 +365,15 @@ The settings page shows what the watcher does now (`watcher` in `GET /api/server
 [settings.md](settings.md#server-information)): starting, running, waiting for a folder that is missing
 or empty, off by the setting, or failed.
 
-The nightly and the manual scans stay full in any case.
+The nightly scan and "Scan now" always request a full scan.
 
 ### Progress
 
-Each file counts two steps: found by the walk, then done (unchanged, or read and written). Until the walk
-ends the number of files is not known: the estimate is the `files` counter of the last full scan that
-ended well, and without one the progress stays at 0% until the walk ends. The progress never shows 100%
-before the scan has ended. It goes to the clients as `job.progress` (at most 4 a second,
+For music, each file counts two steps: found by the walk, then done (unchanged, or read and written). Until the walk
+ends a full scan uses the `files` counter of the last successful full scan as an estimate. Without
+that estimate, including for partial scans, the progress stays at 0% until the walk ends. Music
+progress reaches 100% when the music scan ends, before any audiobook scan. It goes to the
+clients as `job.progress` (at most 4 a second,
 [architecture.md](architecture.md#events)) with these counters:
 
 | Counter | What |
@@ -386,20 +400,39 @@ The job ends `cancelled`.
 
 | Route | Who | What |
 | --- | --- | --- |
-| `GET /api/library/scan` | Signed in | `{"running": …, "last": …}`: the scan running now and the last one that ended, or `null` |
-| `POST /api/library/scan` | Permission `start_scan` | Starts a full scan, or with `{"folder": path}` a partial scan of that folder of the music folder: 202 with `{"job_id": …}`, or 409 `job_running`; `path` as in `GET /api/folders` ([library-api.md](library-api.md#folders)): 400 `invalid_path`, 404 `not_found` |
+| `GET /api/library/scan` | Signed in | `running` and `last` give the current job and the most recently finished job, or `null`. Admins also get `last_full` when available and `missing_days` for music. |
+| `POST /api/library/scan` | Permission `start_scan` | Starts a full scan, or with `{"folder": path}` a partial scan of a music subfolder (an empty path or the music root starts a full scan): 202 with `{"job_id": …}`, or 409 `job_running`; `path` as in `GET /api/folders` ([library-api.md](library-api.md#folders)): 400 `invalid_path`, 404 `not_found` |
 | `DELETE /api/library/scan` | Permission `start_scan` | Stops the running scan: 202, or 404 `not_found` when none runs |
 
-A scan of `running` and `last` holds `id`, `partial`, `state` (`running`, `done`, `failed`,
-`cancelled`), `percent`, `counters` (above), `error`, `started_at` and `finished_at` (Unix
-seconds). Without `start_scan` the answer is 403 `forbidden_permission` ([permissions.md](permissions.md)).
+Each run holds `id`, `partial`, `state` (`running`, `done`, `failed`, `cancelled`), `percent`,
+`counters` (above), `error` (details for admins only), `started_at` and `finished_at` (Unix
+seconds). Starting and stopping require `start_scan` (403 `forbidden_permission`,
+[permissions.md](permissions.md)).
 
-The metrics `melodico_scan_duration_seconds` and `melodico_scan_tracks_total` count the scans that ended
-well ([metrics.md](metrics.md)).
+On a failed scan, admins can receive `music_refusal` and `audiobooks_refusal`. Each holds
+`reason` (`missing`, `empty` or `too_many_missing`), `known` and `missing`. The two counts refer
+to music tracks or audiobook files. `partial_refusals` lists the latest partial refusal for
+each library since the last full scan, newest first (at most two runs, omitted if empty).
+A successful scan of another folder does not clear a warning. Use the first job ID with a
+refusal for that library, falling back to the refusal in `last_full`. To confirm music
+removal, send the ID and the displayed recovery period, for example
+`{"job_id": 42, "missing_days": 365}`, to `POST /api/admin/library/confirm-removal`.
+For audiobooks, send `{"job_id": 42}` to `POST /api/admin/audiobooks/confirm-removal`.
+
+- 202 returns the new full scan's `job_id`. Approval lives only in that job.
+- 409 `job_running` or `stale_scan` means a scan is running or the warning or recovery period
+  has changed. An unreadable root or zero missing files cannot be confirmed this way.
+- 403 `forbidden` means the caller is not an admin.
+
+For older clients, a POST without a body returns 204 and approves the next full scan of that
+library without starting it. A partial scan leaves this pending confirmation alone.
+
+The metrics `melodico_scan_duration_seconds` and `melodico_scan_tracks_total` count successful music scans ([metrics.md](metrics.md)).
 
 ## Audiobook catalog
 
-Set `audiobooks_dir` to a separate read-only library root. A full scan also discovers that root,
+Set `audiobooks_dir` to a separate read-only library root. The scanner accepts the music file
+extensions above plus `.m4b`. A full scan also discovers that root,
 and its [file watcher](#file-watcher) queues a scan limited to the changed audiobook folders. The
 configured `ffprobe_path` reads additional metadata from the files. The scanner releases the
 probe output after extracting playback properties, book tags and chapter markers. Cancellation
@@ -461,6 +494,42 @@ one chapter, using its tagged title when available. Chapter start and end are mi
 beginning of the book, and each chapter also records its start within the underlying file to support
 seeking.
 
-The guard publishes `audiobooks.unmounted` to admins. An admin can confirm a wanted audiobook removal
-with `POST /api/admin/audiobooks/confirm-removal`; this applies to the next full audiobook scan only, even if the root is unavailable on that run.
-The music catalog uses its own confirmation and event.
+The guard publishes `audiobooks.unmounted` to admins. The [confirmation API](#api) counts audio
+files, so a single book may account for several losses. Missing books have no automatic expiry.
+The recovery period for music applies only to music tracks.
+
+## Music library health
+
+### Possible copies of the same file
+
+In **Settings → Library management → Library health → Copies of the same file**, admins with
+Music access can inspect groups of present tracks with the same stored fingerprint. Expand a
+group to compare the albums, paths, durations and formats. Opening the report does not reread or
+change music files. A moved track keeps its identity under the usual matching rules. A missing
+track does not count towards a group.
+
+A fingerprint matches the file size and samples up to 32 KiB at 25%, 50% and 75% of the file.
+The leading tag can differ without changing any of those bytes. Conversely, changing tags can
+alter the size or sample offsets and prevent a match. No acoustic comparison is made. Do not rely
+on this report to find the same recording from different discs or to establish byte equality.
+
+### Incomplete albums
+
+In **Settings → Library management → Library health → Incomplete albums**, music administrators
+can inspect gaps in a disc or track sequence. Open an album to check the files, or accept
+the current gaps for the whole album. If a later scan finds different gaps, the album appears
+again. The action changes neither the files nor their tags.
+
+The report groups present tracks by their catalog album and reads only the stored file tags.
+The album name must be consistent. Each disc needs a reliable track total with at least half
+of its tracks present. When a disc total is given, at least half the discs must be present.
+Numbers must be positive and at most 200. Conflicting totals, repeated positions on the same
+disc and ambiguous continuous numbering across discs suppress a warning. A missing disc
+requires a declared disc total. Display overrides and online metadata have no effect.
+
+`GET /api/admin/library/health/incomplete` returns the total and an album page. Pass the
+returned `next` as `cursor` and use `limit` from 1 to 100. Each gap includes `first` and
+`last` inclusive. A null `disc` denotes a range of entire discs. Otherwise the range refers
+to tracks on that disc. Send the displayed `signature` in a JSON object to
+`POST /api/admin/library/health/incomplete/{id}/accept`. If the result has changed, the
+server returns 409 and the report needs refreshing.

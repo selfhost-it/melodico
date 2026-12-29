@@ -4,6 +4,8 @@
 mod common;
 
 use common::{Lib, tags};
+use melodico_core::library::health::HealthQuery;
+use melodico_core::library::health::missing as missing_tracks;
 use melodico_scanner::Report;
 use synthlib::catalog::Tags;
 
@@ -265,6 +267,13 @@ async fn a_missing_track_is_kept_and_found_again_with_its_data() {
     );
     let missing = "SELECT COUNT(*) FROM tracks WHERE missing_since IS NOT NULL";
     assert_eq!(lib.count(missing).await, 1);
+    // Exactly one quarter missing passes the guard.
+    let page = missing_tracks(&lib.db, &HealthQuery::default())
+        .await
+        .unwrap();
+    assert_eq!(page.total, 1);
+    assert_eq!(page.items[0].id, id);
+    assert_eq!(page.items[0].path.as_deref(), Some("A/00.flac"));
     assert_eq!(lib.count(PLAYS).await, 4);
 
     std::fs::create_dir_all(lib.path("B")).unwrap();
@@ -280,6 +289,14 @@ async fn a_missing_track_is_kept_and_found_again_with_its_data() {
     );
     assert_eq!(lib.id("B/00.flac").await, id);
     assert_eq!(lib.count(missing).await, 0);
+    assert_eq!(
+        missing_tracks(&lib.db, &HealthQuery::default())
+            .await
+            .unwrap()
+            .total,
+        0
+    );
+    assert_eq!(lib.count(PLAYS).await, 4);
     assert_eq!(lib.count(RATED_TRACKS).await, 4);
 }
 
@@ -337,16 +354,38 @@ async fn the_setting_changes_the_days() {
     std::fs::remove_file(lib.path("A/00.flac")).unwrap();
     let report = lib.scan().await;
     assert_eq!((report.missing, report.removed), (1, 0));
+    let page = missing_tracks(&lib.db, &HealthQuery::default())
+        .await
+        .unwrap();
+    assert_eq!(page.total, 1);
+    assert_eq!(
+        page.items[0].eligible_at - page.items[0].missing_since,
+        30 * 86_400
+    );
     lib.exec(
         "UPDATE tracks SET missing_since = unixepoch() - 31 * 86400
               WHERE missing_since IS NOT NULL",
     )
     .await;
     assert_eq!(lib.scan().await.removed, 1);
+    assert_eq!(
+        missing_tracks(&lib.db, &HealthQuery::default())
+            .await
+            .unwrap()
+            .total,
+        0
+    );
 
     lib.exec("UPDATE settings SET value = '0' WHERE key = 'scan.missing_days'")
         .await;
     std::fs::remove_file(lib.path("A/01.flac")).unwrap();
     let report = lib.scan().await;
     assert_eq!((report.missing, report.removed), (1, 1));
+    assert_eq!(
+        missing_tracks(&lib.db, &HealthQuery::default())
+            .await
+            .unwrap()
+            .total,
+        0
+    );
 }

@@ -2,7 +2,7 @@
 //! files, then write in batches. It can stop between batches: each batch is a
 //! transaction, and the end of the scan still runs, so the library stays whole.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::num::NonZero;
 use std::path::Path;
@@ -12,18 +12,20 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use melodico_core::db::Db;
 use melodico_core::events::{Audience, Events};
-use rayon::prelude::*;
+pub(crate) mod read;
 use rayon::{ThreadPool, ThreadPoolBuilder};
+use read::read_batch;
 use serde_json::json;
 use sqlx::SqliteConnection;
 
 use crate::guard::{self, Refusal};
+use crate::issues::Issues;
 use crate::plan::{Item, Plan, plan};
 use crate::progress::{Observer, Status};
 use crate::scope::Scope;
 use crate::walk::{self, Tally, Walk};
-use crate::write::{Ready, Writer};
-use crate::{changes, cleanup, covers, fingerprint, tags};
+use crate::write::Writer;
+use crate::{changes, cleanup, covers};
 
 /// Files read and written in one transaction.
 pub const BATCH: usize = 500;
@@ -95,9 +97,34 @@ pub async fn scan_with(
     estimate: Option<usize>,
     observer: &dyn Observer,
 ) -> Result<Report, ScanError> {
-    let root = music_dir.to_path_buf();
+    scan_approved(db, events, music_dir, scope, estimate, observer, None).await
+}
+
+/// A job may carry a one-shot approval for the loss the administrator just reviewed.
+pub(crate) async fn scan_approved(
+    db: &Db,
+    events: &Events,
+    music_dir: &Path,
+    scope: &Scope,
+    estimate: Option<usize>,
+    observer: &dyn Observer,
+    approved: Option<(Refusal, i64)>,
+) -> Result<Report, ScanError> {
     let mut status = Status::new(observer, estimate);
-    let walked = walk_reporting(&root, scope, &mut status).await?;
+    let walked = walk_reporting(music_dir, scope, &mut status).await?;
+    apply_walk(db, events, music_dir, scope, status, walked, approved).await
+}
+
+pub(crate) async fn apply_walk(
+    db: &Db,
+    events: &Events,
+    root: &Path,
+    scope: &Scope,
+    mut status: Status<'_>,
+    walked: Walk,
+    approved: Option<(Refusal, i64)>,
+) -> Result<Report, ScanError> {
+    let observer = status.observer;
     if observer.cancelled() {
         return Err(ScanError::Cancelled);
     }
@@ -124,13 +151,14 @@ pub async fn scan_with(
     };
     status.done = changes.unchanged;
 
+    let issues = walked.issues;
     let Plan {
         items,
         moved_to,
         moved,
         gone,
         failed,
-    } = plan(db, &root, changes, was_missing).await?;
+    } = plan(db, root, changes, was_missing, &issues).await?;
     report.moved = moved.len();
     report.failed = failed;
     report.missing = gone.len();
@@ -139,12 +167,17 @@ pub async fn scan_with(
     }
 
     let now = unix_now();
-    let mut writer = Writer::new(root.clone());
+    let mut writer = Writer::new(root.to_path_buf());
     let mut tx = db.begin_write().await?;
     // The confirmation of an admin is for the scan of the whole folder.
     let confirmed = scope.is_full() && guard::take_confirmation(&mut tx).await?;
     if let Some(refusal) = guard::check(root_readable, files, gone.len(), present) {
-        if confirmed {
+        let reviewed = if let Some((expected, days)) = approved {
+            scope.is_full() && refusal == expected && cleanup::missing_days(&mut tx).await? == days
+        } else {
+            false
+        };
+        if reviewed || (confirmed && approved.is_none()) {
             tracing::warn!(%refusal, "scan: removal confirmed by an admin");
         } else {
             tx.commit().await?;
@@ -155,20 +188,12 @@ pub async fn scan_with(
     }
     cleanup::mark_missing(&mut tx, &gone, now).await?;
     writer.touch_tracks(&mut tx, &gone).await?;
-    let mut followed = Vec::new();
-    for (album, dir) in majorities(&mut tx, &moved_to).await? {
-        if writer.move_album(&mut tx, album, &dir).await? {
-            followed.push(album);
-        }
-    }
-    if !followed.is_empty() {
-        writer.rehome(&mut tx, &followed, &moved).await?;
-    }
+    move_albums(&mut tx, &mut writer, &moved_to, &moved).await?;
     writer.refresh(&mut tx).await?;
     tx.commit().await?;
     status.send(&report, false);
 
-    let written = write_batches(db, &items, &mut writer, &mut report, &mut status).await?;
+    let written = write_batches(db, &items, &mut writer, &mut report, &issues, &mut status).await?;
     let stopped = written < items.len();
 
     // Also after a stop: nothing is left orphan.
@@ -176,7 +201,9 @@ pub async fn scan_with(
     // Only a full scan looks for every missing track, and any of them may be in what it could not
     // read: a folder, a file or a new file's fingerprint.
     if scope.is_full() && failed == 0 && walked.unreadable.is_empty() {
-        let days = cleanup::missing_days(&mut tx).await?;
+        // The retention setting can change between marking and cleanup.
+        let current = cleanup::missing_days(&mut tx).await?;
+        let days = approved.map_or(current, |(_, shown)| current.max(shown));
         let found: Vec<i64> = items.iter().filter_map(|i| i.id).collect();
         report.removed = cleanup::purge(&mut tx, days, now, &found).await?;
     }
@@ -184,13 +211,14 @@ pub async fn scan_with(
     writer.refresh(&mut tx).await?;
     writer.sweep(&mut tx).await?;
     tx.commit().await?;
-    let covered = covers::update(db, &root, scope, &writer.take_refreshed(), observer).await?;
+    let covered = covers::update(db, root, scope, &writer.take_refreshed(), observer).await?;
     report.failed += walked.unreadable.len();
     status.albums_added = writer.albums_added;
     if stopped || !covered {
         status.send(&report, false);
         return Err(ScanError::Cancelled);
     }
+    issues.save(db, scope, unix_now(), observer).await?;
     status.send(&report, true);
     if scope.is_full() {
         events.publish(guard::MOUNTED, Audience::Admins, &json!({}));
@@ -205,6 +233,7 @@ async fn write_batches(
     items: &[Item],
     writer: &mut Writer,
     report: &mut Report,
+    issues: &Issues,
     status: &mut Status<'_>,
 ) -> Result<usize, ScanError> {
     let mut written = 0;
@@ -212,7 +241,7 @@ async fn write_batches(
         if status.observer.cancelled() {
             return Ok(written);
         }
-        let ready = read_batch(writer.root(), batch.to_vec()).await?;
+        let ready = read_batch(writer.root(), batch.to_vec(), issues.clone()).await?;
         report.failed += batch.len() - ready.len();
         report.added += ready.iter().filter(|r| r.id.is_none()).count();
         let mut tx = db.begin_write().await?;
@@ -255,6 +284,24 @@ async fn walk_reporting(
     }
 }
 
+async fn move_albums(
+    tx: &mut SqliteConnection,
+    writer: &mut Writer,
+    moved_to: &[(i64, String)],
+    moved: &HashSet<i64>,
+) -> sqlx::Result<()> {
+    let mut followed = Vec::new();
+    for (album, dir) in majorities(tx, moved_to).await? {
+        if writer.move_album(tx, album, &dir).await? {
+            followed.push(album);
+        }
+    }
+    if !followed.is_empty() {
+        writer.rehome(tx, &followed, moved).await?;
+    }
+    Ok(())
+}
+
 /// The albums that follow their tracks: (album, folder) where more than half of the album's
 /// tracks moved to that folder.
 async fn majorities(
@@ -278,39 +325,6 @@ async fn majorities(
         }
     }
     Ok(follow)
-}
-
-/// Reads the tags of a batch, and the fingerprints it lacks, on the worker threads.
-async fn read_batch(root: &Path, batch: Vec<Item>) -> Result<Vec<Ready>, ScanError> {
-    let root = root.to_path_buf();
-    blocking(move || {
-        batch
-            .into_par_iter()
-            .filter_map(|item| {
-                let path = root.join(&item.file.path);
-                let read = tags::read(&path).and_then(|read| {
-                    let print = match item.fingerprint {
-                        Some(print) => print,
-                        None => fingerprint::fingerprint(&path).map_err(|e| e.to_string())?,
-                    };
-                    Ok((read, print))
-                });
-                match read {
-                    Ok((read, fingerprint)) => Some(Ready {
-                        id: item.id,
-                        file: item.file,
-                        fingerprint,
-                        read,
-                    }),
-                    Err(e) => {
-                        tracing::warn!(path = %item.file.path, error = %e, "scan: cannot read");
-                        None
-                    }
-                }
-            })
-            .collect()
-    })
-    .await
 }
 
 /// Runs `work` off the async threads, on the scan's worker pool.

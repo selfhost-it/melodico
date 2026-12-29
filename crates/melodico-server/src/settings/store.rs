@@ -13,6 +13,7 @@ use melodico_scanner::{cleanup, watch};
 use serde_json::json;
 
 use super::{Backup, Change, Day, Deezer, Library, OpenLibrary, Radio, Settings};
+use crate::error::ApiError;
 
 const SCAN: &str = "schedule.scan";
 const BACKUP: &str = "schedule.backup";
@@ -22,12 +23,12 @@ const KEEP_RANGE: RangeInclusive<u32> = 1..=365;
 const DAYS_RANGE: RangeInclusive<u32> = 0..=3650;
 
 /// Every setting as it applies now: a value never set, or not valid, gives its default.
-pub(super) async fn load(db: &Db) -> Result<Settings, String> {
+pub(super) async fn load(db: &Db) -> Result<Settings, ApiError> {
     let missing_days = {
-        let mut connection = db.read().acquire().await.map_err(|e| e.to_string())?;
+        let mut connection = db.read().acquire().await.map_err(ApiError::internal)?;
         cleanup::missing_days(&mut connection)
             .await
-            .map_err(|e| e.to_string())?
+            .map_err(ApiError::internal)?
     };
     let (radio_time, radio) = when(db, RADIO).await;
     let radio_day = match radio {
@@ -51,6 +52,7 @@ pub(super) async fn load(db: &Db) -> Result<Settings, String> {
         openlibrary: OpenLibrary {
             enabled: openlibrary::enabled(db).await,
         },
+        lyrics: super::lyrics(db).await?,
         radio: Radio {
             weekday: day_of(radio_day),
             time: radio_time,
@@ -108,6 +110,9 @@ pub(super) fn values(change: &Change) -> Result<Vec<(&'static str, String)>, Str
     }
     if let Some(provider) = &change.openlibrary {
         values.push((openlibrary::ENABLED_KEY, provider.enabled.to_string()));
+    }
+    if let Some(lyrics) = &change.lyrics {
+        values.push((super::LYRICS, json!(lyrics).to_string()));
     }
     if let Some(radio) = &change.radio {
         let time = valid_time(&radio.time, "radio.time")?;

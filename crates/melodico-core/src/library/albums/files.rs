@@ -43,7 +43,7 @@ pub async fn files(db: &Db, id: i64) -> Result<Vec<AlbumFile>, Error> {
 
 /// Gives `album` the values of its files where an import (`override_values`) changed them: title,
 /// artist, year, release date, label and genres. A new import first takes back the earlier one, so
-/// its preview compares Deezer with these values ("Nei tuoi file").
+/// both the preview and the import calculate the prospective overrides from these values.
 pub async fn from_files(db: &Db, album: &mut AlbumPage) -> Result<(), Error> {
     let row = sqlx::query!(
         r#"SELECT json_extract(a.file_values, '$.title') AS "title?: String",

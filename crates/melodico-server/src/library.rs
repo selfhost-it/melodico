@@ -7,6 +7,7 @@ pub(crate) mod artists;
 pub(crate) mod deezer;
 pub(crate) mod download;
 pub(crate) mod folders;
+pub(crate) mod lyrics;
 pub(crate) mod now_playing;
 pub(crate) mod plays;
 pub(crate) mod scan;

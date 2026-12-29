@@ -162,7 +162,7 @@
   rules={editor.rules}
   {shown}
   failed={preview.isError}
-  onmore={() => (shown += 40)}
+  onmore={(limit) => (shown = limit)}
 />
 
 <style>

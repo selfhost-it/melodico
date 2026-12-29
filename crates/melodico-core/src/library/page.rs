@@ -176,6 +176,19 @@ impl Order {
     {
         self.push_sort(&mut q, id, limit);
         let rows = q.build().fetch_all(db.read()).await?;
+        self.collect(&rows, limit, total)
+    }
+
+    /// Builds a page from rows read in the caller's transaction, including one lookahead row.
+    pub(super) fn collect<T>(
+        self,
+        rows: &[SqliteRow],
+        limit: u16,
+        total: i64,
+    ) -> Result<Page<T>, Error>
+    where
+        T: for<'r> FromRow<'r, SqliteRow>,
+    {
         let limit = usize::from(limit);
         let next = match rows.get(limit) {
             Some(_) => Some(self.cursor(&rows[limit - 1])?),

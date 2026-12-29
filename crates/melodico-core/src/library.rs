@@ -1,13 +1,16 @@
 //! The music library as the pages of the web app read it: albums, artists, tracks, genres
 //! and folders, with what the user did with them (ratings, favorites, disabled tracks, plays). The
 //! scan writes the library (`melodico-scanner`); this module only reads it, but for the data of each
-//! user. Missing tracks (`missing_since`) and albums without tracks are left out. See
-//! docs/library-api.md.
+//! user. Browsing hides missing tracks and albums without tracks. Health reports include missing
+//! tracks. See docs/library-api.md.
 
 pub mod albums;
 pub mod artists;
 pub mod folders;
 pub mod genres;
+pub mod health;
+pub mod incomplete;
+pub mod lyrics;
 pub mod page;
 pub mod plays;
 pub mod tracks;

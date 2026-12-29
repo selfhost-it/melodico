@@ -46,3 +46,53 @@ fn a_refusal_reads_as_words() {
         "more than a quarter of the tracks would go missing; 26 of 100 tracks missing"
     );
 }
+
+#[tokio::test]
+async fn a_shorter_period_during_the_walk_prevents_marking() {
+    use crate::scan::{ScanError, scan_approved};
+    use crate::scope::Scope;
+    use melodico_core::db::testing::temp_db;
+    use melodico_core::events::Events;
+    use synthlib::format::{Tone, by_name, encode};
+
+    let (_data, db) = temp_db().await;
+    let events = Events::default();
+    let music = tempfile::tempdir().unwrap();
+    let track = music.path().join("one.flac");
+    encode(
+        by_name("flac-16-44").unwrap(),
+        Tone {
+            frequency: 400,
+            seconds: 1,
+        },
+        &track,
+    )
+    .unwrap();
+    assert_eq!(
+        crate::scan(&db, &events, music.path()).await.unwrap().added,
+        1
+    );
+    std::fs::remove_file(track).unwrap();
+    let expected = check(true, 0, 1, 1).unwrap();
+    sqlx::query("INSERT INTO settings (key, value) VALUES ('scan.missing_days', '0')")
+        .execute(db.write())
+        .await
+        .unwrap();
+    let result = scan_approved(
+        &db,
+        &events,
+        music.path(),
+        &Scope::Full,
+        None,
+        &(),
+        Some((expected, 365)),
+    )
+    .await;
+    assert!(matches!(result, Err(ScanError::Refused(r)) if r == expected));
+    let present: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM tracks WHERE missing_since IS NULL")
+            .fetch_one(db.read())
+            .await
+            .unwrap();
+    assert_eq!(present, 1);
+}

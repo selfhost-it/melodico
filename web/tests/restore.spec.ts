@@ -162,7 +162,7 @@ test('Home settles the restore before a later unrelated restart', async ({ page 
   expect(settingsReads).toBeGreaterThan(0);
   await expect(page.getByLabel('Orario della scansione notturna')).toHaveValue('02:35');
   await expect(page.getByRole('switch', { name: 'Controllo delle cartelle' })).not.toBeChecked();
-  await expect(page.getByLabel('Giorni prima di eliminare i brani mancanti')).toHaveValue('109');
+  await expect(page.getByLabel('Giorni di conservazione dei brani mancanti')).toHaveValue('109');
   await expect(page.getByLabel('Orario del backup')).toHaveValue('02:50');
   await expect(page.getByLabel('Copie da tenere')).toHaveValue('32');
   await nav.getByRole('link', { name: 'Home', exact: true }).click();

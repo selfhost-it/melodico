@@ -7,6 +7,7 @@
 
   let {
     phase,
+    showLyrics = false,
     label,
     title,
     ambient,
@@ -17,6 +18,7 @@
     children,
     onclose
   }: {
+    showLyrics?: boolean;
     phase: 'in' | 'out';
     label: string;
     title: string;
@@ -55,6 +57,7 @@
 <section
   id="player-panel"
   class="panel {phase}"
+  class:showLyrics
   class:ambient={!!tint}
   style:--tint={tint}
   aria-label={label}
@@ -106,6 +109,31 @@
     background: var(--surface-island);
     box-shadow: var(--island-edge), var(--shadow-island);
     transform-origin: top right;
+  }
+
+  .showLyrics {
+    height: 860px;
+  }
+
+  @media (max-width: 600px), (max-height: 760px) {
+    .showLyrics .status,
+    .showLyrics :global(.details),
+    .showLyrics :global(.record),
+    .showLyrics :global(.volume) {
+      display: none;
+    }
+    .showLyrics :global(.art),
+    .showLyrics :global(.cover) {
+      width: 48px;
+      height: 48px;
+    }
+    .showLyrics .title {
+      margin-top: 0;
+      font-size: 17px;
+      line-height: 1.2;
+      -webkit-line-clamp: 1;
+      line-clamp: 1;
+    }
   }
 
   .in {

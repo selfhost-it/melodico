@@ -36,6 +36,13 @@ export abstract class Transport extends Output {
     this.mode = 'element';
   }
 
+  /** Unrounded clock for lyrics, including the offset of a transcoded stream. */
+  get precisePosition(): number {
+    if (this.cued || this.pendingSeek || !this.track) return this.position;
+    const slot = this.current;
+    return slot.offset + slot.audio.currentTime;
+  }
+
   /** Drop audio resources without changing the selected track or the saved position. */
   protected releaseBuffers() {
     this.element();

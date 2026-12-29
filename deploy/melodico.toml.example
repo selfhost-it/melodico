@@ -1,31 +1,34 @@
 # melodico configuration, with every key. Copy it to melodico.toml and uncomment what you need.
 # Every key is described in docs/configuration.md; MELODICO_* environment variables override any key.
-# melodico never writes this file. Scan and backup times, Deezer, radio and AI are set in the web
-# interface (Settings) instead. Secrets never go here: give them in the environment, for example in
+# melodico never writes this file. Use Settings for scan and backup times, the Deezer and Open Library
+# switches, AI models and daily limits. Secrets never go here: give them in the environment, for example in
 # the file of melodico.env.example, or in files (the *_file keys).
 
 # Address and port of the HTTP server.
 # listen = "0.0.0.0:4747"
 
-# The address users reach melodico at: absolute, without a path. OIDC and the password reset links
-# need it.
+# The address users reach melodico at: absolute, without a path. Required for OIDC. Without it,
+# the web app uses its own address to complete password reset links.
 # public_url = "https://musica.example.org"
 
 # Database, caches, backups and secrets. Required; created if missing.
 data_dir = "/var/lib/melodico"
 
-# Your music and audiobooks, read only.
+# Music and audiobooks are read-only by default. Saving new lyrics beside tracks is optional.
 # music_dir = "/srv/music"
 # audiobooks_dir = "/srv/audiobooks"
 
-# Reverse proxies whose X-Forwarded-* headers are believed.
+# Optional separate folder for lyric files. Create it before enabling this setting.
+# lyrics_dir = "/srv/lyrics"
+
+# Reverse proxies whose X-Forwarded-For header is trusted.
 # trusted_proxies = ["127.0.0.1/32", "::1/128"]
 
 # Clients in these networks count as "home". Add 100.64.0.0/10 for a Tailscale tailnet.
 # home_networks = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"]
 
-# The master key of the stored secrets: 32 bytes, raw, base64 or hex, in this file or in
-# MELODICO_MASTER_KEY. Without either, melodico generates data_dir/secrets/master.key at first start.
+# The master key of the stored secrets: 32 bytes in a separate file as raw bytes, base64 or hex,
+# or as base64 or hex in MELODICO_MASTER_KEY. Without either, melodico generates data_dir/secrets/master.key at first start.
 # Include the key in your backups.
 # master_key_file = "/run/secrets/melodico-master-key"
 
@@ -34,7 +37,7 @@ data_dir = "/var/lib/melodico"
 # ffprobe_path = "ffprobe"
 
 # [transcode]
-# Transcodes running at once; the default is the number of CPU cores.
+# Transcodes running at once; the default is the parallelism available to the process.
 # max_concurrent = 4
 
 # [images]
@@ -62,7 +65,7 @@ data_dir = "/var/lib/melodico"
 
 # AI providers (docs/ai.md): each one is on when its key is set, Ollama when its URL is. The keys
 # come from MELODICO_AI__<PROVIDER>__API_KEY (OPENAI, GOOGLE, ANTHROPIC, XAI, MOONSHOT) or from
-# api_key_file; the admin then accepts the costs and picks the models in Settings → AI.
+# api_key_file; the admin then accepts the costs and picks the models in Settings → AI and services.
 # [ai.openai]
 # api_key_file = "/run/secrets/melodico-openai-key"
 # [ai.google]
@@ -77,7 +80,9 @@ data_dir = "/var/lib/melodico"
 # a username and password (MELODICO_AI__OLLAMA__PASSWORD or password_file).
 # [ai.ollama]
 # url = "http://ollama:11434"
+# For bearer authentication, uncomment only token_file below.
 # token_file = "/run/secrets/melodico-ollama-token"
+# For basic authentication, uncomment username and password_file together instead.
 # username = "melodico"
 # password_file = "/run/secrets/melodico-ollama-password"
 

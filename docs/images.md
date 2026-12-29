@@ -17,9 +17,9 @@ each album is chosen by the scan: [scan.md](scan.md), "Covers".
 - The response is a WebP (`image/webp`) with `ETag: "<hash>-<size>"`. A request whose
   `If-None-Match` names it gets 304.
 - 404 for an unknown album, an album without a cover, or a cover melodico cannot read: the web app shows
-  a placeholder. Also 404 for a cover whose file changed since the scan (its SHA-256 is no longer
-  `cover_hash`): it is not cached under the old hash, and the next scan of its folder (the watcher's,
-  or the nightly one) chooses it again.
+  a placeholder. On a cache miss the server also returns 404 if the file changed since the scan
+  (its SHA-256 differs from `cover_hash`). Already cached sizes can still be served under the old
+  hash. The next scan of the folder selects the cover again.
 
 `GET /api/images/artist/{id}?size=<size>&v=<image>` serves the picture of an artist the same way:
 `deezer/artists/<image_ref>.jpg` in the [Deezer archive](deezer.md#local-archive), whose SHA-256 is the
@@ -64,7 +64,7 @@ Open Library, and removing one leaves the archive intact.
 - WebP for the web app, lossless: the `image` crate has no lossy WebP encoder. It is in RGB, or in RGBA
   when the source can have transparency. JPEG (quality 85) for the apps.
 - A source of more than 50 million pixels is refused before it is decoded: its size is read from its
-  header. The size of a source file is at most 32 MiB.
+  header. Decoding also has a 200,000,000-byte allocation limit. The size of a source file is at most 32 MiB.
 - At most 4 images are decoded at once in the whole process, so many requests at once do not take
   much memory. A scan takes at most 3 of them, so a request never waits behind a scan alone.
 - At most 4 images that the cache lacks are made at once, each from the load of its source to its file in

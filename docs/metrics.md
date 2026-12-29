@@ -11,8 +11,8 @@ melodico can serve metrics for Prometheus. They are off by default. The code is 
 - The metrics need no sign-in. Keep `metrics.listen` on loopback or on a network only Prometheus reaches.
 - The format is the OpenMetrics text format (`application/openmetrics-text; version=1.0.0`), which
   Prometheus reads.
-- Prometheus pulls; melodico sends nothing anywhere. A test checks that melodico opens no connection to the
-  outside at start.
+- Prometheus pulls the metrics. melodico never pushes them to a monitoring service. A test checks that the default setup opens no connection
+  to the outside at start. Configured services such as OIDC can connect at startup.
 
 ## Metrics
 
@@ -23,9 +23,9 @@ melodico can serve metrics for Prometheus. They are off by default. The code is 
 | `melodico_jobs_failed_total` | counter | `kind` | Jobs that ended failed since the start |
 | `melodico_db_connections` | gauge | `pool` (`read`, `write`), `state` (`busy`, `idle`) | Open database connections |
 | `melodico_db_connections_max` | gauge | `pool` | The most connections of the pool |
-| `melodico_scan_duration_seconds` | histogram | `scope` (`full`, `partial`) | Scans that ended well, from 0.1 s to about 27 minutes |
-| `melodico_scan_tracks_total` | counter | `change` (`added`, `changed`, `moved`, `missing`, `removed`, `failed`) | Tracks the scans that ended well found changed ([scan.md](scan.md)) |
-| `melodico_streams_active` | gauge | | Audio streams of tracks being sent now, transcoded or not, downloads of tracks and albums included ([streaming.md](streaming.md)) |
+| `melodico_scan_duration_seconds` | histogram | `scope` (`full`, `partial`) | Successful music scans, from 0.1 s to about 27 minutes |
+| `melodico_scan_tracks_total` | counter | `change` (`added`, `changed`, `moved`, `missing`, `removed`, `failed`) | Changes and read failures in successful music scans ([scan.md](scan.md)) |
+| `melodico_streams_active` | gauge | | Active music and audiobook streams, original or transcoded, including track and album downloads ([streaming.md](streaming.md)) |
 | `melodico_transcodes_active` | gauge | | ffmpeg transcodes running now ([streaming.md](streaming.md#transcoding)) |
 | `melodico_cache_bytes` | gauge | `cache` (`images`) | Bytes the cache takes on disk ([images.md](images.md)) |
 

@@ -49,7 +49,7 @@ struct Cli {
 enum Command {
     /// Run the server (the default).
     Serve,
-    /// Exit 0 if the local server answers on /healthz, 1 if not.
+    /// Exit 0 for HTTP 200 on /healthz at the configured listen address, otherwise 1.
     Healthcheck,
     /// Print the version.
     Version,
@@ -64,7 +64,9 @@ enum Command {
 
 #[derive(Subcommand)]
 enum ConfigCommand {
-    /// Validate the configuration and print the values in effect.
+    /// Check settings and print the effective TOML with secrets hidden.
+    ///
+    /// Directory access, secret files and the first admin password are checked at server startup.
     Check,
 }
 
@@ -100,9 +102,9 @@ fn main() -> ExitCode {
     };
     match command {
         Command::Serve => serve(&config),
-        Command::Healthcheck => ExitCode::from(u8::from(!melodico_server::healthcheck(
-            config.listen.port(),
-        ))),
+        Command::Healthcheck => {
+            ExitCode::from(u8::from(!melodico_server::healthcheck(config.listen)))
+        }
         Command::Config {
             command: ConfigCommand::Check,
         } => {
@@ -229,7 +231,7 @@ async fn serve(config: &Config) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let checkpoints = tokio::spawn(db.clone().checkpoint_when_idle(CHECKPOINT_PERIOD));
-    let (logos, streams, deezer, openlibrary) = match providers(&db, config) {
+    let (logos, streams, deezer, openlibrary, lrclib) = match providers(&db, config) {
         Ok(providers) => providers,
         Err(code) => return code,
     };
@@ -267,9 +269,13 @@ async fn serve(config: &Config) -> ExitCode {
         data_dir: config.data_dir.clone(),
         restored_from,
         music_dir: config.music_dir.clone(),
+        lyrics_dir: config.lyrics_dir.clone(),
         audiobooks_dir: config.audiobooks_dir.clone(),
         ffmpeg_path: config.ffmpeg_path.clone(),
         waveforms: Arc::default(),
+        lrclib,
+        lyrics_reads: Arc::new(tokio::sync::Semaphore::new(2)),
+        lyrics_fetch: Arc::default(),
         metrics: config.metrics.enabled.then_some(config.metrics.listen),
         images: images(config),
         collages: start_collages(config, &db, &events, &stopping),

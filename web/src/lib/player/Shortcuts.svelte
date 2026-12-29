@@ -13,7 +13,7 @@
 
   function keydown(event: KeyboardEvent) {
     const shortcut = shortcutOf(event);
-    if (!shortcut) return;
+    if (!shortcut || shortcut === 'lyrics') return;
     if (shortcut === 'help') open = true;
     else if (!run(shortcut, appPlayer())) return;
     event.preventDefault();
@@ -31,6 +31,7 @@
     ],
     [m.shortcuts_key_volume(), m.shortcuts_volume()],
     [m.shortcuts_key_mute(), m.shortcuts_mute()],
+    [m.lyrics_key(), m.lyrics_shortcut()],
     [m.shortcuts_key_help(), m.shortcuts_help()]
   ]);
 </script>

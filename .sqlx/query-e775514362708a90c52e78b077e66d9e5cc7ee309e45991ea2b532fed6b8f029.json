@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE jobs SET scan_refusals = json_set(coalesce(scan_refusals, '{}'), ?, json(?))\n             WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "e775514362708a90c52e78b077e66d9e5cc7ee309e45991ea2b532fed6b8f029"
+}

@@ -5,7 +5,9 @@
 use std::fmt;
 
 use melodico_core::db::Db;
-use serde::Serialize;
+use melodico_core::jobs::Job;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use sqlx::SqliteConnection;
 
 /// The setting an admin sets to confirm a removal: the next scan applies it, and clears it.
@@ -19,7 +21,8 @@ pub const EVENT: &str = "library.unmounted";
 pub const MOUNTED: &str = "library.mounted";
 
 /// Why a scan stopped.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, utoipa::ToSchema)]
+#[schema(as = ScanRefusalReason)]
 #[serde(rename_all = "snake_case")]
 pub enum Reason {
     /// The music folder does not exist or cannot be read.
@@ -31,7 +34,8 @@ pub enum Reason {
 }
 
 /// A scan stopped by the guard: the data of the event [`EVENT`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, utoipa::ToSchema)]
+#[schema(as = ScanRefusal)]
 pub struct Refusal {
     pub reason: Reason,
     /// Tracks that would go missing.
@@ -74,6 +78,59 @@ pub fn check(root_readable: bool, files: usize, missing: usize, known: usize) ->
         missing,
         known,
     })
+}
+
+/// A full job runs both roots but the administrator approves just one of them.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Root {
+    Music,
+    Audiobooks,
+}
+
+impl Root {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Music => "music",
+            Self::Audiobooks => "audiobooks",
+        }
+    }
+
+    /// The job parameters are in memory only. A busy or cancelled job leaves no permission behind.
+    pub fn confirmation(self, job_id: i64, days: Option<i64>) -> Value {
+        json!({"confirm": self.name(), "job_id": job_id, "missing_days": days})
+    }
+
+    /// Recheck the latest warning inside the new job in case another scan ran between
+    /// the request and its start. The new walk must still observe this exact reason and counts.
+    pub(super) async fn approved(self, db: &Db, job: &Job) -> Result<Option<Refusal>, String> {
+        if job.params()["confirm"] != self.name() {
+            return Ok(None);
+        }
+        let status = crate::job::admin_state(db)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(job.params()["job_id"]
+            .as_i64()
+            .and_then(|id| status.confirmable(self, id)))
+    }
+
+    /// Each root records its own result, even if the other one has already stopped.
+    pub(super) async fn record(self, db: &Db, job: &Job, refusal: Refusal) -> Result<(), String> {
+        let path = format!("$.{}", self.name());
+        let value = json!(refusal).to_string();
+        let id = job.id();
+        sqlx::query!(
+            "UPDATE jobs SET scan_refusals = json_set(coalesce(scan_refusals, '{}'), ?, json(?))
+             WHERE id = ?",
+            path,
+            value,
+            id
+        )
+        .execute(db.write())
+        .await
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
 }
 
 /// Confirms the next full music scan may mark tracks missing.

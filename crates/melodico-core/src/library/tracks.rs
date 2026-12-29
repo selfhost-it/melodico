@@ -143,12 +143,22 @@ pub(crate) async fn fetch(db: &Db, mut q: QueryBuilder<Sqlite>) -> Result<Vec<Tr
 
 /// The tracks `ids` that are not missing, as `user` sees them, by id.
 pub async fn by_ids(db: &Db, user: i64, ids: &[i64]) -> Result<HashMap<i64, Track>, Error> {
+    by_ids_on(&mut *db.read().acquire().await?, user, ids).await
+}
+
+pub(crate) async fn by_ids_on(
+    conn: &mut SqliteConnection,
+    user: i64,
+    ids: &[i64],
+) -> Result<HashMap<i64, Track>, Error> {
     let mut q = QueryBuilder::new("");
     select(&mut q, user, "0");
     q.push(" AND t.id IN (SELECT value FROM json_each(")
         .push_bind(serde_json::to_string(ids).expect("ids serialize"))
         .push("))");
-    Ok(fetch(db, q).await?.into_iter().map(|t| (t.id, t)).collect())
+    let mut tracks = q.build_query_as::<Track>().fetch_all(&mut *conn).await?;
+    credit_on(conn, &mut tracks).await?;
+    Ok(tracks.into_iter().map(|t| (t.id, t)).collect())
 }
 
 /// The main artists, the guests and the genres of a track.
@@ -161,8 +171,12 @@ pub(crate) struct Credits {
 
 /// Fills in the artists, guests and genres of `tracks`.
 pub(crate) async fn credit(db: &Db, tracks: &mut [Track]) -> Result<(), Error> {
+    credit_on(&mut *db.read().acquire().await?, tracks).await
+}
+
+async fn credit_on(conn: &mut SqliteConnection, tracks: &mut [Track]) -> Result<(), Error> {
     let ids: Vec<i64> = tracks.iter().map(|t| t.id).collect();
-    let mut credits = credits(&mut *db.read().acquire().await?, &ids).await?;
+    let mut credits = credits(conn, &ids).await?;
     for track in tracks {
         let found = credits.remove(&track.id).unwrap_or_default();
         (track.artists, track.guests, track.genres) = (found.artists, found.guests, found.genres);

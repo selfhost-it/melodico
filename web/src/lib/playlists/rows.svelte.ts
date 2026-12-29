@@ -26,7 +26,8 @@ export class PlaylistRows {
   ) {}
 
   title(index: number) {
-    return this.entries[index].track?.title ?? m.playlist_unavailable();
+    const entry = this.entries[index];
+    return entry.track?.title ?? entry.unavailable?.title ?? m.playlist_unavailable();
   }
 
   menu(index: number) {

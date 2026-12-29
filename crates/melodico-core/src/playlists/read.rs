@@ -33,6 +33,9 @@ pub struct Summary {
     pub cover_hash: Option<String>,
     /// The tracks, available or not; of a smart playlist, those of its rules now.
     pub track_count: i64,
+    /// Number of unavailable positions, only for the owner of a manual playlist.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unavailable_count: Option<i64>,
     /// The length of the available tracks.
     pub duration_ms: i64,
     /// Unix seconds.
@@ -47,6 +50,12 @@ pub struct Summary {
 #[derive(Clone, Debug, PartialEq, Serialize, utoipa::ToSchema)]
 #[schema(as = PlaylistEntry)]
 pub struct Entry {
+    /// Stable within the lifetime of a manual playlist entry, independent of position.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entry_id: Option<i64>,
+    /// Display information when the recording cannot be played.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<Unavailable>,
     /// From 0.
     pub position: i64,
     pub track_id: i64,
@@ -89,6 +98,11 @@ macro_rules! summary_query {
                   (SELECT coalesce(sum(t.duration_ms), 0) FROM playlist_tracks AS pt
                    JOIN tracks AS t ON t.id = pt.track_id AND t.missing_since IS NULL
                    WHERE pt.playlist_id = p.id) AS "duration_ms!: i64",
+                  CASE WHEN p.owner_id = ?1 AND p.kind = 'manual' THEN
+                     (SELECT count(*) FROM playlist_tracks AS pt
+                      LEFT JOIN tracks AS t ON t.id = pt.track_id
+                      WHERE pt.playlist_id = p.id AND (t.id IS NULL OR t.missing_since IS NOT NULL))
+                  END AS "unavailable_count?: i64",
                   p.created_at, p.updated_at,
                   (SELECT played_at FROM playlist_plays
                    WHERE user_id = ?1 AND playlist_id = p.id) AS "played_at?: i64"
@@ -103,14 +117,18 @@ macro_rules! summary_query {
 }
 
 /// The playlists `user` sees, the last changed first; only `id` if given.
-async fn summaries(db: &Db, user: i64, id: Option<i64>) -> Result<Vec<Summary>, Error> {
+async fn summaries(
+    conn: &mut sqlx::SqliteConnection,
+    user: i64,
+    id: Option<i64>,
+) -> Result<Vec<Summary>, Error> {
     let rows = summary_query!(
         "FROM playlists AS p JOIN users AS u ON u.id = p.owner_id
            WHERE (p.owner_id = ?1 OR p.shared = 1) AND (?2 IS NULL OR p.id = ?2)",
         user,
         id
     )
-    .fetch_all(db.read())
+    .fetch_all(conn)
     .await?;
     Ok(rows)
 }
@@ -118,7 +136,8 @@ async fn summaries(db: &Db, user: i64, id: Option<i64>) -> Result<Vec<Summary>, 
 /// The playlists of `user` and those shared by others, the last changed first ("Modificate di
 /// recente"); a smart playlist with its tracks now.
 pub async fn list(db: &Db, user: i64) -> Result<Vec<Summary>, Error> {
-    counted(db, summaries(db, user, None).await?).await
+    let rows = summaries(&mut *db.read().acquire().await?, user, None).await?;
+    counted(db, rows).await
 }
 
 /// The `limit` playlists of `user`'s own changed last ("Le tue playlist" of the Home); a smart
@@ -173,8 +192,8 @@ pub async fn owner_usernames(db: &Db, list: &[Summary]) -> Result<HashMap<i64, S
     Ok(rows.into_iter().map(|u| (u.id, u.username)).collect())
 }
 
-async fn summary(db: &Db, user: i64, id: i64) -> Result<Summary, Error> {
-    summaries(db, user, Some(id))
+async fn summary(conn: &mut sqlx::SqliteConnection, user: i64, id: i64) -> Result<Summary, Error> {
+    summaries(conn, user, Some(id))
         .await?
         .pop()
         .ok_or(Error::NotFound)
@@ -188,7 +207,7 @@ pub async fn song_ids(
     id: i64,
     smart_limit: i64,
 ) -> Result<(Summary, Vec<i64>), Error> {
-    let summary = summary(db, user, id).await?;
+    let summary = summary(&mut *db.read().acquire().await?, user, id).await?;
     let ids = if summary.kind == "smart" {
         smart::ordered_ids(db, id, summary.owner_id, smart_limit).await?
     } else {
@@ -242,28 +261,26 @@ pub async fn page(
     offset: Option<i64>,
     count: i64,
 ) -> Result<Playlist, Error> {
-    let summary = summary(db, user, id).await?;
+    // Counts, entry states and playable tracks must agree even if the scanner commits mid-read.
+    let mut tx = db.read().begin().await?;
+    let summary = summary(&mut tx, user, id).await?;
     if summary.kind == "smart" {
+        tx.commit().await?;
         return smart::page(db, user, summary, offset, count).await;
     }
-    let rows = sqlx::query!(
-        "SELECT position, track_id, added_at FROM playlist_tracks
-         WHERE playlist_id = ? ORDER BY position",
-        id
-    )
-    .fetch_all(db.read())
-    .await?;
-    let ids: Vec<i64> = rows.iter().map(|r| r.track_id).collect();
-    let found = tracks::by_ids(db, user, &ids).await?;
-    let tracks = rows
-        .into_iter()
-        .map(|r| Entry {
-            position: r.position,
-            track_id: r.track_id,
-            added_at: r.added_at,
-            track: found.get(&r.track_id).cloned(),
-        })
+    let mut tracks = entries(&mut tx, user, id, false, 0, -1).await?;
+    let ids: Vec<i64> = tracks
+        .iter()
+        .filter(|r| r.unavailable.is_none())
+        .map(|r| r.track_id)
         .collect();
+    let found = tracks::by_ids_on(&mut tx, user, &ids).await?;
+    tx.commit().await?;
+    for entry in &mut tracks {
+        if entry.unavailable.is_none() {
+            entry.track = found.get(&entry.track_id).cloned();
+        }
+    }
     Ok(Playlist {
         summary,
         smart: None,
@@ -271,4 +288,85 @@ pub async fn page(
         rule_artists: Vec::new(),
         tracks,
     })
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, utoipa::ToSchema)]
+#[schema(as = PlaylistUnavailable)]
+pub struct Unavailable {
+    /// True if the catalog record has been purged. Otherwise the recording may return.
+    pub removed: bool,
+    pub title: Option<String>,
+    pub artist: Option<String>,
+}
+
+/// Owner-only diagnostics. Check access and read the page in one snapshot.
+pub async fn unavailable(
+    db: &Db,
+    user: i64,
+    id: i64,
+    offset: i64,
+    limit: i64,
+) -> Result<Vec<Entry>, Error> {
+    if offset < 0 || !(1..=500).contains(&limit) {
+        return Err(Error::Invalid(
+            "offset is 0 or more, limit goes from 1 to 500",
+        ));
+    }
+    let mut tx = db.read().begin().await?;
+    if super::owned(&mut tx, user, id).await?.smart {
+        return Err(Error::Invalid("expected a manual playlist"));
+    }
+    let rows = entries(&mut tx, user, id, true, offset, limit).await?;
+    tx.commit().await?;
+    Ok(rows)
+}
+
+async fn entries(
+    conn: &mut sqlx::SqliteConnection,
+    user: i64,
+    id: i64,
+    missing_only: bool,
+    offset: i64,
+    limit: i64,
+) -> Result<Vec<Entry>, Error> {
+    let rows = sqlx::query!(
+        r#"SELECT pt.id AS "entry_id!", pt.position, pt.track_id, pt.added_at,
+           t.id IS NULL AS "removed!: bool",
+           (t.id IS NULL OR t.missing_since IS NOT NULL) AS "unavailable!: bool",
+           CASE WHEN t.id IS NULL THEN pt.last_title
+                WHEN t.missing_since IS NOT NULL THEN t.title END AS "title?: String",
+           CASE WHEN t.id IS NULL THEN pt.last_artist
+                WHEN t.missing_since IS NOT NULL THEN (
+                  SELECT group_concat(a.name, ', ' ORDER BY ta.position, a.id)
+                  FROM track_artists ta JOIN artists a ON a.id = ta.artist_id
+                  WHERE ta.track_id = pt.track_id
+                ) END AS "artist?: String"
+           FROM playlist_tracks pt JOIN playlists p ON p.id=pt.playlist_id
+           LEFT JOIN tracks t ON t.id=pt.track_id
+           WHERE pt.playlist_id=? AND (p.owner_id=? OR p.shared=1)
+           AND (NOT ? OR t.id IS NULL OR t.missing_since IS NOT NULL)
+           ORDER BY pt.position LIMIT ? OFFSET ?"#,
+        id,
+        user,
+        missing_only,
+        limit,
+        offset
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| Entry {
+            entry_id: Some(r.entry_id),
+            position: r.position,
+            track_id: r.track_id,
+            added_at: r.added_at,
+            track: None,
+            unavailable: r.unavailable.then_some(Unavailable {
+                removed: r.removed,
+                title: r.title,
+                artist: r.artist,
+            }),
+        })
+        .collect())
 }

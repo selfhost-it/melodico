@@ -9,6 +9,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use melodico_core::ai::usage::Limits;
+use melodico_core::db::Db;
 use melodico_core::events::Audience;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -25,6 +26,7 @@ pub(crate) struct Settings {
     pub backup: Backup,
     pub deezer: Deezer,
     pub openlibrary: OpenLibrary,
+    pub lyrics: LyricsSettings,
     pub radio: Radio,
     /// The daily limits of the AI functions.
     pub ai: Limits,
@@ -70,6 +72,43 @@ pub(crate) struct Deezer {
     pub enabled: bool,
 }
 
+/// LRCLIB retrieval is opt-in. Local lyrics remain available in every mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LyricsSettings {
+    pub mode: LyricsMode,
+    pub storage: LyricsStorage,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum LyricsMode {
+    #[default]
+    Off,
+    OnDemand,
+    Automatic,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum LyricsStorage {
+    #[default]
+    Data,
+    Album,
+    External,
+}
+
+const LYRICS: &str = "lyrics";
+
+/// Missing or malformed settings cannot enable external requests or writing to the library.
+pub(crate) async fn lyrics(db: &Db) -> Result<LyricsSettings, ApiError> {
+    Ok(melodico_core::settings::value(db, LYRICS)
+        .await
+        .map_err(ApiError::internal)?
+        .and_then(|value| serde_json::from_str(&value).ok())
+        .unwrap_or_default())
+}
+
 /// The weekly update of the radio catalog.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -102,6 +141,7 @@ pub(crate) struct Change {
     pub backup: Option<Backup>,
     pub deezer: Option<Deezer>,
     pub openlibrary: Option<OpenLibrary>,
+    pub lyrics: Option<LyricsSettings>,
     pub radio: Option<Radio>,
     pub ai: Option<Limits>,
 }
@@ -118,10 +158,7 @@ pub(crate) async fn get(
     _: RequireAdmin,
     State(state): State<AppState>,
 ) -> Result<Json<Settings>, ApiError> {
-    store::load(&state.db)
-        .await
-        .map(Json)
-        .map_err(ApiError::internal)
+    store::load(&state.db).await.map(Json)
 }
 
 /// `PUT /api/admin/settings`: saves the sections given, then sends `settings.changed` with their
@@ -139,6 +176,17 @@ pub(crate) async fn put(
     State(state): State<AppState>,
     Json(change): Json<Change>,
 ) -> Result<Json<Settings>, ApiError> {
+    if change
+        .lyrics
+        .is_some_and(|s| s.storage == LyricsStorage::External)
+        && state.lyrics_dir.is_none()
+    {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_request",
+            "lyrics.storage: configure lyrics_dir before choosing external storage",
+        ));
+    }
     let values = store::values(&change)
         .map_err(|e| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "invalid_request", e))?;
     melodico_core::settings::save(&state.db, &values)
@@ -149,6 +197,7 @@ pub(crate) async fn put(
         ("backup", change.backup.is_some()),
         ("deezer", change.deezer.is_some()),
         ("openlibrary", change.openlibrary.is_some()),
+        (LYRICS, change.lyrics.is_some()),
         ("radio", change.radio.is_some()),
         ("ai", change.ai.is_some()),
     ]
@@ -160,10 +209,7 @@ pub(crate) async fn put(
         Audience::All,
         &json!({ "sections": sections }),
     );
-    store::load(&state.db)
-        .await
-        .map(Json)
-        .map_err(ApiError::internal)
+    store::load(&state.db).await.map(Json)
 }
 
 #[cfg(test)]

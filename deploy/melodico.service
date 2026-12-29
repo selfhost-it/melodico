@@ -1,11 +1,13 @@
 # An example systemd unit for the melodico binary; the NixOS module writes its own.
 # Use deploy/install.sh (docs/deployment/linux.md) or install manually as root:
-# 1. useradd --system --user-group --shell /usr/sbin/nologin --home-dir /var/lib/melodico melodico
-# 2. /etc/melodico/melodico.toml: the settings without secrets (melodico.toml.example), with
+# 1. Install the binary as /usr/local/bin/melodico (0755) and create /etc/melodico (0755).
+# 2. useradd --system --user-group --shell /usr/sbin/nologin --home-dir /var/lib/melodico melodico
+# 3. /etc/melodico/melodico.toml: the settings without secrets (melodico.toml.example), with
 #    data_dir = "/var/lib/melodico".
-# 3. /etc/melodico/melodico.env: the secrets (melodico.env.example), chmod 600, owned by root:
+# 4. /etc/melodico/melodico.env: the secrets (melodico.env.example), chmod 600, owned by root:
 #    systemd reads it before it starts melodico.
-# 4. Copy this file to /etc/systemd/system/melodico.service, then: systemctl enable --now melodico
+# 5. Copy this file to /etc/systemd/system/melodico.service, then run
+#    systemctl daemon-reload && systemctl enable --now melodico
 [Unit]
 Description=melodico music server
 Wants=network-online.target

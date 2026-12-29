@@ -91,7 +91,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Allows the next audiobook scan to apply a confirmed removal. */
+        /** As for music, but only the audiobook guard accepts this approval. */
         post: operations["admin_confirm_audiobook_removal"];
         delete?: never;
         options?: never;
@@ -165,11 +165,125 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * `POST /api/admin/library/confirm-removal`: the next scan marks the tracks missing even if the
-         *     music folder looks unmounted. 204.
-         */
+        /** Confirm a specific refusal and rescan now. With no body, approve the next full music scan. */
         post: operations["admin_confirm_removal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/library/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Counts from the music catalog. The scan status is available separately. */
+        get: operations["admin_library_health"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/library/health/copies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Possible file copies, largest groups first. Paths are fetched only on expansion. */
+        get: operations["admin_library_health_copies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/library/health/copies/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Present tracks in one candidate group. */
+        get: operations["admin_library_health_copy_files"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/library/health/incomplete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_library_incomplete"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/library/health/incomplete/{id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["admin_accept_album_gaps"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/library/health/missing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retained missing tracks, oldest absence first, then by track id. */
+        get: operations["admin_library_health_missing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/library/health/unreadable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Current read issues with the scope of the last successful music scan. */
+        get: operations["admin_library_health_unreadable"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1411,7 +1525,7 @@ export interface paths {
         };
         /**
          * `GET /api/library/scan`: the scan running now, with its progress and counters, and the last
-         *     one that ended.
+         *     one that ended. Admins also get the last full scan and its guard results.
          */
         get: operations["scan_status"];
         put?: never;
@@ -2022,6 +2136,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/playlists/{id}/unavailable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Unavailable positions in an owned manual playlist, in current order. */
+        get: operations["playlists_unavailable"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/plays": {
         parameters: {
             query?: never;
@@ -2533,6 +2664,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tracks/{id}/lyrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["tracks_lyrics"];
+        put?: never;
+        post: operations["tracks_lyrics_fetch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tracks/{id}/stream": {
         parameters: {
             query?: never;
@@ -2585,6 +2732,9 @@ export interface components {
          * @enum {string}
          */
         Accent: "#C6F432" | "#FF6A3D" | "#8C9BFF" | "#2FD3C6";
+        AcceptGaps: {
+            signature: string;
+        };
         AiCosts: {
             /**
              * Format: int64
@@ -2698,6 +2848,15 @@ export interface components {
             track_rating?: number | null;
             /** Format: int64 */
             year?: number | null;
+        };
+        /** @description A range of missing tracks on one disc, or of missing discs if `disc` is null. */
+        AlbumGap: {
+            /** Format: int32 */
+            disc?: number | null;
+            /** Format: int32 */
+            first: number;
+            /** Format: int32 */
+            last: number;
         };
         /** @description A genre of an album. */
         AlbumGenre: {
@@ -3226,6 +3385,16 @@ export interface components {
         Column: "album" | "rating" | "plays" | "last_played" | "genre" | "year" | "added" | "duration" | "quality";
         /** @description The visible columns, each at most once. */
         Columns: components["schemas"]["Column"][];
+        /** @description The scan whose loss the admin reviewed. */
+        ConfirmRemoval: {
+            /** Format: int64 */
+            job_id: number;
+            /**
+             * Format: int64
+             * @description Required for music. The recovery period shown in the dialog.
+             */
+            missing_days?: number | null;
+        };
         /** @description A service and the state of its connection. */
         Connection: {
             /** @description Why the check failed; `null` otherwise. */
@@ -3246,6 +3415,46 @@ export interface components {
         };
         /** @enum {string} */
         ConnectionState: "not_configured" | "ok" | "error";
+        CopyGroup: {
+            /** Format: int64 */
+            files: number;
+            /** Format: int64 */
+            id: number;
+            title: string;
+        };
+        CopyPage: {
+            /**
+             * Format: int64
+             * @description Present files in those groups, across all pages.
+             */
+            files: number;
+            items: components["schemas"]["CopyGroup"][];
+            next?: string | null;
+            /**
+             * Format: int64
+             * @description Groups, across all pages.
+             */
+            total: number;
+        };
+        CopyTrack: {
+            album: string;
+            /** Format: int64 */
+            album_id: number;
+            codec: string;
+            container: string;
+            /** Format: int64 */
+            duration_ms: number;
+            /** Format: int64 */
+            id: number;
+            path?: string | null;
+            title: string;
+        };
+        CopyTracks: {
+            items: components["schemas"]["CopyTrack"][];
+            next?: string | null;
+            /** Format: int64 */
+            total: number;
+        };
         /** @description The prompt of a generated cover, as the user left it. */
         CoverGenerate: {
             /** @description 1 to 2000 characters, without the fixed rules: the server adds them. */
@@ -3393,12 +3602,12 @@ export interface components {
             /** Format: int32 */
             width: number;
         };
-        /** @description A row of the table "Campo | Nei tuoi file | Da Deezer | Risultato". */
+        /** @description A row of the table "Campo | In libreria | Da Deezer | Risultato". */
         DeezerField: {
             /** @description "Da Deezer"; null when Deezer has none. */
             deezer?: string | null;
             field: components["schemas"]["DeezerFieldName"];
-            /** @description "Nei tuoi file": the value of the files, an earlier import aside; null when empty. */
+            /** @description "In libreria": the current value, including any previous import. Null when empty. */
             file?: string | null;
             outcome: components["schemas"]["DeezerOutcome"];
             /** @description "Risultato": the value after the import. */
@@ -3629,6 +3838,8 @@ export interface components {
             audiobooks: boolean;
             /** @description Deezer is on (the setting `deezer.enabled`). */
             deezer: boolean;
+            /** @description Whether starting playback should request lyrics. */
+            lyrics_auto: boolean;
             /** @description Open Library is on (the setting `openlibrary.enabled`). */
             openlibrary: boolean;
             /** @description The radio catalog has stations. */
@@ -3812,6 +4023,52 @@ export interface components {
             /** Format: int64 */
             year?: number | null;
         };
+        IncompleteAlbum: {
+            gaps: components["schemas"]["AlbumGap"][];
+            /** Format: int64 */
+            id: number;
+            /** @description Relative to the music folder, empty for its root, null for an invalid path. */
+            path?: string | null;
+            /** @description Identifies these exact intervals when the administrator acknowledges them. */
+            signature: string;
+            title: string;
+        };
+        IncompletePage: {
+            items: components["schemas"]["IncompleteAlbum"][];
+            next?: string | null;
+            /** Format: int64 */
+            total: number;
+        };
+        /** @enum {string} */
+        IssueCategory: "permission" | "read" | "format" | "name" | "unknown";
+        IssuePage: {
+            items: components["schemas"]["ScanIssue"][];
+            latest?: components["schemas"]["IssueScope"] | null;
+            max_details: number;
+            next?: string | null;
+            /**
+             * Format: int64
+             * @description Retained details across scopes, at most `max_details`.
+             */
+            total: number;
+        };
+        /** @enum {string} */
+        IssuePhase: "walk" | "fingerprint" | "tags";
+        IssueScope: {
+            /** Format: int64 */
+            checked_at: number;
+            /** Format: int64 */
+            folder_count: number;
+            /** @description Null for a full scan, otherwise the first 20 safe folder paths. */
+            folders?: string[] | null;
+            /**
+             * Format: int64
+             * @description All findings of this scope, even those discarded at the storage limit.
+             */
+            found: number;
+            /** @description A complete scan clears this warning when it fits. */
+            truncated: boolean;
+        };
         /**
          * @description What a rating or a favorite is about.
          * @enum {string}
@@ -3843,6 +4100,33 @@ export interface components {
             stations: number;
             /** Format: int64 */
             tracks: number;
+        };
+        LibraryHealth: {
+            /**
+             * Format: int64
+             * @description Groups with at least two present files.
+             */
+            copies: number;
+            /**
+             * Format: int64
+             * @description Total files across those groups.
+             */
+            copy_files: number;
+            /**
+             * Format: int64
+             * @description Albums with unacknowledged gaps.
+             */
+            incomplete: number;
+            /**
+             * Format: int64
+             * @description Tracks marked missing and still retained.
+             */
+            missing: number;
+            /**
+             * Format: int64
+             * @description Unreadable entries and skipped names with retained details.
+             */
+            unreadable: number;
         };
         /** @description The library: the nightly scan, the file watcher, the missing tracks. */
         LibrarySettings: {
@@ -3884,6 +4168,12 @@ export interface components {
             /** Format: int64 */
             tracks: number;
         };
+        /** @description A line with its effective start in milliseconds, or no start throughout a plain text. */
+        Line: {
+            /** Format: int64 */
+            start: number | null;
+            value: string;
+        };
         /** @description The body of a sign-in. */
         Login: {
             password: string;
@@ -3891,6 +4181,27 @@ export interface components {
             remember?: boolean;
             username: string;
         };
+        Lyrics: {
+            can_fetch: boolean;
+            lines: components["schemas"]["Line"][];
+            mode: components["schemas"]["LyricsMode"];
+            source: components["schemas"]["LyricsSource"] | null;
+            status: components["schemas"]["LyricsStatus"];
+            synced: boolean;
+        };
+        /** @enum {string} */
+        LyricsMode: "off" | "on_demand" | "automatic";
+        /** @description LRCLIB retrieval is opt-in. Local lyrics remain available in every mode. */
+        LyricsSettings: {
+            mode: components["schemas"]["LyricsMode"];
+            storage: components["schemas"]["LyricsStorage"];
+        };
+        /** @enum {string} */
+        LyricsSource: "embedded" | "album" | "external" | "lrclib";
+        /** @enum {string} */
+        LyricsStatus: "found" | "missing" | "instrumental" | "unavailable";
+        /** @enum {string} */
+        LyricsStorage: "data" | "album" | "external";
         /**
          * @description The highest quality a user may stream, the column `max_quality`; streaming never goes above it.
          * @enum {string}
@@ -3917,6 +4228,30 @@ export interface components {
             permissions: components["schemas"]["Permission"][];
             role: components["schemas"]["Role"];
             username: string;
+        };
+        MissingPage: {
+            items: components["schemas"]["MissingTrack"][];
+            /** Format: int64 */
+            missing_days: number;
+            next?: string | null;
+            /** Format: int64 */
+            total: number;
+        };
+        MissingTrack: {
+            /**
+             * Format: int64
+             * @description Earliest cleanup time under the current setting, in Unix seconds.
+             */
+            eligible_at: number;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description When the scan first marked the track missing, in Unix seconds.
+             */
+            missing_since: number;
+            /** @description Relative to the music folder, null for an invalid catalog path. */
+            path?: string | null;
         };
         /** @description A mix as the Home shows it. */
         Mix: {
@@ -4488,12 +4823,18 @@ export interface components {
             added_at: number;
             /**
              * Format: int64
+             * @description Stable within the lifetime of a manual playlist entry, independent of position.
+             */
+            entry_id?: number | null;
+            /**
+             * Format: int64
              * @description From 0.
              */
             position: number;
             track?: components["schemas"]["Track"] | null;
             /** Format: int64 */
             track_id: number;
+            unavailable?: components["schemas"]["PlaylistUnavailable"] | null;
         };
         /** @description A move from one position to another. */
         PlaylistMove: {
@@ -4543,9 +4884,20 @@ export interface components {
             track_count: number;
             /**
              * Format: int64
+             * @description Number of unavailable positions, only for the owner of a manual playlist.
+             */
+            unavailable_count?: number | null;
+            /**
+             * Format: int64
              * @description Unix seconds: the last change of its name, description or tracks.
              */
             updated_at: number;
+        };
+        PlaylistUnavailable: {
+            artist?: string | null;
+            /** @description True if the catalog record has been purged. Otherwise the recording may return. */
+            removed: boolean;
+            title?: string | null;
         };
         /** @description The preferences of a user. */
         Prefs: {
@@ -4880,6 +5232,29 @@ export interface components {
              */
             updated_at?: number | null;
         };
+        /** @description A skipped name has only its parent. A null path denotes an unavailable name. */
+        ScanIssue: {
+            category: components["schemas"]["IssueCategory"];
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            observed_at: number;
+            path?: string | null;
+            phase: components["schemas"]["IssuePhase"];
+        };
+        /** @description A scan stopped by the guard: the data of the event [`EVENT`]. */
+        ScanRefusal: {
+            /** @description Tracks present until now. */
+            known: number;
+            /** @description Tracks that would go missing. */
+            missing: number;
+            reason: components["schemas"]["ScanRefusalReason"];
+        };
+        /**
+         * @description Why a scan stopped.
+         * @enum {string}
+         */
+        ScanRefusalReason: "missing" | "empty" | "too_many_missing";
         /** @description What a scan walks: one folder of the music folder ("Riscansiona cartella"), else all. */
         ScanRequest: {
             /** @description Relative to the music folder, `/` between names; empty for the whole music folder. */
@@ -4887,6 +5262,7 @@ export interface components {
         };
         /** @description A scan, as its job row holds it. */
         ScanRun: {
+            audiobooks_refusal?: components["schemas"]["ScanRefusal"] | null;
             /** @description `files`, `files_done`, `albums_added`, `tracks_added`, `tracks_changed`, `tracks_removed`. */
             counters: unknown;
             error?: string | null;
@@ -4894,6 +5270,7 @@ export interface components {
             finished_at?: number | null;
             /** Format: int64 */
             id: number;
+            music_refusal?: components["schemas"]["ScanRefusal"] | null;
             /** @description A scan of some folders: by the file watcher, or of one folder a user asked for. */
             partial: boolean;
             /** Format: int64 */
@@ -4905,7 +5282,22 @@ export interface components {
         };
         /** @description The scan running now and the last one that ended: `GET /api/library/scan`. */
         ScanState: {
+            /** Format: int64 */
+            audiobooks_checked?: number | null;
             last?: components["schemas"]["ScanRun"] | null;
+            last_full?: components["schemas"]["ScanRun"] | null;
+            /**
+             * Format: int64
+             * @description Admin only. Retention for missing music tracks, in days.
+             */
+            missing_days?: number | null;
+            /**
+             * Format: int64
+             * @description Latest successful single-root recheck, independent of the historical full job.
+             */
+            music_checked?: number | null;
+            /** @description Admin only. Latest refusals since the last full scan, newest first (at most two runs). */
+            partial_refusals?: components["schemas"]["ScanRun"][];
             running?: components["schemas"]["ScanRun"] | null;
         };
         SearchAlbum: {
@@ -4977,6 +5369,7 @@ export interface components {
              * @description When the last export ended well, in seconds since 1970; null before the first.
              */
             last_export?: number | null;
+            lyrics_dir?: string | null;
             /** @description `metrics.listen` when `metrics.enabled`; else null. */
             metrics?: string | null;
             music_dir?: components["schemas"]["ServerFolder"] | null;
@@ -5017,6 +5410,7 @@ export interface components {
             backup: components["schemas"]["BackupSettings"];
             deezer: components["schemas"]["DeezerSettings"];
             library: components["schemas"]["LibrarySettings"];
+            lyrics: components["schemas"]["LyricsSettings"];
             openlibrary: components["schemas"]["OpenLibrarySettings"];
             radio: components["schemas"]["RadioSettings"];
         };
@@ -5026,6 +5420,7 @@ export interface components {
             backup?: components["schemas"]["BackupSettings"] | null;
             deezer?: components["schemas"]["DeezerSettings"] | null;
             library?: components["schemas"]["LibrarySettings"] | null;
+            lyrics?: components["schemas"]["LyricsSettings"] | null;
             openlibrary?: components["schemas"]["OpenLibrarySettings"] | null;
             radio?: components["schemas"]["RadioSettings"] | null;
         };
@@ -5504,9 +5899,22 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ConfirmRemoval"] | null;
+            };
+        };
         responses: {
-            /** @description Done */
+            /** @description The full scan started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            /** @description Approved for the next full scan */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -5515,6 +5923,13 @@ export interface operations {
             };
             /** @description No audiobook root configured */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Scan running or refusal out of date */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5654,14 +6069,278 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ConfirmRemoval"] | null;
+            };
+        };
         responses: {
-            /** @description Done */
+            /** @description The full scan started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            /** @description Approved for the next full scan */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Scan running or refusal out of date */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    admin_library_health: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Catalog counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryHealth"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    admin_library_health_copies: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                /** @description Clamped to 1 through 100. The default is the maximum, which is 50 for files within a copy group. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Groups of possible copies */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopyPage"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    admin_library_health_copy_files: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                /** @description Clamped to 1 through 100. The default is the maximum, which is 50 for files within a copy group. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Group representative */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Files in a group */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopyTracks"];
+                };
+            };
+            /** @description The group no longer exists */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    admin_library_incomplete: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                /** @description Clamped to 1 through 100. The default is the maximum, which is 50 for files within a copy group. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Albums with unacknowledged gaps */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncompletePage"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    admin_accept_album_gaps: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptGaps"];
+            };
+        };
+        responses: {
+            /** @description Gaps accepted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Report changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    admin_library_health_missing: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                /** @description Clamped to 1 through 100. The default is the maximum, which is 50 for files within a copy group. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Missing tracks */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MissingPage"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    admin_library_health_unreadable: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                /** @description Clamped to 1 through 100. The default is the maximum, which is 50 for files within a copy group. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read issues */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuePage"];
+                };
             };
             /** @description An error: 4xx or 5xx, with its code */
             default: {
@@ -9457,6 +10136,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The suggestion timed out */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description An error: 4xx or 5xx, with its code */
             default: {
                 headers: {
@@ -9790,6 +10476,53 @@ export interface operations {
         responses: {
             /** @description Done */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    playlists_unavailable: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaylistEntry"][];
+                };
+            };
+            /** @description Not the owner of the shared playlist */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such visible playlist */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10827,6 +11560,97 @@ export interface operations {
             };
             /** @description The range is outside the file */
             416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    tracks_lyrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lyrics"];
+                };
+            };
+            /** @description Music access required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing track */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    tracks_lyrics_fetch: {
+        parameters: {
+            query?: {
+                /** @description Set only for automatic lookups when playback starts. Omit for a deliberate user action. */
+                trigger?: "play";
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lyrics"];
+                };
+            };
+            /** @description Music access required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing track */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

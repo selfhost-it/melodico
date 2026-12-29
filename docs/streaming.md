@@ -1,12 +1,12 @@
 # Streaming
 
 How the tracks of the music library reach the player, and how users download them. This page covers
-the original files, transcoding with ffmpeg, the quality policy downloads
- and the audio engine of the web player.
+the original files, transcoding with ffmpeg, the quality policy, downloads
+and the audio engine of the web player.
 
 ## Original files
 
-`GET /api/tracks/{id}/stream` sends the file of the track as it is on disk. The route is declared in
+`GET /api/tracks/{id}/stream` can send the file of the track as it is on disk. The route is declared in
 `crates/melodico-server/src/routes/library.rs`, the handler is
 `crates/melodico-server/src/library/stream.rs`, and the ranges, validators and media types are in
 `melodico_media::original`.
@@ -26,7 +26,7 @@ seconds, as the scan read it (`540.000`).
 
 ### Ranges
 
-The answer always carries `Accept-Ranges: bytes`, so the browser can seek.
+The original file carries `Accept-Ranges: bytes`, so the browser can seek.
 
 | Request | Answer |
 | --- | --- |
@@ -99,16 +99,16 @@ At start melodico runs `ffmpeg -version` and `ffprobe -version` (the programs of
 `libmp3lame` and `libopus`. If a program is missing, fails, takes over 10 seconds or lacks an encoder,
 transcoding is off until the next start:
 
-- every track plays as its original file;
+- tracks within the user’s maximum quality play as originals. Others return 503 `transcode_unavailable`.
 - the log has a warning with the reason;
 - `GET /api/server/info` gives `transcoding: false`, so the UI can tell the admin.
 
 ### Profiles
 
-The web player sends `GET /api/tracks/{id}/stream?quality=auto|original|320|128&opus=ogg|webm|none&offset=`:
-`quality` is the highest quality it wants (`auto`, the default, leaves the user's
-maximum), `opus` the container of Opus it plays, which it finds with `canPlayType` (`none`, the
-default, when it plays none). The server decides the profile with the [quality policy](#quality-policy):
+An example request is `GET /api/tracks/{id}/stream?quality=128&opus=ogg&offset=60`.
+`quality` sets the highest quality requested (`auto`, `original`, `320` or `128`). The default, `auto`,
+keeps the user’s maximum. The player uses `canPlayType` to choose an Opus container
+(`opus=ogg` or `opus=webm`, default `none`). The server decides the profile with the [quality policy](#quality-policy):
 the query can only lower the user's maximum quality.
 
 | Profile | ffmpeg encoder and container | `Content-Type` |
@@ -138,10 +138,10 @@ whole track, which the length of a transcode does not tell.
 
 A transcode has no ranges: to seek, the player opens the stream again with `offset`, in seconds from
 the start of the track (`?quality=320&offset=61.5`). ffmpeg gets it as `-ss <offset>` before `-i`, so
-it seeks in the input and the audio starts there, within half a second. An offset that is negative,
-infinite or `NaN` is 422 `invalid_request`; one past the end gives an empty stream. An offset that
+it seeks in the input and the audio starts there, within half a second. For a transcode an offset that is
+negative, infinite or `NaN` is 422 `invalid_request`. One past the end gives an empty stream. An offset that
 is not a number at all (`offset=abc`) is 400 `bad_request`, like another value of `quality`, the
-original file included. The original file ignores a valid `offset`: there the player seeks with
+original file included. The original file ignores a parsed `offset`: there the player seeks with
 `Range`.
 
 The web player and the `timeOffset` of Subsonic (extension `transcodeOffset`) use
@@ -161,8 +161,8 @@ this offset.
   process outlives its client by more than a second.
 - At most `transcode.max_concurrent` transcodes run at once (default: the number of cores). A request
   beyond it waits up to 2 seconds for a slot, then gets 503 `transcode_busy` with `Retry-After: 5`.
-  One user runs half of the slots at most, and 2 at least (a track and the next one, which the web
-  player loads before the end): a request beyond that waits for one of them the same way.
+  The per-user limit is half the configured slots rounded down, with a minimum of two for a
+  track and the next preload. The global limit still applies, even when set to one.
   A `HEAD` request, of the web player or of an app, gets the headers of the transcode without
   ffmpeg and without a slot.
 - If ffmpeg sends nothing for 30 seconds, it is killed and the stream ends with an error.
@@ -425,10 +425,12 @@ Its `Transport` base (`transport.svelte.ts`) manages playback state and controls
     `code` that every error of melodico has, such as the 502 or the plain-text 404 of a proxy while the
     server starts again: it waits `loading` and asks again after 1, 2, 4, 8 and 16 seconds, then every 30,
     and at once when the browser says that the network is back (`online`). There is no last attempt.
-  - 503 `transcode_busy`: it waits the seconds of `Retry-After`.
+  - 503 `transcode_busy` makes the player wait the seconds of `Retry-After`, even if the browser
+    comes back online sooner.
   - A stream: it opens where the music was (a transcode with `offset`).
-  - Any other answer, a second break before the stream plays, or audio that the browser cannot decode: the
-    toast "Brano non riproducibile" and the next track (`onfailed` lets the queue choose it). After an
+  - On any other answer, the player shows "Brano non riproducibile" and advances to the next
+    track (`onfailed` lets the queue choose it). The same happens on a second break before
+    playback or a decoding error if the server responds immediately with a stream. After an
     error of decoding (`MEDIA_ERR_DECODE`) the player asks the server first, as after the others: once it has
     the metadata, Safari gives that error for a lost network too.
 
@@ -481,13 +483,13 @@ preload as `next`.
 - "Riproduci" and "Casuale" wait when only the server knows the tracks (`web/src/lib/player/start.ts`). The
   last gesture wins: the tracks are dropped if the user started something meanwhile, a station or a book
   too, paused the music or pressed one of the two again. If the server does not give them, a toast says so
-  and the music goes on. "Dopo questo brano" and "Aggiungi alla coda" have the same toast.
+  and the music goes on. "Riproduci dopo" and "Aggiungi alla coda" have the same toast.
   Pending additions, including folders, belong to the account that requested them. Signing out
   cancels their requests and the next account sees neither their tracks nor their notifications.
-- "Dopo questo brano" puts tracks right after the current one, "Aggiungi alla coda" at the end, each with
+- "Riproduci dopo" puts tracks right after the current one, "Aggiungi alla coda" at the end, each with
   its toast ("Dopo questo brano: …", "Aggiunto alla coda: …"). Entries can be removed, moved and cleared;
   a track can be in the queue twice.
-- A track the user disabled stays in a list played now but is skipped; "Dopo questo brano" and
+- A track the user disabled stays in a list played now but is skipped; "Riproduci dopo" and
   "Aggiungi alla coda" leave it out. The event `userdata.changed` disables or enables it again in an
   open queue.
 - Shuffle keeps the current track first and mixes all the others after it, the ones already played too
@@ -531,8 +533,8 @@ The server keeps the queue of each user, so another browser or device finds it a
   use HTTP keepalive up to a total of 64 KiB in flight. A larger queue uses a normal request, which
   the browser can cancel if the page closes before delivery.
 - On opening, the saved queue comes back in the order it played, with shuffle off, as only that order is
-  saved. It is paused at its position: nothing loads until Play, but for the `HEAD` that tells a
-  transcode (the stream then opens at its offset). A current track disabled since gives its place to the
+  saved. It is paused at its position. Before Play, only a nonzero position needs a `HEAD` to
+  identify a transcode (the stream then opens at its offset). A current track disabled since gives its place to the
   next playable one, from its start.
 - Signing out first saves what changed, or the position of a track playing, and waits for the
   saves on their way, so none goes after the session has ended; a save that fails is

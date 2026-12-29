@@ -6,8 +6,8 @@ The apps (Substreamer, Symfonium, Feishin) use the Subsonic 1.16.1 API with the 
 
 ## Connecting an app
 
-1. In the web app, Profile, "Keys for the apps": create a key with the name of the device. The key is
-   shown once.
+1. In the web app, open **Settings › Preferences › Keys for the apps** and create a key with
+   the name of the device. The key is shown once.
 2. In the app, add a Subsonic server (OpenSubsonic where the app offers it) with the address of
    melodico (`public_url`, without `/rest`), the username, and the key as the password.
 3. A user needs the permission `app_access` for keys and access to each library they use.
@@ -22,7 +22,8 @@ token or in clear. The password of the account never works on `/rest`.
   `application/x-www-form-urlencoded` body (the extension `formPost`). The query and the form are read
   together.
 - `/rest` uses no cookie, so it has no CSRF check. Its requests have the 30 s limit and the 1 MiB body
-  limit of the API; `stream` and `download` have no time limit.
+  limit of the API. Reading a form body has both limits even for `stream` and `download`, which
+  otherwise have no API timeout.
 - The logs show the path of a request, never its query or its body, where the apps send their
   credentials.
 
@@ -50,12 +51,12 @@ password and never with a cookie (`crate::subsonic::auth`, which calls `melodico
 - Wrong credentials count towards the limits of the apps, apart from those of the web sign-in: an
   address with too many failures gets HTTP 429 with `Retry-After` and error 0, but a right key always
   passes.
-- Each use records the parameter `c` and the address of the app with the key, shown in the list of the
-  keys and of the devices.
+- The server records the parameter `c` and the address of the app with the key at most once a
+  minute. The lists of keys and devices show this information.
 
 ## Answers
 
-Every answer is a `subsonic-response` with `status` (`ok` or `failed`), `version` `1.16.1`, `type`
+The API envelope is a `subsonic-response` with `status` (`ok` or `failed`), `version` `1.16.1`, `type`
 `melodico`, `serverVersion` (the version of melodico) and `openSubsonic` `true`.
 
 - XML: `text/xml; charset=utf-8`, the namespace `http://subsonic.org/restapi`; scalar fields are
@@ -72,11 +73,12 @@ element, an object is a child element and an array gives one child element per i
 | --- | --- |
 | `ping` | Nothing but the envelope: the sign-in works. |
 | `getLicense` | `license` with `valid` `true`. |
-| `getOpenSubsonicExtensions` | `apiKeyAuthentication`, `formPost`, `indexBasedQueue` and `transcodeOffset`, each in version 1. Public: it needs no sign-in, `c` or `v`. |
+| `getOpenSubsonicExtensions` | `apiKeyAuthentication`, `formPost`, `indexBasedQueue`, `songLyrics` and `transcodeOffset`, each in version 1. Public: it needs no sign-in, `c` or `v`. |
+| `getLyricsBySongId` | Song `id` with music access. `lyricsList.structuredLyrics` holds [local lyrics](lyrics.md) with language `und` and line starts in milliseconds when synced. An empty list means no text is available. No online lookup. |
 | `getMusicFolders` | Only the enabled folders, `1` "Musica" and `2` "Audiolibri". |
 | `getBookmarks`, `createBookmark`, `deleteBookmark` | Read, update or clear audiobook progress ([Audiobooks](#audiobooks)). |
 | `getUser` | The user `username`: one's own, or anyone's for an admin; another user is error 50 for others, an unknown user error 70 for an admin. |
-| `stream` | The track `id` within the user's maximum quality ([Streams and downloads](#streams-and-downloads)). |
+| `stream` | The track or audiobook file `id` within the user's maximum quality ([Streams and downloads](#streams-and-downloads)). |
 | `download` | The original file of the track `id`, or the ZIP of the album `al-…` ([Streams and downloads](#streams-and-downloads)). |
 | `hls.m3u8` | Error 0: HLS is not supported, the apps play with `stream`. |
 | `getCoverArt` | The image of `id` as a JPEG ([Covers](#covers)). |
@@ -109,7 +111,7 @@ element, an object is a child element and an array gives one child element per i
 | `getPlayQueue`, `getPlayQueueByIndex` | `playQueue` or `playQueueByIndex`: the queue of the user, that of the web app ([Queue](#queue)). |
 | `savePlayQueue`, `savePlayQueueByIndex` | Replaces the queue with the songs `id`, the current one (`current` or `currentIndex`) and `position`. |
 | `getScanStatus` | `scanStatus`: `scanning`, and `count`, the files of the running scan, else of the last one ([Scan](#scan)). |
-| `startScan` | Starts a scan of the music folder, unless one runs: the `scanStatus`. |
+| `startScan` | Starts a scan of the configured music and audiobook folders unless one is running. Returns `scanStatus`. |
 | `getInternetRadioStations` | `internetRadioStations`: the favorite stations of the user, then the published personal stations, each with a signed `streamUrl` ([Internet radio](#internet-radio)). |
 | `createInternetRadioStation`, `updateInternetRadioStation`, `deleteInternetRadioStation` | Error 50: the stations are managed in the web app. |
 | any other | Error 0: not supported. |
@@ -121,6 +123,7 @@ returns error 50. Browsing without a folder selection defaults to music.
 
 Use `musicFolderId=2` for `getIndexes`, `getArtists`, `search2`, `search3`, `getAlbumList` or
 `getAlbumList2`. Album lists support newest, alphabeticalByName, alphabeticalByArtist and byGenre.
+Other list types give an empty list for audiobooks. `getMusicDirectory` with `id=2` lists the books.
 The first author groups books like an artist. Open an author with `getArtist` or
 `getMusicDirectory`, a book with `getAlbum` or `getMusicDirectory`. A file appears as one
 song of type `audiobook`, including a whole M4B with internal chapters. Use the file id for
@@ -191,7 +194,7 @@ The roles of `getUser` come from the rights of the user ([permissions.md](permis
 
 ### Lists
 
-The types of `getAlbumList` and `getAlbumList2` (albums with a present track only):
+The music library supports these types of `getAlbumList` and `getAlbumList2` for albums with a present track.
 
 | Type | Order |
 | --- | --- |
@@ -214,7 +217,7 @@ Similar artists are the main artists that share the most genres with the artist.
 those of the artist radio of the mixes ([library-api.md](library-api.md), "Mixes") of the main artist
 of the song, of the album (the one of most of its songs) or of the artist, drawn for the day in UTC,
 as the apps send no time zone; a song is never similar to itself.
-melodico has no biography or notes yet. The images of `getArtistInfo` and `getAlbumInfo` are URLs of
+Music artists and albums have no biography or notes. The images of `getArtistInfo` and `getAlbumInfo` are URLs of
 `getCoverArt` in three sizes (300, 600 and 1200 pixels), signed in with the credentials of the request,
 at `public_url`, else at the `Host` of the request over HTTP. In XML their fields are child elements
 with text, in the order of the schema of Subsonic.
@@ -347,7 +350,8 @@ it signed. Creating, changing or deleting a station from an app is error 50.
 | `ab-42` | Audiobook 42 |
 | `bf-42` | Audiobook file 42 |
 
-Any other id, as `42`, `al-` or `xy-1`, names nothing: error 70.
+The audiobook root also accepts `id=2` in `getMusicDirectory`. Unrecognized library ids such as
+`42`, `al-` or `xy-1` give error 70.
 
 ## Streams and downloads
 
@@ -356,16 +360,17 @@ other methods. They share the code of the web player and of the downloads
 ([streaming.md](streaming.md)): ranges, `ETag`, the transcode slots (HTTP 503 with `Retry-After`
 when every slot is taken) and the end of ffmpeg with the app. A `HEAD` of `stream` gives the
 headers without starting a transcode. They have no API timeout: a stream ends when the app leaves or
-the server stops. Both need the music library (else error 50).
+the server stops. Music streams and downloads need the music library. Streaming an audiobook file
+requires Audiobooks instead. Missing library access gives error 50.
 
 `stream` takes:
 
 | Parameter | Meaning |
 | --- | --- |
-| `id` | The track `tr-…`. Required (error 10); a missing or unknown track, or an id of another kind, is error 70. |
+| `id` | The track `tr-…` or audiobook file `bf-…`. Required (error 10); a missing or unknown track, or an id of another kind, is error 70. |
 | `maxBitRate` | The highest bit rate the app wants, in kbit/s; `0` for no limit. Not a number: error 0. |
 | `format` | `mp3`, `opus` (in Ogg) or `raw`, the original file. Any other value, as `flac`, leaves the choice to the server. |
-| `timeOffset` | Where a transcode starts, in seconds (the extension `transcodeOffset`); the original file ignores it, the app seeks there with `Range`. Negative, or not a number: error 0. |
+| `timeOffset` | Where a transcode starts, in seconds (the extension `transcodeOffset`); the original file ignores it, the app seeks there with `Range`. A nonnumeric value or a negative or nonfinite transcode offset gives error 0. |
 | `estimateContentLength` | `true`: a transcode in MP3 has a `Content-Length`, its bit rate times the time left and half a second more, so the end is not cut, and exactly that many bytes, padded with zeros. One in Opus never has it: its bit rate varies and can be twice the nominal one. |
 
 The [quality policy](streaming.md#quality-policy) decides what plays from `maxBitRate` and
@@ -380,11 +385,13 @@ as `GET /api/tracks/{id}/download` sends it, or an album `al-…`, sent as the Z
 ## Covers
 
 `getCoverArt` sends a JPEG (`image/jpeg`, quality 85) of the [image service](images.md), which keeps
-it in its cache on disk. It needs the music library (else error 50).
+it in its cache on disk. Music images need the music library. Book covers need Audiobooks. Missing
+library access gives error 50.
 
 | `id` | Image |
 | --- | --- |
-| `al-…` | The cover the scan chose for the album |
+| `ab-…`, `bf-…` | The current audiobook cover, including any imported cover |
+| `al-…` | The current album cover, including any imported cover |
 | `tr-…` | The cover of the album of the track |
 | `ar-…` | The picture of the artist when it has one (`artists.image_ref` not null, as `coverArt` says): `artists/{image_ref}.jpg` in the [Deezer archive](deezer.md#local-archive), read and never downloaded |
 | `pl-…` | The cover of a playlist the user sees: its collage or the uploaded or generated image chosen for it ([playlists.md](playlists.md#covers)) |
@@ -400,7 +407,7 @@ playlist without a cover or that the user does not see, an unknown id) is error 
 
 ## Errors
 
-An error is an answer with HTTP 200, `status` `failed` and `error` `{code, message}`:
+Subsonic errors normally return HTTP 200 with `status` `failed` and `error` `{code, message}`:
 
 | Code | Meaning |
 | --- | --- |
@@ -435,9 +442,9 @@ Symfonium are not: their suites follow the methods they are known to use.
 ## Known limits
 
 - Audiobook bookmarks represent resume positions. Subsonic has no access to the web notes.
-- No HLS (`hls.m3u8`), no avatars, no biographies or album notes, no lyrics.
-- No podcasts, internet radio stations, shares, chat, jukebox or video, and no user management
-  through `/rest`: these methods are error 0. An app hides or skips them.
+- No HLS (`hls.m3u8`), no avatars, no biographies or album notes. Lyrics use `songLyrics` v1 only.
+- Radio stations are read-only in apps. Changes return error 50.
+- Podcasts, shares, chat, jukebox, video and user management methods return error 0.
 - `stream` transcodes to MP3 or Opus only; the extension `transcoding` (`getTranscodeDecision`,
   `getTranscodeStream`) is not there, so Feishin plays the original file or asks for `format` and
   `maxBitRate` itself.

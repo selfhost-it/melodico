@@ -2,7 +2,7 @@
   import { tick, untrack, type Snippet } from 'svelte';
   import { fitColumns } from './fit';
   import { focusedIndex, nextIndex, tabStop } from './keys';
-  import { rowWindow } from './rows';
+  import { rowWindow, type RowSlot } from './rows';
   import { followList, getPageScroller } from './scroller';
 
   type Column = {
@@ -86,7 +86,20 @@
   let headHeight = $state(0);
   const covered = $derived(page ? page.bar + headHeight : 0);
   // Each row rendered costs a fast scroll its update: a few rows above and below the screen suffice.
-  const visible = $derived(rowWindow(scrollTop - offset, viewport, rowHeight, rows.length, 3));
+  // Private to this table. Only retain slots from the last rendered window.
+  let previous: RowSlot[] = [];
+  const visible = $derived.by(() => {
+    previous = rowWindow(
+      scrollTop - offset,
+      viewport,
+      rowHeight,
+      rows.length,
+      3,
+      previous,
+      untrack(() => active)
+    );
+    return previous;
+  });
 
   const onscroll = () => (scrollTop = scroller!.scrollTop);
   $effect(() => {
@@ -188,10 +201,7 @@
     onscroll={page ? undefined : onscroll}
   >
     <div class="inner" style:height="{rows.length * rowHeight}px">
-      <!-- Keyed by the row modulo the rows rendered: a row that stays on screen keeps its DOM, and a row
-           that comes on screen takes the DOM of one that left instead of new DOM. This keeps a fast scroll
-           of heavy rows within a frame. -->
-      {#each visible as r (r.index % visible.length)}
+      {#each visible as r (r.key)}
         {@const row = rows.at(r.index)!}
         <div
           role="row"

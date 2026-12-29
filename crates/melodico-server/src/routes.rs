@@ -10,6 +10,7 @@ use axum::routing::{MethodFilter, MethodRouter, on};
 use melodico_core::access::{Library, Permission};
 
 mod audiobooks;
+mod health;
 mod library;
 mod playlists;
 
@@ -139,6 +140,7 @@ pub fn table() -> Vec<Route> {
         ),
     ];
     table.extend(admin_routes());
+    table.extend(health::routes());
     table.extend(radio_routes());
     table.extend(audiobooks::routes());
     table.extend(library::routes().into_iter().chain(playlists::routes()));

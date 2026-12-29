@@ -89,6 +89,7 @@ pub(crate) struct Suggest {
         (status = 200, description = "OK", body = CoverPrompt),
         (status = 429, description = "A daily limit of the AI is reached"),
         (status = 502, description = "The provider failed"),
+        (status = 504, description = "The suggestion timed out"),
     )
 )]
 pub(crate) async fn prompt(

@@ -27,7 +27,7 @@
     rules: SmartRules;
     shown: number;
     failed: boolean;
-    onmore: () => void;
+    onmore: (limit: number) => void;
   } = $props();
 
   // shortcut: the preview asks for at most 500 tracks (the limit of the API); past them, "Mostra
@@ -112,7 +112,7 @@
         </div>
       {/each}
     </div>
-    {#if more > 0}
+    {#if tracks.length < total}
       <div class="more">
         <p class="note">
           {m.smart_preview_shown({
@@ -120,9 +120,11 @@
             total: formatNumber(total)
           })}
         </p>
-        <button type="button" class="btn btn-secondary" onclick={onmore}>
-          {m.smart_preview_more({ count: more })}
-        </button>
+        {#if more > 0}
+          <button type="button" class="btn btn-secondary" onclick={() => onmore(shown + more)}>
+            {m.smart_preview_more({ count: more })}
+          </button>
+        {/if}
       </div>
     {/if}
   {:else if preview}

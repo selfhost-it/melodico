@@ -4,9 +4,7 @@
 
 use sqlx::SqliteConnection;
 
-/// The setting with the days a missing track is kept.
-pub const MISSING_DAYS: &str = "scan.missing_days";
-const DEFAULT_DAYS: i64 = 365;
+pub use melodico_core::library::health::{MISSING_DAYS, missing_days};
 
 /// Marks the tracks `ids` missing since `now`.
 pub async fn mark_missing(db: &mut SqliteConnection, ids: &[i64], now: i64) -> sqlx::Result<()> {
@@ -20,23 +18,6 @@ pub async fn mark_missing(db: &mut SqliteConnection, ids: &[i64], now: i64) -> s
         .await?;
     }
     Ok(())
-}
-
-/// The days a missing track is kept: the setting, or 365.
-pub async fn missing_days(db: &mut SqliteConnection) -> sqlx::Result<i64> {
-    let value = sqlx::query_scalar!("SELECT value FROM settings WHERE key = ?", MISSING_DAYS)
-        .fetch_optional(&mut *db)
-        .await?;
-    let Some(value) = value else {
-        return Ok(DEFAULT_DAYS);
-    };
-    match value.trim().parse::<i64>() {
-        Ok(days) if days >= 0 => Ok(days),
-        _ => {
-            tracing::warn!(setting = MISSING_DAYS, %value, "invalid setting: {DEFAULT_DAYS} days apply");
-            Ok(DEFAULT_DAYS)
-        }
-    }
 }
 
 /// Deletes the tracks missing for more than `days` days, and returns how many. The tracks `found`

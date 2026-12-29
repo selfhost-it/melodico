@@ -82,6 +82,7 @@ async fn an_admin_sees_the_configuration_and_the_folders() {
             // The music folder of the test app holds nothing.
             "music_dir": { "path": music, "state": "empty" },
             "audiobooks_dir": null,
+            "lyrics_dir": null,
             "data_dir": { "path": data, "state": "readable" },
             "data_used": null,
             "watcher": "starting",
@@ -118,7 +119,7 @@ async fn an_admin_sees_the_configuration_and_the_folders() {
     assert_eq!(theirs["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(
         theirs["features"],
-        json!({ "audiobooks": false, "deezer": true, "openlibrary":true, "radio": false, "ai": false, "ai_cover": false })
+        json!({ "audiobooks": false, "deezer": true, "openlibrary":true, "radio": false, "ai": false, "ai_cover": false, "lyrics_auto": false })
     );
     app.stop().await;
 }

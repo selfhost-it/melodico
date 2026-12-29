@@ -268,3 +268,31 @@ pub(crate) async fn copy(
     state.collages.schedule(copy);
     created(&state, &user, copy).await
 }
+
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct MissingWindow {
+    #[serde(default)]
+    offset: i64,
+    #[serde(default = "page")]
+    limit: i64,
+}
+
+/// Unavailable positions in an owned manual playlist, in current order.
+#[utoipa::path(
+    get, path = "/api/playlists/{id}/unavailable", operation_id = "playlists_unavailable",
+    tag = "playlists", params(("id" = i64, Path), MissingWindow),
+    responses((status = 200, body = Vec<playlists::Entry>),
+              (status = 403, description = "Not the owner of the shared playlist"),
+              (status = 404, description = "No such visible playlist"))
+)]
+pub(crate) async fn unavailable(
+    user: CurrentUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Query(window): Query<MissingWindow>,
+) -> Result<Json<Vec<playlists::Entry>>, ApiError> {
+    Ok(Json(
+        playlists::unavailable(&state.db, user.user_id, id, window.offset, window.limit).await?,
+    ))
+}

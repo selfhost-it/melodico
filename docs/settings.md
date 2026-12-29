@@ -32,9 +32,9 @@ the corresponding `MELODICO_*` environment variables, then restart melodico
 | `POST /api/admin/restore` | Admins | Start a [restore](backup.md#restore) with `{"file":"melodico-20261218-0400.db"}`. Returns 202 with `job_id`, 422 for an invalid name, 404 for an unavailable backup or 409 while a restore or backup runs |
 | `GET /api/server/info` | Everyone | What the sign-in page needs, the version included; once signed in the features on; for an admin, the server (below) |
 
-A `PUT` holds one or more sections, each whole; the sections left out stay as they are. An unknown key,
+A `PUT` saves each supplied section as a whole. The sections left out stay as they are. An unknown key,
 a missing field or a value out of range is a 422 `invalid_request` whose message names the field, and
-nothing is saved. Then every signed-in user receives `settings.changed` with
+nothing is saved. After a successful save, every signed-in user receives `settings.changed` with
 `{"sections": ["library", …]}`.
 
 | Section | Field | Values | Default | Key in `settings` |
@@ -46,6 +46,7 @@ nothing is saved. Then every signed-in user receives `settings.changed` with
 | | `keep` | 1 to 365 | 7 | `backup.keep` |
 | `deezer` | `enabled` | `true` or `false` | `true` | `deezer.enabled` |
 | `openlibrary` | `enabled` | `true` or `false` | `true` | `openlibrary.enabled` |
+| `lyrics` | `mode`, `storage` | `off`, `on_demand` or `automatic` and `data`, `album` or `external` | `off`, `data` | `lyrics` |
 | `radio` | `weekday`, `time` | `monday` … `sunday`, `HH:MM` | `sunday`, `05:00` | `schedule.radio` |
 | `ai` | `user_text`, `user_images`, `server_text`, `server_images` | 0 to 100 000 calls a day | 50, 10, 500, 100 | `ai.limits` |
 
@@ -92,8 +93,9 @@ and stays disabled while the request runs. If the browser finds an invalid value
 edits, focuses the first invalid field and shows the allowed range. If the request fails, the form
 returns to the values from the server.
 
-- **Library** shows both folder paths and their state. Scan now starts a scan. The card shows the
-  percentage while it runs, then the result, including a refusal when a mount appears empty. Set the
+- **Library** shows both folder paths and their state. **Scan now** starts a full scan. The card shows the
+  current progress alongside the time and result of the last full scan, including the reason a scan
+  stopped to protect a folder. A partial scan leaves that result in place, even after a restart. Set the
   nightly scan time, whether to watch for changes after restart and the number of days (0–3650)
   before deleting missing tracks. The current watcher state appears below the switch.
 - **Backup** shows the last successful backup. Set the backup time and number of copies to keep (1–365).
@@ -113,12 +115,30 @@ the relative path. Old `/folders/…` links redirect to Music, or to Audiobooks 
 
 AI and services includes [AI](#ai) and the following controls:
 
+- **[Song lyrics](lyrics.md)** sets when to look up missing lyrics and where to save new imports.
+  External storage requires a configured `lyrics_dir`.
 - **Monitoring** shows the local settings for Deezer and Open Library alongside the
   [connections](#connections) to Authentik and the AI providers. Checking the connections never
   contacts either metadata provider.
 - **Metadata providers** saves each switch immediately and updates Monitoring. Deezer supplies
   music metadata and covers. [Open Library](openlibrary.md) supplies audiobook metadata and author
   photos. Both work without a key. melodico is independent of both services.
+
+### When a scan stops to protect a folder
+
+The warning for admins lists the number of missing tracks or audiobook files and the previous total.
+Check the drive and mount first. If the folder cannot be read, the warning gives the number of items
+that could not be checked. Restore access and choose **Scan now** to try again.
+
+If you removed the files yourself, choose **I removed them** for that folder. The dialog shows the
+affected count. **Cancel** has focus and Escape also closes the dialog. **Confirm and scan** starts
+one full scan and approves the removal only for that folder and that scan. If another full scan has
+already replaced the warning, review the new result before trying again.
+
+Restore missing tracks and scan again within the [recovery period](scan.md#missing-tracks) shown in
+the dialog to keep their data. With zero days, the scan can delete missing track records immediately.
+The warning for audiobooks counts files. Books with no remaining files disappear from lists and can
+return on a later scan without a time limit.
 
 ## Server information
 
@@ -131,10 +151,11 @@ AI and services includes [AI](#ai) and the following controls:
 
 A signed-in user also gets, null before sign-in so that a stranger cannot tell which features are on:
 
-- `features`: `deezer` and `openlibrary` (the settings), `radio` (the catalog has stations), `ai` (a provider is
+- `features`: `audiobooks` (an audiobook directory is configured, independent of user access),
+  `lyrics_auto` (look up lyrics on playback), `deezer` and `openlibrary` (the settings), `radio` (the catalog has stations), `ai` (a provider is
   configured and its costs are accepted), `ai_cover` (`cover_image` has such a provider).
 
-An admin also gets `admin` (null for everyone else):
+An admin also gets `admin` (null for everyone else), including the optional `lyrics_dir`.
 
 | Field | What it is |
 | --- | --- |
@@ -152,9 +173,9 @@ An admin also gets `admin` (null for everyone else):
 
 ## Connections
 
-Credentials live in the environment of the server, usually an environment file, never in the web app
+The server reads credentials from environment variables or files. They stay out of the web app
 ([configuration.md](configuration.md#secrets)).
-`GET /api/admin/connections`, for admins only (anyone else gets 403 `forbidden`), checks each service when
+`GET /api/admin/connections`, for admins only (401 without a session, 403 `forbidden` for other users), checks each service when
 it is asked and answers a list:
 
 ```json

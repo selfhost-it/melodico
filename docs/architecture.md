@@ -5,14 +5,15 @@ web app and two APIs: REST (`/api`) for the web app and Subsonic/OpenSubsonic (`
 apps (Substreamer, Symfonium, Feishin).
 ## Components
 
-The Cargo workspace has five crates; `melodico-server` builds the final binary.
+The Cargo workspace has five application crates and a tool for synthetic libraries.
+`melodico-server` builds the final binary.
 
 | Crate | Responsibility |
 | --- | --- |
 | `melodico-core` | Configuration, errors, database (SQLite, migrations), domain model, encryption of stored secrets, background jobs and events |
 | `melodico-scanner` | Scanning of the music and audiobook folders, tag reading (lofty, symphonia), file identity |
 | `melodico-media` | Streaming of original files, ffmpeg transcoding, image handling, radio stream proxy |
-| `melodico-providers` | Clients for external services: Deezer, Open Library, radio-browser, AI providers |
+| `melodico-providers` | Clients for external services: Deezer, LRCLIB, Open Library, radio-browser, AI providers |
 | `melodico-server` | The `melodico` binary: HTTP server (axum + tokio), REST API, Subsonic API, command line, embedded SPA |
 
 `web/` holds the web app: Svelte 5 with SvelteKit in static SPA mode, TypeScript. It is built with pnpm and
@@ -28,7 +29,7 @@ Subcommands: `serve` (default), `healthcheck`, `version`, `config check`, `opena
 - mounts `/api` (REST), `/rest` (Subsonic), `/healthz` and a static fallback for the SPA;
 - serves the embedded SPA (`crates/melodico-server/src/spa.rs`): its files under `/_app/immutable/` with
   `Cache-Control: public, max-age=31536000, immutable`, other files with `no-cache`, and `index.html`
-  (`no-cache`) for every other path outside `/api`, `/rest` and `/healthz`. A missing file under `/_app/`
+  (`no-cache`) for every other path outside `/api`, `/rest`, `/healthz` and `/metrics`. A missing file under `/_app/`
   is a 404; a method other than `GET` and `HEAD` on a page is a 405;
 - exposes `GET /api/openapi.json`; the typed TypeScript client of the SPA is generated from this schema;
 - pushes real-time events to the SPA over SSE (`GET /api/events`);
@@ -48,7 +49,7 @@ Every route shares one middleware stack (`crates/melodico-server/src/layers.rs`)
 - the metrics: each request counted and timed by its route template, never by its path;
 - gzip only for JSON, HTML, JavaScript and CSS, never for audio or images;
 - a panic in a handler becomes a 500 response and the server goes on;
-- request bodies up to 1 MiB and API requests up to 30 s; routes that need more (uploads, streams) are
+- request bodies up to 1 MiB and API requests up to 30 s; routes that need more (uploads, streams, waveforms and image generation) are
   added after those layers, in `melodico_server::router`, with limits of their own.
 
 Errors of `/api` are JSON: `{ "error": { "code": "...", "message": "..." } }`. The UI keys on `code`, which
@@ -66,7 +67,7 @@ Subsonic format, XML or JSON, and its XML errors are not rewritten ([subsonic.md
 ## Data flow
 
 ```
-music_dir / audiobooks_dir          (read-only; never modified)
+music_dir / audiobooks_dir          (read-only by default, optional new lyrics files)
         |
         v
   melodico-scanner  --- tags, file fingerprint, folder rules --->  SQLite (melodico.db)
@@ -90,9 +91,10 @@ music_dir / audiobooks_dir          (read-only; never modified)
    - an album has one main artist: `ALBUMARTIST`, else the most frequent main artist if it covers at least
      half of the tracks, else "Various Artists" ("Artisti vari"); guests never create another album;
    - genres are tags: the first is the main one; search, filters and rules consider all of them;
-   - a moved or renamed file keeps its identity (ratings, plays, playlists, Deezer data stay attached);
-   - if the music folder is missing, empty or more than 25% of known tracks vanish, the scan changes nothing
-     and warns the admin.
+   - a matched move or rename preserves ratings, plays, playlists and Deezer data. Missing tracks
+     are kept for 365 days by default, then eligible for cleanup on a full scan ([scan.md](scan.md)).
+   - the scan guard warns the admin when the music folder is missing or empty, or more than 25% of
+     known tracks would disappear. An admin can confirm a deliberate removal for one full scan of a readable folder.
 2. **Database.** Values read from files are kept separate from values imported from Deezer, so
    "Undo Deezer import" ("Annulla importazione Deezer") can always undo an import.
 3. **API.** REST and Subsonic read the same database and apply the same authorization (role,
@@ -102,10 +104,12 @@ music_dir / audiobooks_dir          (read-only; never modified)
    (MP3 128 if the client does not support Opus). Seeking on transcoded streams uses an offset.
    Originals are sent with `Range` support ([streaming.md](streaming.md)). Users with the permission
    download the originals, an album as a ZIP written while it is sent
-   ([streaming.md](streaming.md#downloads)).
+   ([streaming.md](streaming.md#downloads)). The music panel requests a [waveform](streaming.md#track-waveforms)
+   calculated from the original audio. On a network interruption, the web player waits and retries
+   from the saved position.
 5. **Clients.** The SPA uses the typed REST client and SSE. Subsonic apps use `/rest` with per-device keys.
 
-Scans, imports, radio catalog updates and backups run as observable, cancellable jobs; only one job of each
+Scans, radio catalog updates, backups, restores and exports run as observable, cancellable jobs; only one job of each
 kind runs at a time.
 
 ### Jobs
@@ -186,11 +190,12 @@ Three kinds of storage, each with one purpose.
 
 | Where | What | Who writes |
 | --- | --- | --- |
-| `melodico.toml` | Startup settings: `listen`, `public_url`, directories, `trusted_proxies`, `home_networks`, `master_key_file`, ffmpeg paths, `oidc.*`, `initial_admin.*`, `metrics.*`, `log.*`. Never a secret | The operator only. melodico never rewrites it (NixOS mounts it read-only) |
+| `melodico.toml` | Startup settings: `listen`, `public_url`, directories, `trusted_proxies`, `home_networks`, `master_key_file`, ffmpeg paths, `transcode.*`, `images.*`, `subsonic.*`, `jobs.*`, provider settings, `oidc.*`, `initial_admin.*`, `metrics.*`, `log.*`. Never a secret | The operator only. melodico never rewrites it (NixOS mounts it read-only) |
 | `MELODICO_*` env vars | Override any key of the TOML (nesting with `__`), and give the secrets, usually from an environment file | The operator |
 | SQLite (`{data_dir}/melodico.db`) | Library, users, sessions, per-user data, playlists, jobs, and the settings editable from the UI (`settings` table, [settings.md](settings.md)) | melodico |
 | Files in `data_dir` | Deezer and Open Library data, radio catalog, image cache ([images.md](images.md)), playlist covers, author portraits, backups, exports, `secrets/` | melodico |
-| `music_dir`, `audiobooks_dir` | Your files | Nobody: read-only |
+| `music_dir`, `audiobooks_dir` | Your files | Read-only by default. Only new [lyrics files](lyrics.md) may be added beside music with explicit permission |
+| `lyrics_dir` | Optional separate lyrics folder | melodico can create new files when selected |
 
 Precedence of startup settings: defaults, then `melodico.toml`, then `MELODICO_*` (every key:
 [configuration.md](configuration.md)). Secrets (OIDC client secret, initial admin password, master key, AI
@@ -242,15 +247,17 @@ tailnet.
   account password is never accepted on `/rest`.
 - **Secrets at rest.** Subsonic keys are encrypted with AES-256-GCM using a master key: generated at first
   start in `data_dir/secrets/master.key`, given in `MELODICO_MASTER_KEY` or read from `master_key_file`
-  (sops on NixOS, Docker secret). AI provider keys are not stored: they stay in the server's environment. If the key is lost or changed, melodico starts and marks the stored keys
-  "to be re-entered"; music and listening data are unaffected. Secrets never appear in logs, and keys never
-  go back to the browser.
+  (sops on NixOS, Docker secret). An unreadable explicit file or invalid master key stops startup.
+  A different valid master key lets melodico start, but the affected app keys must be replaced.
+  Music and listening data are unaffected. AI provider keys come from the server's environment or files.
+  Server credentials stay out of the browser.
 - **Trusted proxies.** The client IP comes from `X-Forwarded-For` only when the peer is in
   `trusted_proxies` (default: loopback). melodico reads neither `X-Forwarded-Proto` nor
   `X-Forwarded-Host`: `public_url` gives the scheme and host. `home_networks` labels IPs as "home
   network" or "away" (for example `100.64.0.0/10` for a tailnet).
-- **HTTP hardening.** Every response carries a strict CSP (only the site's own scripts, styles, images,
-  media and fonts; no frames, no plugins), `X-Content-Type-Options: nosniff`, `Referrer-Policy:
+- **HTTP hardening.** The main server's CSP defaults to the same origin. It also permits inline styles,
+  `data:` and `blob:` images and `blob:` media. It blocks plugins and prevents other pages from framing
+  the app. Other headers include `X-Content-Type-Options: nosniff`, `Referrer-Policy:
   same-origin`, a `Permissions-Policy` that turns off camera, microphone, location, sensors, payment and
   USB, and `Cross-Origin-Opener-Policy: same-origin` (`crates/melodico-server/src/security.rs`). The CSP of
   `index.html` adds `script-src 'self'` with the SHA-256 of its inline start script, which the server
@@ -275,29 +282,30 @@ tailnet.
 
 ## External services
 
-melodico contacts external services only when a user asks for it. There is no telemetry and no analytics.
+Library enrichment requires a user action. Scheduled radio catalog updates and OIDC discovery at startup can contact external services automatically. There is no telemetry and no analytics.
 [privacy.md](privacy.md) lists every connection and when it happens.
 
 | Service | When | Notes |
 | --- | --- | --- |
+| LRCLIB | Admin enables [lyrics](lyrics.md) on request or on playback | Original tags and duration for missing lyrics only. Results cached in SQLite |
 | Deezer (public API) | A user with the permission searches or imports metadata for an album | Rate limit respected; data and images stored locally; the UI states that melodico is not affiliated with Deezer ([deezer.md](deezer.md)) |
 | Open Library | A user with permission searches, views results, compares or imports book metadata | [Open Library](openlibrary.md) metadata and artwork are kept locally |
-| radio-browser | Weekly catalog update or the "Update" button | Catalog stored locally; never refreshed on page open ([radio.md](radio.md)) |
+| radio-browser | Weekly catalog update or the "Update now" button | Catalog stored locally; never refreshed on page open ([radio.md](radio.md)) |
 | Radio streams | A user plays a station | All streams go through the server: stations do not see the listener's IP; ICY metadata gives "now on air"; no HLS in the MVP |
-| AI providers | A user with the AI permission uses an AI feature | Only if the admin configured a provider; only titles, artists, genres, durations and file names are sent; a generated playlist cover also sends the name and description of the playlist and its prompt |
+| AI providers | A user with the AI permission uses an AI feature | The optional text model receives a draft using the playlist name, description and genres. The image model receives the final prompt with fixed instructions. |
 
 AI text providers: OpenAI-compatible (OpenAI, xAI Grok, Moonshot Kimi, Ollama, Google Gemini through its
 compatible endpoint) and native Anthropic. Image providers: OpenAI and Google only. Keys are server-level, in
-the server's environment, one per provider; the admin confirms the costs when turning on each
+the server's environment or files, one per provider. The admin confirms the costs when turning on each
 provider. Settings checks each configured connection when an admin opens it or presses "Check
-again": the OIDC discovery document, the list of models of an AI provider (free, no data sent). Daily limits per user and per
+again": the OIDC discovery document, the list of models of an AI provider (no library data sent). Daily limits per user and per
 feature (defaults 50 for text, 10 for images) plus a server-wide daily cap; a reached limit blocks the call
 before the provider is contacted. The clients, their structured output and their errors:
 [ai.md](ai.md).
 
 ## Tests
 
-- No test calls a real external service. Deezer, Open Library, radio-browser and AI providers are tested against fake
+- No test calls a real external service. Deezer, LRCLIB, Open Library, radio-browser and AI providers are tested against fake
   servers (for example wiremock) and recorded fixtures. A few public API responses (no key) were recorded
   once by hand and are stored under `tests/fixtures/`. OIDC is tested against a fake provider. No test
   calls a real AI provider.
@@ -306,7 +314,7 @@ before the provider is contacted. The clients, their structured output and their
   libraries of 100k tracks for performance tests.
 - API tests use the harness in `crates/melodico-server/tests/common`: `TestApp::start()` runs the app on a
   random port with a temporary data directory and a reqwest client that keeps cookies; `stop()` shuts it
-  down as SIGTERM does and removes its files. Each test file declares `mod common;`.
+  down as SIGTERM does and removes its files. Tests using the harness declare `mod common;`.
   For same-origin requests, `common::http::send` takes the app, client, method, path and optional JSON
   body. It returns the raw response. `send_json` returns the status and parsed JSON, with `(204, null)`
   for no content. Malformed JSON fails the test. Use `same_origin` to build a binary upload and use the

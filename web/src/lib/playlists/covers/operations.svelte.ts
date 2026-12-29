@@ -85,8 +85,9 @@ export class CoverOperations {
       this.reuse(result.prompt);
       this.suggested = true;
     } catch (e) {
-      if (token === this.#session && !(e instanceof ApiError && e.status === 403))
-        toast(aiErrorMessage(e) ?? m.cover_ai_prompt_failed());
+      if (token !== this.#session || (e instanceof ApiError && e.status === 403)) return;
+      if (e instanceof ApiError && e.status === 504) toast(m.cover_ai_prompt_timeout());
+      else toast(aiErrorMessage(e) ?? m.cover_ai_prompt_failed());
     } finally {
       pending.delete(this.#key);
     }

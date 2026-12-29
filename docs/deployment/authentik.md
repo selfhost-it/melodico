@@ -26,7 +26,7 @@ In the admin interface of Authentik, **Applications → Applications → Create 
 | | Redirect URIs/Origins | step 2 |
 | | Signing key | a certificate, for example `authentik Self-signed Certificate`. The ID tokens are then signed with RS256, and melodico verifies them with the public keys of Authentik |
 | | Subject mode | the default, **Based on the User's hashed ID**. melodico finds users by issuer and subject: changing the mode later makes every user new in melodico |
-| | Include claims in id_token | on. Off, melodico reads the claims from userinfo, one more request at each sign-in |
+| | Include claims in id_token | on. If the ID token lacks an email or name, melodico also asks the provider’s userinfo endpoint when available |
 | | Scopes | step 3 |
 
 ## 2. Redirect URI
@@ -70,8 +70,8 @@ melodico creates no account at a sign-in, and has no registration. For each pers
 creates the account in **Settings › Users**, with the email that the person has in Authentik.
 The admin can correct that email on the user’s card until the account is linked. At the first
 sign-in with Authentik the account is linked to the person, and stays linked whatever the email later.
-A person without an account with that email, or with two of them, stays out: the sign-in page tells
-them to ask the admin.
+The first sign-in needs exactly one unlinked account with that email. With none or more than one,
+the sign-in page tells the person to ask the admin.
 
 Set the role in **Settings › Users**. The groups of Authentik do not change it. A linked
 account keeps its password of melodico, if it has one. With a local password, the admin can
@@ -109,21 +109,23 @@ MELODICO_OIDC__CLIENT_ID=<the Client ID>
 MELODICO_OIDC__CLIENT_SECRET=<the Client Secret>
 ```
 
-Write the values without quotes. The issuer URL is `https://auth.example.org/application/o/<slug>/`. A
-Client ID made only of digits needs quotes to stay text (`'"12345"'`); the generated ones have letters.
+Replace both placeholders with the values from the provider. The issuer URL is `https://auth.example.org/application/o/<slug>/`. A
+Client ID made only of digits needs quotes to stay text. Use `'"12345"'` with systemd or Compose
+and `"12345"` with `docker run --env-file`.
 The client secret never goes in `melodico.toml`: melodico refuses it there. Instead of the variable, the
 secret can stay in a file named by `MELODICO_OIDC__CLIENT_SECRET_FILE` (sops-nix, Docker secrets; on
 NixOS see [nixos.md](nixos.md), "Secrets").
 
-Restart melodico. The log says `OIDC provider found`. While Authentik does not answer, the log has a warning,
-melodico tries again, and the sign-in page shows no Authentik button.
+Apply the environment change with `docker compose up -d` from `deploy/` or
+`sudo systemctl restart melodico` for a systemd service. Until discovery first succeeds,
+melodico logs a warning on failure and retries. The sign-in button appears after discovery,
+when the log says `OIDC provider found`. Restart melodico if Authentik rotates its signing key.
 
 ## Check
 
 1. In melodico, as an admin, open **Settings → AI and services → Monitoring**. The Authentik (OIDC)
    card shows **Active**. **Check again** checks once more, for example after a change
-   in Authentik. The check reads the discovery document of the issuer: Authentik answers and the
-   application exists. It does not try the client secret.
+   in Authentik. The check reads the discovery document of the issuer and its signing keys. It does not try the client secret.
 2. In **Settings › Users**, create a user with the email of a person of Authentik.
 3. The sign-in page shows **Sign in with Authentik**. Sign in as that person: you enter that user, with
    the role you chose. This first sign-in is what proves the client secret.
@@ -135,13 +137,13 @@ melodico tries again, and the sign-in page shows no Authentik button.
 
 | What you see | What to check |
 | --- | --- |
-| Grey card, **Not configured** | No `MELODICO_OIDC__*` variable is in the environment of melodico: the file is not given to Docker, systemd or NixOS. Restart after a change |
-| melodico does not start: ``missing field `issuer_url` `` or ``missing field `client_id` `` | Any `MELODICO_OIDC__*` variable turns OIDC on, and then each one is needed. Set `MELODICO_OIDC__ISSUER_URL` or `MELODICO_OIDC__CLIENT_ID`; a line commented out counts as missing |
+| Grey card, **Not configured** | Check that melodico receives the environment file and that the OIDC settings have values. Apply changes as in step 6 |
+| melodico does not start: ``missing field `issuer_url` `` or ``missing field `client_id` `` | A nonempty `MELODICO_OIDC__*` setting enables OIDC. Set the issuer URL, client ID and client secret (or secret file). Empty variables are ignored |
 | melodico does not start: `oidc needs public_url` | Set `MELODICO_PUBLIC_URL` |
 | melodico does not start: `oidc.client_secret: missing` | Set `MELODICO_OIDC__CLIENT_SECRET` (or its `_FILE`); an empty value counts as missing |
 | melodico does not start: `… not both` | The secret is in the variable and in a file: keep one |
 | **Error**, `cannot reach auth.example.org:443: …` | Authentik is down, or melodico cannot reach it: the host name in `MELODICO_OIDC__ISSUER_URL`, DNS, firewall, a TLS certificate that melodico does not trust |
 | **Error**, `application not found: … (HTTP 404)` | The slug in `MELODICO_OIDC__ISSUER_URL` names no application: copy **OpenID Configuration Issuer** again, with its final `/` |
 | **Error** with another message | The message of the discovery: for example a document whose issuer differs from `MELODICO_OIDC__ISSUER_URL` (a missing final `/`) |
-| "There is no account for this email" for a person who has one | The email of the user in melodico differs from the one in Authentik, two users of melodico have it, or Authentik sends `email_verified` false: step 3. The log of melodico names the reason. To correct the email, or to give one to a user who has none, select the account in **Settings › Users**, choose **Edit email**, then **Save the email** |
+| "There is no account for this email" for a person who has one | The email of the user in melodico differs from the one in Authentik, another unlinked account has it, or Authentik sends `email_verified` false: step 3. The log of melodico names the reason. To correct the email, or to give one to a user who has none, select the account in **Settings › Users**, choose **Edit email**, then **Save the email** |
 | **Active**, but the sign-in ends on the sign-in page with an error | The client secret or the Client ID is wrong, or the redirect URI differs from step 2: compare them with the provider and restart. The log of melodico names the reason |

@@ -62,7 +62,7 @@
   const cells: Cell[] = $derived([
     { kind: 'select', label: m.tracks_col_select(), width: '36px' },
     { kind: 'play', label: m.tracks_col_play(), width: '40px' },
-    { kind: 'title', label: m.tracks_col_title(), width: 'minmax(0, 1.2fr)', min: 120 },
+    { kind: 'title', label: m.tracks_col_title(), width: 'minmax(0, 1.2fr)', min: 108 },
     ...shownColumns(chosen, contribute).map((c) => ({ ...c, kind: c.key, label: c.label() })),
     { kind: 'actions', label: m.tracks_col_actions(), width: '96px' }
   ]);

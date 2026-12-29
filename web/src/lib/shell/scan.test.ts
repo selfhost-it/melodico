@@ -1,10 +1,36 @@
 import { describe, expect, it } from 'vitest';
 import { formatDayTime } from '../i18n/format';
-import { refused, scanView, serverLine, setupScan } from './scan';
+import {
+  lastScan,
+  refused,
+  scanView,
+  scanWarnings,
+  serverLine,
+  setupScan,
+  warningCounts,
+  warningReason
+} from './scan';
 
 const run = { id: 3, partial: false, state: 'running', percent: 10, counters: { albums_added: 1 } };
 
 describe('refused', () => {
+  it('keeps the full refusal after a successful partial scan', () => {
+    const last_full = {
+      ...run,
+      state: 'failed',
+      finished_at: 1_765_100_000,
+      music_refusal: { reason: 'too_many_missing' as const, missing: 4, known: 10 }
+    };
+    const last = { ...run, id: 4, partial: true, state: 'done', finished_at: 1_765_100_100 };
+    const state = { last, last_full };
+    expect(refused(state)).toBe(true);
+    expect(scanView(state)).toEqual({
+      running: false,
+      last: new Date(1_765_100_000_000),
+      ended: 'refused'
+    });
+  });
+
   it('tells a scan stopped on an unmounted folder from other ends', () => {
     const error =
       'the music folder seems empty or not mounted (the folder has no audio file; 0 of 12 tracks missing)';
@@ -13,6 +39,44 @@ describe('refused', () => {
     expect(refused({ last: { ...run, state: 'done' } })).toBe(false);
     expect(refused({})).toBe(false);
     expect(refused(undefined)).toBe(false);
+  });
+});
+
+describe('full scan in Settings', () => {
+  const full = { ...run, finished_at: 1_765_100_000 };
+  const when = formatDayTime(new Date(1_765_100_000_000));
+
+  it('distinguishes no full result, cancellation, failure and success even during another scan', () => {
+    expect(lastScan({ last: { ...full, partial: true, state: 'done' } })).toBe(
+      'Nessuna scansione completa finora'
+    );
+    const last_full = { ...full, state: 'cancelled' };
+    expect(lastScan({ last_full, running: run })).toBe(
+      'Ultima scansione completa annullata · ' + when
+    );
+    expect(scanView({ last_full })).toMatchObject({ ended: 'cancelled' });
+    expect(lastScan({ last_full: { ...full, state: 'failed', error: 'private' } })).toBe(
+      'Ultima scansione completa non riuscita · ' + when + '. Consulta il log del server.'
+    );
+    expect(lastScan({ last_full: { ...full, state: 'done' } })).toBe(
+      'Ultima scansione completa riuscita · ' + when
+    );
+  });
+
+  it('keeps the count and reason of each library separate', () => {
+    const music_refusal = { reason: 'too_many_missing' as const, missing: 400, known: 1000 };
+    const audiobooks_refusal = { reason: 'empty' as const, missing: 3, known: 3 };
+    const last_full = { ...full, state: 'failed', music_refusal, audiobooks_refusal };
+    const warnings = scanWarnings({ last_full });
+    expect(warnings.map(warningReason)).toEqual([
+      'Musica · Manca più di un quarto dei file',
+      'Audiolibri · Cartella senza file audio'
+    ]);
+    expect(warnings.map(warningCounts)).toEqual([
+      'Brani mancanti · 400 su 1.000',
+      'File di audiolibri mancanti · 3 su 3'
+    ]);
+    expect(lastScan({ last_full })).toBe('Ultima scansione completa fermata · ' + when);
   });
 });
 
@@ -66,7 +130,7 @@ describe('serverLine', () => {
       'Server online · scansione non riuscita ' + when
     );
     expect(serverLine(true, { running: false, last, ended: 'refused' })).toBe(
-      'Server online · scansione fermata: cartella vuota o non montata'
+      'Server online · scansione fermata per proteggere la libreria'
     );
   });
 });
@@ -107,4 +171,48 @@ describe('setupScan', () => {
     expect(setupScan({})).toEqual({ state: 'waiting' });
     expect(setupScan(undefined)).toEqual({ state: 'waiting' });
   });
+});
+
+it('keeps watcher warnings separate from the last full result', () => {
+  const last_full = { ...run, state: 'done', finished_at: 1_765_100_000 };
+  const lost = { reason: 'too_many_missing' as const, missing: 4, known: 10 };
+  const last = { ...run, id: 4, partial: true, state: 'failed', music_refusal: lost };
+  const state = { last, last_full };
+  expect(scanView(state)).toMatchObject({ running: false, ended: 'done' });
+  expect(scanWarnings(state)).toEqual([{ library: 'music', refusal: lost, jobId: 4 }]);
+  expect(
+    scanWarnings({ last_full, last: { ...last, music_refusal: null, audiobooks_refusal: lost } })
+  ).toEqual([{ library: 'audiobooks', refusal: lost, jobId: 4 }]);
+});
+
+it('retains both partial refusals after a successful scan of another folder', () => {
+  const full = { ...run, state: 'done' };
+  const lost = { reason: 'too_many_missing' as const, missing: 4, known: 10 };
+  const music = { ...run, id: 4, partial: true, state: 'failed', music_refusal: lost };
+  const books = { ...run, id: 5, partial: true, state: 'failed', audiobooks_refusal: lost };
+  const state = {
+    last_full: full,
+    last: { ...run, id: 6, partial: true, state: 'done' },
+    partial_refusals: [books, music]
+  };
+  expect(scanWarnings(state)).toEqual([
+    { library: 'music', refusal: lost, jobId: 4 },
+    { library: 'audiobooks', refusal: lost, jobId: 5 }
+  ]);
+  expect(scanWarnings(state, false)).toEqual([]);
+});
+
+it('retires only the recovered root from active warnings and preserves the full result', () => {
+  const lost = { reason: 'too_many_missing' as const, missing: 4, known: 10 };
+  const last_full = {
+    ...run,
+    id: 2,
+    state: 'failed',
+    music_refusal: lost,
+    audiobooks_refusal: lost
+  };
+  const state = { last_full, music_checked: 3 };
+  expect(scanWarnings(state).map((w) => w.library)).toEqual(['audiobooks']);
+  expect(scanWarnings({ ...state, audiobooks_checked: 4 })).toEqual([]);
+  expect(scanWarnings(state, false)).toHaveLength(2);
 });

@@ -11,6 +11,8 @@
   import RadioPill from './RadioPill.svelte';
   import { appPlayer } from '../app';
   import { artistsOf, coverOf } from '../now';
+  import { shortcutOf } from '../shortcuts';
+  import { lyricImports } from './lyrics-query.svelte';
   import Panel from './Panel.svelte';
   import RadioPanel from './RadioPanel.svelte';
   import Vinyl from './Vinyl.svelte';
@@ -18,6 +20,7 @@
   const book = appBook();
   const player = appPlayer();
   const engine = player.engine;
+  const lyrics = lyricImports(engine);
   const track = $derived(player.queue.current);
   const artist = $derived(track ? artistsOf(track) : '');
   const radio = appRadio();
@@ -77,6 +80,18 @@
     (opener ?? document.getElementById('main'))?.focus({ preventScroll: true });
   }
 
+  function lyricsKey(event: KeyboardEvent) {
+    if (source !== 'music' || event.repeat || shortcutOf(event) !== 'lyrics') return;
+    if (document.querySelector('[role="dialog"], [role="alertdialog"], .menu')) return;
+    event.preventDefault();
+    if (expanded && lyrics.view.tab === 'lyrics') return close();
+    lyrics.view.tab = 'lyrics';
+    if (!expanded) toggle();
+    void tick().then(() =>
+      wrap?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus()
+    );
+  }
+
   function outside(event: PointerEvent) {
     const target = event.target;
     if (target instanceof Element && !wrap?.contains(target) && !target.closest('.menu'))
@@ -84,6 +99,7 @@
   }
 </script>
 
+<svelte:window onkeydown={lyricsKey} />
 <svelte:document onpointerdown={outside} />
 
 {#if book.detail || station || track}
@@ -130,7 +146,7 @@
       {:else if station}
         <RadioPanel {phase} {player} {station} onclose={() => close()} />
       {:else if track}
-        <Panel {phase} {player} {track} onclose={() => close()} />
+        <Panel {phase} {player} {track} {lyrics} onclose={() => close()} />
       {/if}
     {/if}
   </div>

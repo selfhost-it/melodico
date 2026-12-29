@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\",\n                  triggered_by = 'watcher' OR triggered_by LIKE '%:folder' AS \"partial!: bool\",\n                  state, progress,\n                  counters, error, started_at, finished_at\n           FROM jobs WHERE id IN (\n               SELECT max(id) FROM jobs WHERE kind = 'scan' AND state = 'running'\n               UNION\n               SELECT max(id) FROM jobs\n               WHERE kind = 'scan' AND state IN ('done', 'failed', 'cancelled'))",
+  "query": "SELECT id AS \"id!\",\n                  triggered_by = 'watcher' OR triggered_by LIKE '%:folder' AS \"partial!: bool\",\n                  state, progress,\n                  counters, error, started_at, finished_at, scan_refusals\n           FROM jobs WHERE id IN (\n               SELECT max(id) FROM jobs WHERE kind = 'scan' AND state = 'running'\n               UNION\n               SELECT max(id) FROM jobs\n               WHERE kind = 'scan' AND state IN ('done', 'failed', 'cancelled')\n               UNION\n               SELECT max(id) FROM jobs\n               WHERE ?1 AND kind = 'scan' AND state IN ('done', 'failed', 'cancelled')\n                     AND triggered_by <> 'watcher' AND triggered_by NOT LIKE '%:folder'\n               UNION\n               SELECT max(id) FROM jobs\n               WHERE ?1 AND kind = 'scan' AND state = 'failed' AND scan_refusals IS NOT NULL\n                     AND json_type(scan_refusals, '$.music') = 'object'\n               UNION\n               SELECT max(id) FROM jobs\n               WHERE ?1 AND kind = 'scan' AND state = 'failed' AND scan_refusals IS NOT NULL\n                     AND json_type(scan_refusals, '$.audiobooks') = 'object')\n           ORDER BY id DESC",
   "describe": {
     "columns": [
       {
@@ -85,10 +85,21 @@
             "name": "finished_at"
           }
         }
+      },
+      {
+        "name": "scan_refusals",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "scan_refusals"
+          }
+        }
       }
     ],
     "parameters": {
-      "Right": 0
+      "Right": 1
     },
     "nullable": [
       false,
@@ -98,8 +109,9 @@
       false,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "5a8cc85c19be284974b4d3c60783de27ed5893344dd90ba2cac2da0c5f809c26"
+  "hash": "755d36e83c98da28f34aefbe952ab258c1b4766e6ae83536cb19b794c13911fa"
 }

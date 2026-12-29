@@ -75,6 +75,8 @@ pub enum Requirement {
     SignedIn,
     /// An admin.
     Admin,
+    /// An admin with the library enabled.
+    AdminIn(Library),
     /// A user with the permission.
     Permission(Permission),
     /// A user with the library.
@@ -119,9 +121,8 @@ impl Requirement {
         };
         let access = &user.access;
         match self {
-            Requirement::Admin if user.is_admin() => Ok(()),
-            Requirement::Admin => Err(forbidden("forbidden", "only an admin can do this".into())),
             Requirement::Library(l)
+            | Requirement::AdminIn(l)
             | Requirement::ContributorIn(l)
             | Requirement::PermissionIn(_, l)
                 if !access.libraries.contains(l) =>
@@ -130,6 +131,10 @@ impl Requirement {
                     "forbidden_library",
                     format!("the library {} is not enabled for this user", l.as_str()),
                 ))
+            }
+            Requirement::Admin | Requirement::AdminIn(_) if user.is_admin() => Ok(()),
+            Requirement::Admin | Requirement::AdminIn(_) => {
+                Err(forbidden("forbidden", "only an admin can do this".into()))
             }
             Requirement::Permission(p) | Requirement::PermissionIn(p, _)
                 if access.permissions.contains(p) =>

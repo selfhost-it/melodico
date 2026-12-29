@@ -83,8 +83,9 @@
   /** The matches of step 3; without them, the row "Brani" compares the numbers of tracks. */
   let matching: Matching | undefined = $state();
   const rows = $derived(matching ? rowsOf(matching, choices) : []);
+  const sameTitles = $derived(!!matching && allTitlesMatch(matching, rows));
   $effect(() => {
-    direct = !!matching && allTitlesMatch(matching, rows);
+    direct = sameTitles;
     mapping = mappingOf(rows);
   });
 
@@ -166,6 +167,9 @@
         onretry={() => void load(found.id, mode)}
       />
     {:else}
+      {#if !busy && sameTitles && preview?.fields.length && preview.fields.every((row) => row.outcome === 'same')}
+        <p role="status">{m.deezer_up_to_date()}</p>
+      {/if}
       <ComparisonTable
         {preview}
         {busy}

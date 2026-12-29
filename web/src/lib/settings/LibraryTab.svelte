@@ -3,6 +3,7 @@
   import { meQuery } from '../shell/session';
   import PageState from '../shell/PageState.svelte';
   import BackupSection from './BackupSection.svelte';
+  import HealthSummary from './health/HealthSummary.svelte';
   import LibrarySection from './LibrarySection.svelte';
   import { adminServerQuery, settingsQuery } from './settings';
 
@@ -32,6 +33,9 @@
           onrestored={() => restores++}
         />
       {/key}
+      {#if me.isSuccess && me.data.libraries.includes('music')}
+        <HealthSummary />
+      {/if}
       <FoldersCard server={server.data.admin} />
     </div>
   {/if}

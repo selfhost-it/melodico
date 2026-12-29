@@ -26,7 +26,7 @@ answers to these errors (`deezer::Error`):
 | `code 4` (quota exceeded) | `Quota` | Tried again after 2 s, then after 4 s more: 3 attempts at most |
 | `code 800` or HTTP 404 | `NotFound` | No such album, artist or track |
 | Another `code` | `Api` | The code and the message of Deezer |
-| No connection, a timeout, HTTP 5xx | `Unreachable` | The UI shows "Deezer unreachable" |
+| No connection, a timeout, HTTP 5xx | `Unreachable` | The UI shows "Deezer does not answer" |
 | Another HTTP status | `Status` | |
 | A body that is not the JSON expected | `Invalid` | |
 | Setting "Deezer on" off | `Disabled` | Nothing is sent |
@@ -35,8 +35,8 @@ answers to these errors (`deezer::Error`):
 
 `deezer.enabled` in the `settings` table, `true` or `false`; on by default. A missing value counts as
 on. An invalid value, or a setting that cannot be read, counts as off. While it is off, the client sends
-no request. An admin changes it on the Settings page, section "Deezer": the switch "Deezer on" is saved at
-once (`PUT /api/admin/settings`), with the notice that melodico is not affiliated with Deezer
+no new request. An admin changes it under **Settings → AI and services → Metadata providers**.
+The switch "Deezer on" is saved at once (`PUT /api/admin/settings`), with the notice that melodico is not affiliated with Deezer
 ([settings.md](settings.md#the-page)).
 
 ## Endpoints
@@ -81,12 +81,13 @@ Step 1 of the import: `POST /api/albums/{id}/deezer/search` with `{"q": "..."}` 
   their length, so the edition of the files comes first. The best score comes first; between equals, the
   order of Deezer.
 - **Errors.** `502 deezer_unreachable` when Deezer does not answer as it should (the panel shows
-  "Deezer non risponde"); `409 deezer_disabled` while the setting is off. An id of nothing finds nothing.
+  "Deezer non risponde"); `409 deezer_disabled` if a request to Deezer is needed while the setting
+  is off. A lookup by id or link can still use an archived album. An id of nothing finds nothing.
   An album of a search that Deezer sends broken (a track list shorter than its `total`, an unexpected
   body, an error code or status of its own) is left out with a warning in the log; the others still count.
   When no album is left to show and one was left out, as for an id or a link of a broken album, the
   search fails with that error, not "no album found".
-- **Covers.** `GET /api/deezer/albums/{id}/cover?size=` serves the cover of an album the search read, from
+- **Covers.** `GET /api/deezer/albums/{id}/cover?size=128` serves the cover of an album the search read, from
   the archive ([images](images.md)).
 
 The panel "Metadati da Deezer" of the web app (`web/src/lib/deezer`)
@@ -102,7 +103,7 @@ Deezer. "Continua" goes to step 2.
 
 Step 2, "Confronta" (`Review.svelte`), shows the two covers with the switch "Usa la
 copertina di Deezer" (on when Deezer has a cover), the modes "Sostituisci con Deezer" and "Completa solo
-i campi vuoti" with their hint, and the table "Campo | Nei tuoi file | Da Deezer | Risultato" of the
+i campi vuoti" with their hint, and the table "Campo | In libreria | Da Deezer | Risultato" of the
 [preview](#preview); a release date reads in words ("15 marzo 2024"). Choosing a mode asks the server for
 the table again. The mode chosen takes the focus; "Indietro" goes back to the results with the chosen one
 focused, and the choices of the mode and of the cover stay until the panel closes. The row "Brani" gives
@@ -135,28 +136,33 @@ the music library, like the search.
 - **Reads.** The album with its tracks, its artist (`/artist/{id}`) and its cover, through the archive:
   Deezer is asked only for what the archive lacks, so switching the mode asks Deezer nothing.
 - **Table.** One row per field, in this order: `title`, `artist` (of the album), `release_date`,
-  `label`, `genres` and `track_count`. Each row gives `file` ("Nei tuoi file": the value of the
-  files, without an earlier import, which a new import replaces whole; for the date, the year when the
-  files give no date), `deezer` ("Da Deezer"), `result`
-  ("Risultato") and `outcome`. An empty value is null. Genres are the names in alphabetical order,
-  separated by ", "; the date is ISO 8601, as precise as known (Deezer's `0000-00-00` is empty).
-- **Modes.** `replace` ("Sostituisci con Deezer", the default): a value of Deezer replaces the one of
-  the files. `fill` ("Completa solo i campi vuoti"): the values of the files stay and Deezer fills only
-  the empty fields. In both modes:
+  `label`, `genres` and `track_count`. Each row gives `file` ("In libreria", the current value
+  including any previous import), `deezer` ("Da Deezer"), `result` ("Risultato") and `outcome`.
+  An empty value is null. Genres are the names in alphabetical order, separated by ", ".
+  The Deezer column keeps the original spelling. The result uses the library's display name for
+  artists and genres matched by normalized name, just as import does. For example, an existing
+  "POP" genre and Deezer's "Pop" count as the same genre and the result reads "POP".
+  The date is ISO 8601, the year alone if no date is known. Deezer's `0000-00-00` is empty.
+- **Modes.** Each new import replaces all previous overrides. In `replace` mode (default)
+  Deezer values override the tags. In `fill` mode they fill only gaps in the tags. The preview
+  compares that result with what you see in the library now. When switching modes or editions
+  brings a value back from the files, the Result column also shows that value, or "empty".
 
-  | Files | Deezer | `replace` | `fill` |
-  | --- | --- | --- | --- |
-  | Equal values, or both empty | | `same` ("Uguale") | `same` |
-  | Empty | A value | `added` ("Aggiunto") | `added` |
-  | A value | Empty | `kept` ("Resta il tuo") | `kept` |
-  | A value | Another value | `replaced` ("Sostituito") | `kept` |
+  | Change from the library now | Outcome |
+  | --- | --- |
+  | Current value, Deezer and result all agree | `same` ("Uguale") |
+  | Current value stays despite a difference with Deezer | `kept` ("Resta il tuo") |
+  | Empty field gains a value | `added` ("Aggiunto") |
+  | Existing value changes or is removed | `replaced` ("Sostituito") |
 
+  The panel confirms that the metadata is already up to date only after the comparison and
+  matching finish, all fields agree and every file matches a Deezer track by title.
   The number of tracks is the number of files whatever the mode: the import never changes the files,
   so it is `same` or `kept`. Step 3 matches the files with the tracks of Deezer.
 - **Covers.** `file_cover` and `deezer_cover` give the width and the height of the cover the album has
   now and of the cover of Deezer, read from the header of the image; null without one, or when it cannot
   be read or downloaded (a warning in the log). The panel shows
-  the cover of Deezer through `GET /api/deezer/albums/{id}/cover`. Whether the import uses it ("Usa la
+  the cover of Deezer through `GET /api/deezer/albums/{id}/cover?size=256`. Whether the import uses it ("Usa la
   copertina di Deezer") is the choice of the user, sent with the import.
 - **Errors.** `404 not_found` for an album of the library or of Deezer that does not exist;
   `502 deezer_unreachable` and `409 deezer_disabled` as for the search; `422` for a body without
@@ -208,11 +214,11 @@ and the number of files that took a track. It needs `edit_metadata` and the musi
 ([database.md](database.md#library)), which wins over the values of the files in the columns, and a scan
 keeps it.
 
-- **Album.** Each field that the [preview](#preview) shows as `replaced` or `added` in the mode chosen
-  takes the value of Deezer: title, release date (and year), label, genres (the first one the main
-  genre). The artist of Deezer becomes the album artist unless the preview keeps the artist of the files
-  (`kept`); the artist of the library with the same normalized name is reused, and gets
-  `deezer_artist_id` and, if it has none, the Deezer picture (`image_ref`, saved in the
+- **Album.** The album takes the result of the [preview](#preview), calculated from the file tags
+  and the chosen Deezer edition. This includes title, release date (and year), label, genres (the first one the main
+  genre). In `fill` mode, a different artist in the tags takes precedence. When the album takes
+  the artist from Deezer, it reuses a library artist with the same normalized name and sets
+  `deezer_artist_id` and, if the artist lacks a picture, the Deezer picture (`image_ref`, saved in the
   [archive](#local-archive)).
 - **Cover.** With `use_cover`, the Deezer cover from the archive (`cover_source` `deezer`, see
   [scan.md](scan.md#covers)). A cover that cannot be read is logged and the import goes on without it
@@ -251,7 +257,7 @@ name of the artist; other words search again.
   at most 200 characters) answers `{"query", "results": [{"id", "name", "albums"}]}`: the artists of
   `/search/artist` in the order of Deezer, only those with a picture. Each one is saved in the
   [archive](#local-archive) (`find_artists`), so its picture can be shown.
-- `GET /api/deezer/artists/{id}/picture?size=` serves the picture of an artist that a search found, as
+- `GET /api/deezer/artists/{id}/picture?size=128` serves the picture of an artist that a search found, as
   for an album found ([images.md](images.md)).
 - `PUT /api/artists/{id}/image` with `{"deezer_artist_id": 27}` answers 204: the picture, saved in the
   archive, becomes the image of the artist (`image_ref`), which takes the Deezer id too

@@ -9,8 +9,37 @@ describe('rowWindow', () => {
 
   test('shows the rows of the viewport and the overscan on each side', () => {
     expect(indexes(0, 560, 56, 1000, 3)).toEqual([...Array(13).keys()]);
-    expect(rowWindow(5600, 560, 56, 1000, 3)[0]).toEqual({ index: 97, start: 5432 });
+    expect(rowWindow(5600, 560, 56, 1000, 3)[0]).toMatchObject({ index: 97, start: 5432 });
     expect(indexes(5600 + 28, 560, 56, 1000, 0)).toEqual([...Array(11).keys()].map((i) => i + 100));
+  });
+
+  test('keeps focus and click targets stable when scrolling exposes a partial row', () => {
+    const bottom = rowWindow(501 * 56 - 435, 435, 56, 1000, 3);
+    const centered = rowWindow(502.5 * 56 - 435 / 2, 435, 56, 1000, 3, bottom);
+    expect(bottom).toHaveLength(14);
+    expect(centered).toHaveLength(15);
+    for (const window of [bottom, centered]) {
+      expect(new Set(window.map((r) => r.key)).size).toBe(window.length);
+    }
+    const keys = new Map(bottom.map((r) => [r.index, r.key]));
+    for (const row of centered) {
+      if (keys.has(row.index)) expect(row.key).toBe(keys.get(row.index));
+    }
+  });
+
+  test('a one-pixel resize preserves every overlapping row', () => {
+    const top = 499 * 56 + 10;
+    const before = rowWindow(top, 448, 56, 1000, 3);
+    const after = rowWindow(top, 449, 56, 1000, 3, before);
+    expect(after).toEqual(before);
+  });
+
+  test('a jump reuses off-screen rows except for the focused control', () => {
+    const first = rowWindow(0, 560, 56, 1000, 0);
+    const last = rowWindow(990 * 56, 560, 56, 1000, 0, first, 3);
+    const keys = new Set(last.map((r) => r.key));
+    expect(keys.size).toBe(10);
+    for (const row of first) expect(keys.has(row.key)).toBe(row.index !== 3);
   });
 
   test('stops at the ends of the list', () => {

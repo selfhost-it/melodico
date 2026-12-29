@@ -12,11 +12,11 @@ which the snapshots do not contain. The code is in `crates/melodico-core/src/bac
   passes, so a failed backup leaves no file that looks good. Cancelling the job, or stopping melodico,
   interrupts the copy or the check at once and leaves no file. A second backup in the same minute replaces
   the first.
-- melodico keeps the newest 7 snapshots (setting `backup.keep`, a whole number from 1) and deletes the
+- melodico keeps the newest 7 snapshots (setting `backup.keep`, 1 to 365 in Settings) and deletes the
   older ones. The snapshots taken before a migration (`pre-migration-*.db`, see
   [database.md](database.md#migrations)) follow their own rule.
-- If the last backup that ended well is older than 24 hours and a backup time has passed since, for
-  example because melodico was off at 03:30, the backup runs at start.
+- A backup runs at startup if none has ever succeeded or if the last successful one is older than
+  24 hours and a scheduled time has passed since then. A restart after a restore skips this step.
 - An admin takes a snapshot now with `POST /api/admin/backup`: 202 with `{"job_id": …}`, or 409
   `job_running` while a backup runs. The message of the job names the file.
 
@@ -34,8 +34,7 @@ rsync…):
 | Files of melodico | `{data_dir}/deezer/`, `{data_dir}/openlibrary/`, `{data_dir}/playlists/covers/`, `{data_dir}/audiobooks/authors/`, `{data_dir}/radio/`, `{data_dir}/exports/` | Imported Deezer and Open Library data and images, playlist covers, author portraits, the radio catalog, the exports of the users |
 | The configuration | `melodico.toml` and the environment file, or the NixOS configuration | The settings that are not in the database, and the secrets |
 
-`{data_dir}/cache/` needs no backup: melodico builds it again. Your music is yours to back up: melodico
-only reads it.
+`{data_dir}/cache/` needs no backup: melodico builds it again. Back up your music and audiobooks separately. melodico only reads them.
 
 ## Restore
 

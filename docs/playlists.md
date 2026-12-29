@@ -1,21 +1,21 @@
 # Playlists
 
-Each user keeps manual playlists: tracks chosen one by one, in the order the owner gives them.
-The owner edits the playlist. Users with the music library can see shared playlists and save their own
-copies. Admins can also change the cover of a shared playlist. Smart playlists
+Contributors with the music library can create manual playlists and arrange their tracks.
+Anyone with the music library can see shared playlists. Contributors can save their own
+copies. Admins with music access can also change the cover of a shared playlist. Smart playlists
 ([smart-playlists.md](smart-playlists.md)) and covers build on the same tables. The apps read and change them through the Subsonic API
 ([subsonic.md](subsonic.md#playlists)). The queries live in
 `melodico_core::playlists`, the routes in `crates/melodico-server/src/routes/playlists.rs`.
 
 ## Tables
 
-Migrations `0014_playlists`, `0039_playlist_covers` and `0047_playlist_plays` cover these tables.
+Migrations `0014_playlists`, `0039_playlist_covers`, `0047_playlist_plays` and `0057_playlist_unavailable` cover these tables.
 
 | Table | Contents |
 | --- | --- |
 | `playlists` | `owner_id` (`ON DELETE CASCADE` on `users`), `name`, `description`, `kind` (`manual` or `smart`), `shared`, `cover_kind` (`collage`, `upload` or `ai`), `cover_ref`, `cover_hash`, `cover_id`, `rules` (JSON), `sort`, `limit_n`, `created_at`, `updated_at` |
 | `playlist_covers` | Saved uploads and AI images by playlist, with author, file, hash, creation time, original name or generation details |
-| `playlist_tracks` | `playlist_id` (`ON DELETE CASCADE`), `position` (0 to n - 1), `track_id`, `added_at`; a track may come more than once |
+| `playlist_tracks` | `playlist_id` (`ON DELETE CASCADE`), `position` (0 to n - 1), `track_id`, `added_at`, `last_title`, `last_artist`. A track may appear more than once |
 | `playlist_plays` | One row per listener and playlist. Both foreign keys cascade on deletion. `played_at` records the last start in Unix seconds. Clear history removes all rows for the signed-in user. |
 
 - `playlist_tracks.track_id` has no foreign key: a track that leaves the library, missing from the
@@ -28,6 +28,22 @@ Migrations `0014_playlists`, `0039_playlist_covers` and `0047_playlist_plays` co
   at the same time apply one after the other, the last one wins, and the positions never have a gap
   or a double.
 
+## Unavailable tracks
+
+The playlist list includes `unavailable_count` for the owner's manual playlists. It counts
+positions, including duplicates, in the same query as the other totals. A link on the card
+opens the unavailable positions in pages of 50. Select a position to focus the corresponding
+row in the playlist. The interface numbers positions from 1. The API counts from 0.
+
+Each manual row has an `entry_id` that survives reordering. When `track` is null, the
+`unavailable` object shows the title and artist and distinguishes a temporary absence
+(`removed: false`) from a deleted recording (`removed: true`). The database saves those
+names just before deletion. A copy retains them and assigns its own entry IDs. For older
+deletions the fields are null and the app shows that the name is unavailable.
+
+Readers of shared playlists can still see the individual rows. Only the owner can request
+the separate report. The server checks ownership and reads each page in the same transaction.
+
 ## Who does what
 
 | Action | Who |
@@ -35,8 +51,8 @@ Migrations `0014_playlists`, `0039_playlist_covers` and `0047_playlist_plays` co
 | See the list and the page, record a play | A user with the music library: their own playlists and the shared ones |
 | Create, "Salva una copia" | A contributor (admin or user) with the music library; a listener gets 403 `listener_readonly` |
 | Rename, describe, delete, change the tracks | The owner with a contributor role. Another user gets 403 `not_owner` on a shared playlist, 404 `not_found` on one that is not shared |
-| Manage covers and see saved images | The owner or an admin with access to a shared playlist. Other readers see only the chosen cover |
-| Share, or stop sharing (`shared`) | The owner with the permission `share_playlists` ([permissions.md](permissions.md)); without it, 403 `forbidden_permission` |
+| Manage covers and list saved images | The owner with a contributor role or an admin with access to a shared playlist. Other readers see only the chosen cover |
+| Share, or stop sharing (`shared`) | The owner with a contributor role and the permission `share_playlists` ([permissions.md](permissions.md)); without it, 403 `forbidden_permission` |
 
 ## API
 
@@ -45,6 +61,7 @@ Migrations `0014_playlists`, `0039_playlist_covers` and `0047_playlist_plays` co
 | `GET /api/playlists` | | The playlists of the user and the shared ones, the last changed first |
 | `POST /api/playlists` | `{"name", "description"?, "smart"?}` | 201 with the page of the new playlist: manual and empty, or smart with the rules `smart` ([smart-playlists.md](smart-playlists.md)) |
 | `GET /api/playlists/{id}?offset=…&limit=…&random=…` | | The page: the playlist and its tracks in order. A smart playlist is computed now: its tracks from `offset` (default 0), at most `limit` (1 to 500, default 100), and its rules in `smart`. With `random=true`, `limit` tracks drawn from the whole smart playlist instead, in its order |
+| `GET /api/playlists/{id}/unavailable?offset=…&limit=…` | | Unavailable rows of an owned manual playlist in current order. Skip `offset` unavailable rows (default 0), return up to `limit` (1 to 500, default 100). A shared playlist owned by someone else returns 403, a hidden or unknown one returns 404, and a smart playlist returns 422. |
 | `PATCH /api/playlists/{id}` | `{"name"?, "description"?, "shared"?, "smart"?}` | 204; `smart`, the rules, only on a smart playlist (else 422 `invalid_request`) |
 | `DELETE /api/playlists/{id}` | | 204 |
 | `POST /api/playlists/{id}/played` | | 204 on recording the current user's last play. 401 without a session, 404 `not_found` for a missing or invisible playlist. |
@@ -81,7 +98,7 @@ Migrations `0014_playlists`, `0039_playlist_covers` and `0047_playlist_plays` co
 ## Covers
 
 Each playlist has a cover: `cover_kind` says which, `cover_hash` changes with it, so the
-web app asks for `/api/images/playlist/{id}?v=<cover_hash>` and a new cover has a new URL. The files
+web app asks for `/api/images/playlist/{id}?size=256&v=<cover_hash>` and a new cover has a new URL. The files
 are JPEG images of 1024×1024 in `data_dir/playlists/covers/<sha256>.jpg` (`cover_ref`); two
 playlists with the same image share the file.
 

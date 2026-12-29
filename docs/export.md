@@ -67,9 +67,10 @@ The section `users` holds one object per user with `id`, `username`, `display_na
 The password hash is never included.
 
 Never in the export: password hashes, sessions, API keys and tokens, Subsonic passwords, the master key.
-The tables `settings` (server settings, encrypted keys), `ai_cost_acks` and `ai_functions` (AI settings), `ai_usage` (counters of the AI calls), `jobs` (job history), `sessions` (sign-in
-sessions: only secrets), `password_resets` (links to a new password: tokens), `_sqlx_migrations` and the library tables (folders, albums, artists, tracks,
-genres and their links), which a scan rebuilds, hold no user data and stay out.
+The export excludes `settings`, `ai_cost_acks`, `ai_functions`, `ai_usage`, `jobs`, `sessions`,
+`app_keys`, `password_resets`, `_sqlx_migrations` and the request sequences in `queue_save_order`
+and `audiobook_save_order`. It also omits the library, waveforms, book and radio catalogs and
+search indexes. Use a [database backup](backup.md) for a restore.
 
 ## Adding a section
 

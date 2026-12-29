@@ -240,14 +240,43 @@
         "tags": [
           "admin"
         ],
-        "summary": "Allows the next audiobook scan to apply a confirmed removal.",
+        "summary": "As for music, but only the audiobook guard accepts this approval.",
         "operationId": "admin_confirm_audiobook_removal",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ConfirmRemoval"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
+          "202": {
+            "description": "The full scan started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          },
           "204": {
-            "description": "Done"
+            "description": "Approved for the next full scan"
           },
           "404": {
             "description": "No audiobook root configured"
+          },
+          "409": {
+            "description": "Scan running or refusal out of date"
           },
           "default": {
             "description": "An error: 4xx or 5xx, with its code",
@@ -388,11 +417,390 @@
         "tags": [
           "admin"
         ],
-        "summary": "`POST /api/admin/library/confirm-removal`: the next scan marks the tracks missing even if the\nmusic folder looks unmounted. 204.",
+        "summary": "Confirm a specific refusal and rescan now. With no body, approve the next full music scan.",
         "operationId": "admin_confirm_removal",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ConfirmRemoval"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The full scan started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Approved for the next full scan"
+          },
+          "409": {
+            "description": "Scan running or refusal out of date"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/library/health": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Counts from the music catalog. The scan status is available separately.",
+        "operationId": "admin_library_health",
+        "responses": {
+          "200": {
+            "description": "Catalog counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryHealth"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/library/health/copies": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Possible file copies, largest groups first. Paths are fetched only on expansion.",
+        "operationId": "admin_library_health_copies",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Clamped to 1 through 100. The default is the maximum, which is 50 for files within a copy group.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Groups of possible copies",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopyPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/library/health/copies/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Present tracks in one candidate group.",
+        "operationId": "admin_library_health_copy_files",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Group representative",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Clamped to 1 through 100. The default is the maximum, which is 50 for files within a copy group.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Files in a group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopyTracks"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The group no longer exists"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/library/health/incomplete": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_library_incomplete",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Clamped to 1 through 100. The default is the maximum, which is 50 for files within a copy group.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Albums with unacknowledged gaps",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncompletePage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/library/health/incomplete/{id}/accept": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_accept_album_gaps",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptGaps"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {
-            "description": "Done"
+            "description": "Gaps accepted"
+          },
+          "409": {
+            "description": "Report changed"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/library/health/missing": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Retained missing tracks, oldest absence first, then by track id.",
+        "operationId": "admin_library_health_missing",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Clamped to 1 through 100. The default is the maximum, which is 50 for files within a copy group.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Missing tracks",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissingPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/library/health/unreadable": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Current read issues with the scope of the last successful music scan.",
+        "operationId": "admin_library_health_unreadable",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Clamped to 1 through 100. The default is the maximum, which is 50 for files within a copy group.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read issues",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuePage"
+                }
+              }
+            }
           },
           "default": {
             "description": "An error: 4xx or 5xx, with its code",
@@ -4080,7 +4488,7 @@
         "tags": [
           "library"
         ],
-        "summary": "`GET /api/library/scan`: the scan running now, with its progress and counters, and the last\none that ended.",
+        "summary": "`GET /api/library/scan`: the scan running now, with its progress and counters, and the last\none that ended. Admins also get the last full scan and its guard results.",
         "operationId": "scan_status",
         "responses": {
           "200": {
@@ -5386,6 +5794,9 @@
           "502": {
             "description": "The provider failed"
           },
+          "504": {
+            "description": "The suggestion timed out"
+          },
           "default": {
             "description": "An error: 4xx or 5xx, with its code",
             "content": {
@@ -5783,6 +6194,74 @@
         "responses": {
           "204": {
             "description": "Done"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/playlists/{id}/unavailable": {
+      "get": {
+        "tags": [
+          "playlists"
+        ],
+        "summary": "Unavailable positions in an owned manual playlist, in current order.",
+        "operationId": "playlists_unavailable",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PlaylistEntry"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner of the shared playlist"
+          },
+          "404": {
+            "description": "No such visible playlist"
           },
           "default": {
             "description": "An error: 4xx or 5xx, with its code",
@@ -7301,6 +7780,108 @@
         }
       }
     },
+    "/api/tracks/{id}/lyrics": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "tracks_lyrics",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Lyrics"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Music access required"
+          },
+          "404": {
+            "description": "Missing track"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "tracks_lyrics_fetch",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "trigger",
+            "in": "query",
+            "description": "Set only for automatic lookups when playback starts. Omit for a deliberate user action.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "play"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Lyrics"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Music access required"
+          },
+          "404": {
+            "description": "Missing track"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tracks/{id}/stream": {
       "get": {
         "tags": [
@@ -7464,6 +8045,18 @@
           "#8C9BFF",
           "#2FD3C6"
         ]
+      },
+      "AcceptGaps": {
+        "type": "object",
+        "required": [
+          "signature"
+        ],
+        "properties": {
+          "signature": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "AiCosts": {
         "type": "object",
@@ -7755,6 +8348,34 @@
               "null"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "AlbumGap": {
+        "type": "object",
+        "description": "A range of missing tracks on one disc, or of missing discs if `disc` is null.",
+        "required": [
+          "first",
+          "last"
+        ],
+        "properties": {
+          "disc": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "first": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "last": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           }
         }
       },
@@ -9488,6 +10109,27 @@
         },
         "description": "The visible columns, each at most once."
       },
+      "ConfirmRemoval": {
+        "type": "object",
+        "description": "The scan whose loss the admin reviewed.",
+        "required": [
+          "job_id"
+        ],
+        "properties": {
+          "job_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "missing_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Required for music. The recovery period shown in the dialog."
+          }
+        }
+      },
       "Connection": {
         "type": "object",
         "description": "A service and the state of its connection.",
@@ -9535,6 +10177,128 @@
           "ok",
           "error"
         ]
+      },
+      "CopyGroup": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "CopyPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Present files in those groups, across all pages."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CopyGroup"
+            }
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Groups, across all pages."
+          }
+        }
+      },
+      "CopyTrack": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "album",
+          "album_id",
+          "codec",
+          "container",
+          "duration_ms"
+        ],
+        "properties": {
+          "album": {
+            "type": "string"
+          },
+          "album_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "codec": {
+            "type": "string"
+          },
+          "container": {
+            "type": "string"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "CopyTracks": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CopyTrack"
+            }
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "CoverGenerate": {
         "type": "object",
@@ -9910,7 +10674,7 @@
       },
       "DeezerField": {
         "type": "object",
-        "description": "A row of the table \"Campo | Nei tuoi file | Da Deezer | Risultato\".",
+        "description": "A row of the table \"Campo | In libreria | Da Deezer | Risultato\".",
         "required": [
           "field",
           "outcome"
@@ -9931,7 +10695,7 @@
               "string",
               "null"
             ],
-            "description": "\"Nei tuoi file\": the value of the files, an earlier import aside; null when empty."
+            "description": "\"In libreria\": the current value, including any previous import. Null when empty."
           },
           "outcome": {
             "$ref": "#/components/schemas/DeezerOutcome"
@@ -10193,7 +10957,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/DeezerCoverSize",
-                "description": "\"Copertina nei file\": the cover the album has now; null without one."
+                "description": "\"Copertina in libreria\": the cover the album has now; null without one."
               },
               {
                 "type": "null"
@@ -10509,7 +11273,8 @@
           "openlibrary",
           "radio",
           "ai",
-          "ai_cover"
+          "ai_cover",
+          "lyrics_auto"
         ],
         "properties": {
           "ai": {
@@ -10527,6 +11292,10 @@
           "deezer": {
             "type": "boolean",
             "description": "Deezer is on (the setting `deezer.enabled`)."
+          },
+          "lyrics_auto": {
+            "type": "boolean",
+            "description": "Whether starting playback should request lyrics."
           },
           "openlibrary": {
             "type": "boolean",
@@ -11002,6 +11771,163 @@
           }
         }
       },
+      "IncompleteAlbum": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "gaps",
+          "signature"
+        ],
+        "properties": {
+          "gaps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlbumGap"
+            }
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Relative to the music folder, empty for its root, null for an invalid path."
+          },
+          "signature": {
+            "type": "string",
+            "description": "Identifies these exact intervals when the administrator acknowledges them."
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "IncompletePage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncompleteAlbum"
+            }
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "IssueCategory": {
+        "type": "string",
+        "enum": [
+          "permission",
+          "read",
+          "format",
+          "name",
+          "unknown"
+        ]
+      },
+      "IssuePage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "max_details"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScanIssue"
+            }
+          },
+          "latest": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/IssueScope"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "max_details": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Retained details across scopes, at most `max_details`."
+          }
+        }
+      },
+      "IssuePhase": {
+        "type": "string",
+        "enum": [
+          "walk",
+          "fingerprint",
+          "tags"
+        ]
+      },
+      "IssueScope": {
+        "type": "object",
+        "required": [
+          "checked_at",
+          "folder_count",
+          "found",
+          "truncated"
+        ],
+        "properties": {
+          "checked_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "folder_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "folders": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Null for a full scan, otherwise the first 20 safe folder paths."
+          },
+          "found": {
+            "type": "integer",
+            "format": "int64",
+            "description": "All findings of this scope, even those discarded at the storage limit."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "A complete scan clears this warning when it fits."
+          }
+        }
+      },
       "ItemKind": {
         "type": "string",
         "description": "What a rating or a favorite is about.",
@@ -11082,6 +12008,43 @@
           "tracks": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "LibraryHealth": {
+        "type": "object",
+        "required": [
+          "missing",
+          "unreadable",
+          "copies",
+          "copy_files",
+          "incomplete"
+        ],
+        "properties": {
+          "copies": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Groups with at least two present files."
+          },
+          "copy_files": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total files across those groups."
+          },
+          "incomplete": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Albums with unacknowledged gaps."
+          },
+          "missing": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Tracks marked missing and still retained."
+          },
+          "unreadable": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unreadable entries and skipped names with retained details."
           }
         }
       },
@@ -11169,6 +12132,27 @@
           }
         }
       },
+      "Line": {
+        "type": "object",
+        "description": "A line with its effective start in milliseconds, or no start throughout a plain text.",
+        "required": [
+          "start",
+          "value"
+        ],
+        "properties": {
+          "start": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
       "Login": {
         "type": "object",
         "description": "The body of a sign-in.",
@@ -11188,6 +12172,98 @@
             "type": "string"
           }
         }
+      },
+      "Lyrics": {
+        "type": "object",
+        "required": [
+          "status",
+          "source",
+          "lines",
+          "synced",
+          "mode",
+          "can_fetch"
+        ],
+        "properties": {
+          "can_fetch": {
+            "type": "boolean"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Line"
+            }
+          },
+          "mode": {
+            "$ref": "#/components/schemas/LyricsMode"
+          },
+          "source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LyricsSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/LyricsStatus"
+          },
+          "synced": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LyricsMode": {
+        "type": "string",
+        "enum": [
+          "off",
+          "on_demand",
+          "automatic"
+        ]
+      },
+      "LyricsSettings": {
+        "type": "object",
+        "description": "LRCLIB retrieval is opt-in. Local lyrics remain available in every mode.",
+        "required": [
+          "mode",
+          "storage"
+        ],
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/LyricsMode"
+          },
+          "storage": {
+            "$ref": "#/components/schemas/LyricsStorage"
+          }
+        },
+        "additionalProperties": false
+      },
+      "LyricsSource": {
+        "type": "string",
+        "enum": [
+          "embedded",
+          "album",
+          "external",
+          "lrclib"
+        ]
+      },
+      "LyricsStatus": {
+        "type": "string",
+        "enum": [
+          "found",
+          "missing",
+          "instrumental",
+          "unavailable"
+        ]
+      },
+      "LyricsStorage": {
+        "type": "string",
+        "enum": [
+          "data",
+          "album",
+          "external"
+        ]
       },
       "MaxQuality": {
         "type": "string",
@@ -11261,6 +12337,67 @@
           },
           "username": {
             "type": "string"
+          }
+        }
+      },
+      "MissingPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "missing_days"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MissingTrack"
+            }
+          },
+          "missing_days": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "MissingTrack": {
+        "type": "object",
+        "required": [
+          "id",
+          "missing_since",
+          "eligible_at"
+        ],
+        "properties": {
+          "eligible_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Earliest cleanup time under the current setting, in Unix seconds."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "missing_since": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the scan first marked the track missing, in Unix seconds."
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Relative to the music folder, null for an invalid catalog path."
           }
         }
       },
@@ -12838,6 +13975,14 @@
             "format": "int64",
             "description": "Unix seconds."
           },
+          "entry_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Stable within the lifetime of a manual playlist entry, independent of position."
+          },
           "position": {
             "type": "integer",
             "format": "int64",
@@ -12857,6 +14002,17 @@
           "track_id": {
             "type": "integer",
             "format": "int64"
+          },
+          "unavailable": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaylistUnavailable",
+                "description": "Display information when the recording cannot be played."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -12961,10 +14117,42 @@
             "format": "int64",
             "description": "The tracks, available or not; of a smart playlist, those of its rules now."
           },
+          "unavailable_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Number of unavailable positions, only for the owner of a manual playlist."
+          },
           "updated_at": {
             "type": "integer",
             "format": "int64",
             "description": "Unix seconds: the last change of its name, description or tracks."
+          }
+        }
+      },
+      "PlaylistUnavailable": {
+        "type": "object",
+        "required": [
+          "removed"
+        ],
+        "properties": {
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "removed": {
+            "type": "boolean",
+            "description": "True if the catalog record has been purged. Otherwise the recording may return."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -13793,6 +14981,71 @@
           }
         }
       },
+      "ScanIssue": {
+        "type": "object",
+        "description": "A skipped name has only its parent. A null path denotes an unavailable name.",
+        "required": [
+          "id",
+          "phase",
+          "category",
+          "observed_at"
+        ],
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/IssueCategory"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "observed_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phase": {
+            "$ref": "#/components/schemas/IssuePhase"
+          }
+        }
+      },
+      "ScanRefusal": {
+        "type": "object",
+        "description": "A scan stopped by the guard: the data of the event [`EVENT`].",
+        "required": [
+          "reason",
+          "missing",
+          "known"
+        ],
+        "properties": {
+          "known": {
+            "type": "integer",
+            "description": "Tracks present until now.",
+            "minimum": 0
+          },
+          "missing": {
+            "type": "integer",
+            "description": "Tracks that would go missing.",
+            "minimum": 0
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ScanRefusalReason"
+          }
+        }
+      },
+      "ScanRefusalReason": {
+        "type": "string",
+        "description": "Why a scan stopped.",
+        "enum": [
+          "missing",
+          "empty",
+          "too_many_missing"
+        ]
+      },
       "ScanRequest": {
         "type": "object",
         "description": "What a scan walks: one folder of the music folder (\"Riscansiona cartella\"), else all.",
@@ -13814,6 +15067,17 @@
           "counters"
         ],
         "properties": {
+          "audiobooks_refusal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScanRefusal",
+                "description": "Admin only. Counts audio files."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "counters": {
             "description": "`files`, `files_done`, `albums_added`, `tracks_added`, `tracks_changed`, `tracks_removed`."
           },
@@ -13833,6 +15097,17 @@
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "music_refusal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScanRefusal",
+                "description": "Admin only. Counts tracks."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "partial": {
             "type": "boolean",
@@ -13859,6 +15134,13 @@
         "type": "object",
         "description": "The scan running now and the last one that ended: `GET /api/library/scan`.",
         "properties": {
+          "audiobooks_checked": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
           "last": {
             "oneOf": [
               {
@@ -13868,6 +15150,40 @@
                 "type": "null"
               }
             ]
+          },
+          "last_full": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScanRun",
+                "description": "Admin only. A watcher or folder job does not replace this run."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "missing_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Admin only. Retention for missing music tracks, in days."
+          },
+          "music_checked": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Latest successful single-root recheck, independent of the historical full job."
+          },
+          "partial_refusals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScanRun"
+            },
+            "description": "Admin only. Latest refusals since the last full scan, newest first (at most two runs)."
           },
           "running": {
             "oneOf": [
@@ -14087,6 +15403,12 @@
             "format": "int64",
             "description": "When the last export ended well, in seconds since 1970; null before the first."
           },
+          "lyrics_dir": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "metrics": {
             "type": [
               "string",
@@ -14239,6 +15561,7 @@
           "backup",
           "deezer",
           "openlibrary",
+          "lyrics",
           "radio",
           "ai"
         ],
@@ -14255,6 +15578,9 @@
           },
           "library": {
             "$ref": "#/components/schemas/LibrarySettings"
+          },
+          "lyrics": {
+            "$ref": "#/components/schemas/LyricsSettings"
           },
           "openlibrary": {
             "$ref": "#/components/schemas/OpenLibrarySettings"
@@ -14303,6 +15629,16 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/LibrarySettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lyrics": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LyricsSettings"
               },
               {
                 "type": "null"

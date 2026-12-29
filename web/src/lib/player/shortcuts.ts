@@ -4,7 +4,16 @@ import type { Player } from './player.svelte';
 
 /** The keyboard shortcuts of the player; `help` opens the "Scorciatoie" dialog. */
 export type Shortcut =
-  'toggle' | 'back' | 'forward' | 'previous' | 'next' | 'louder' | 'quieter' | 'mute' | 'help';
+  | 'lyrics'
+  | 'toggle'
+  | 'back'
+  | 'forward'
+  | 'previous'
+  | 'next'
+  | 'louder'
+  | 'quieter'
+  | 'mute'
+  | 'help';
 
 /** How far ←/→ move, in seconds, and ↑/↓ change the volume. */
 export const SEEK_STEP = 5;
@@ -51,6 +60,9 @@ export function shortcutOf(event: Key): Shortcut | undefined {
     case 'm':
     case 'M':
       return 'mute';
+    case 't':
+    case 'T':
+      return 'lyrics';
     case '?':
       return 'help';
   }
@@ -61,7 +73,7 @@ export function shortcutOf(event: Key): Shortcut | undefined {
  * go round the starting list); `help` is the caller's. False when there is nothing to do.
  */
 export function run(
-  shortcut: Shortcut,
+  shortcut: Exclude<Shortcut, 'lyrics'>,
   player: Player,
   radio: Radio = appRadio(),
   book = appBook()

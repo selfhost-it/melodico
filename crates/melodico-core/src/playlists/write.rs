@@ -160,8 +160,8 @@ pub async fn copy(db: &Db, user: i64, id: i64) -> Result<i64, Error> {
     }
     let copy = copy.last_insert_rowid();
     sqlx::query!(
-        "INSERT INTO playlist_tracks (playlist_id, position, track_id)
-         SELECT ?, position, track_id FROM playlist_tracks WHERE playlist_id = ?",
+        "INSERT INTO playlist_tracks (playlist_id, position, track_id, last_title, last_artist)
+         SELECT ?, position, track_id, last_title, last_artist FROM playlist_tracks WHERE playlist_id = ?",
         copy,
         id
     )

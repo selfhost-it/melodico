@@ -83,7 +83,7 @@ pub(crate) async fn stop(State(state): State<AppState>) -> Result<StatusCode, Ap
 }
 
 /// `GET /api/library/scan`: the scan running now, with its progress and counters, and the last
-/// one that ended.
+/// one that ended. Admins also get the last full scan and its guard results.
 #[utoipa::path(
     get,
     path = "/api/library/scan",
@@ -91,6 +91,14 @@ pub(crate) async fn stop(State(state): State<AppState>) -> Result<StatusCode, Ap
     tag = "library",
     responses((status = 200, description = "OK", body = job::State))
 )]
-pub(crate) async fn status(State(state): State<AppState>) -> Result<Json<job::State>, ApiError> {
-    job::state(&state.db).await.map(Json).map_err(internal)
+pub(crate) async fn status(
+    user: CurrentUser,
+    State(state): State<AppState>,
+) -> Result<Json<job::State>, ApiError> {
+    let scans = if user.is_admin() {
+        job::admin_state(&state.db).await
+    } else {
+        job::state(&state.db).await
+    };
+    scans.map(Json).map_err(internal)
 }

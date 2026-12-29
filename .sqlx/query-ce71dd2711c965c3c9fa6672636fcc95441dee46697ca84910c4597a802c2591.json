@@ -1,0 +1,90 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT pt.id AS \"entry_id!\", pt.position, pt.track_id, pt.added_at,\n           t.id IS NULL AS \"removed!: bool\",\n           (t.id IS NULL OR t.missing_since IS NOT NULL) AS \"unavailable!: bool\",\n           CASE WHEN t.id IS NULL THEN pt.last_title\n                WHEN t.missing_since IS NOT NULL THEN t.title END AS \"title?: String\",\n           CASE WHEN t.id IS NULL THEN pt.last_artist\n                WHEN t.missing_since IS NOT NULL THEN (\n                  SELECT group_concat(a.name, ', ' ORDER BY ta.position, a.id)\n                  FROM track_artists ta JOIN artists a ON a.id = ta.artist_id\n                  WHERE ta.track_id = pt.track_id\n                ) END AS \"artist?: String\"\n           FROM playlist_tracks pt JOIN playlists p ON p.id=pt.playlist_id\n           LEFT JOIN tracks t ON t.id=pt.track_id\n           WHERE pt.playlist_id=? AND (p.owner_id=? OR p.shared=1)\n           AND (NOT ? OR t.id IS NULL OR t.missing_since IS NOT NULL)\n           ORDER BY pt.position LIMIT ? OFFSET ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "entry_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "playlist_tracks",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "position",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "playlist_tracks",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "name": "track_id",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "playlist_tracks",
+            "name": "track_id"
+          }
+        }
+      },
+      {
+        "name": "added_at",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "playlist_tracks",
+            "name": "added_at"
+          }
+        }
+      },
+      {
+        "name": "removed!: bool",
+        "ordinal": 4,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "unavailable!: bool",
+        "ordinal": 5,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "title?: String",
+        "ordinal": 6,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "artist?: String",
+        "ordinal": 7,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      null,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "ce71dd2711c965c3c9fa6672636fcc95441dee46697ca84910c4597a802c2591"
+}

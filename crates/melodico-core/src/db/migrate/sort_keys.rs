@@ -1,4 +1,4 @@
-//! The sort keys of the library written again with [`sort_key`] after migration 0023:
+//! The sort keys of the library written again with [`sort_key`] after migration 0024:
 //! SQLite cannot fold accents, so this runs in Rust at each start while the table that migration
 //! creates, `sort_keys_pending`, exists. The same transaction drops it, so a start stopped or failed
 //! before the end tries again at the next one.
@@ -24,7 +24,7 @@ const TABLES: [(&str, &str); 3] = [
 ];
 
 /// Writes every sort key from its name, and the sort titles that an import keeps in the overrides,
-/// in one transaction, if migration 0023 asks for it. The transaction takes the write lock at once,
+/// in one transaction, if migration 0024 asks for it. The transaction takes the write lock at once,
 /// as those of [`Db::begin_write`](crate::db::Db::begin_write): it reads first.
 pub(super) async fn rewrite(pool: &SqlitePool) -> sqlx::Result<()> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;

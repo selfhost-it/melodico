@@ -58,6 +58,7 @@ fn schema_keys() -> BTreeSet<String> {
         data_dir: path("/data"),
         music_dir: Some(path("/music")),
         audiobooks_dir: Some(path("/audiobooks")),
+        lyrics_dir: Some(path("/lyrics")),
         trusted_proxies: vec![],
         home_networks: vec![],
         master_key: Some(Secret::new("key")),

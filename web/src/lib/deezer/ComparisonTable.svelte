@@ -34,7 +34,12 @@
         {:else}
           <td class={{ empty: !file }}>{file ?? m.deezer_value_empty()}</td>
           <td class={['deezer', { empty: !deezer }]}>{deezer ?? m.deezer_value_empty()}</td>
-          <td><span class={['outcome', row.outcome]}>{outcomeLabel(row.outcome)}</span></td>
+          <td>
+            <span class={['outcome', row.outcome]}>{outcomeLabel(row.outcome)}</span>
+            {#if row.result !== row.file && (row.result !== row.deezer || !row.result)}
+              <span class="result">{valueOf(row.field, row.result) ?? m.deezer_value_empty()}</span>
+            {/if}
+          </td>
         {/if}
       </tr>
     {:else}
@@ -110,6 +115,13 @@
   td.empty {
     color: var(--text-subtle);
     font-weight: 400;
+  }
+
+  .result {
+    display: block;
+    margin-top: 4px;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .outcome {

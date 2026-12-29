@@ -36,6 +36,9 @@ pub struct Config {
     pub music_dir: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audiobooks_dir: Option<PathBuf>,
+    /// Optional root where lyric files can mirror the music folder structure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lyrics_dir: Option<PathBuf>,
     /// Peers whose `X-Forwarded-For` header is believed.
     #[serde(default = "default_trusted_proxies")]
     pub trusted_proxies: Vec<IpNet>,

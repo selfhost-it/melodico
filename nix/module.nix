@@ -119,8 +119,8 @@ in
     audiobooksDir = dir null "Your audiobooks. The service can only read them.";
 
     masterKeyFile = secretFile ''
-      File with the master key of the stored secrets (32 bytes, raw, base64 or hex). Without it, melodico
-      generates one in `dataDir`.
+      File with the master key of the stored secrets (32 bytes, raw, base64 or hex). If no key is supplied
+      here or through the environment, melodico creates `secrets/master.key` in `dataDir`.
     '';
     oidc.clientSecretFile = secretFile ''
       File with the OIDC client secret. The rest of the `[oidc]` section goes in `settings.oidc`.

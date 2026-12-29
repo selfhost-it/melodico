@@ -5,11 +5,12 @@
 use std::fs;
 use std::io::ErrorKind;
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use jwalk::{DirEntry, WalkDirGeneric};
 
+use crate::issues::{Category, Issues, Phase};
 use crate::scope::Scope;
 
 /// The extensions of audio files, in lowercase.
@@ -35,6 +36,7 @@ pub struct Found {
 #[derive(Debug, Default)]
 pub struct Walk {
     pub files: Vec<Found>,
+    pub(crate) issues: Issues,
     /// Files and folders that could not be read, relative to the music folder (`""` is the folder
     /// itself): what they hold is not missing.
     pub unreadable: Vec<String>,
@@ -50,10 +52,10 @@ pub struct Tally {
 }
 
 /// The size and time of a file, or why they could not be read.
-type Stat = Option<Result<(u64, i64), String>>;
+type Stat = Option<Result<(u64, i64), ErrorKind>>;
 type Walker = WalkDirGeneric<((), Stat)>;
 
-/// Walks `root` with one thread per core. A file or folder that cannot be read is logged and
+/// Walks `root` with one thread per core. A file or folder that cannot be read is
 /// listed in `Walk::unreadable`; the walk goes on.
 pub fn walk(root: &Path) -> Walk {
     walk_from(root, root, &Tally::default())
@@ -81,29 +83,31 @@ fn walk_scope_matching(
         return walk_matching(root, root, tally, accepts);
     };
     let mut walk = Walk::default();
-    match fs::read_dir(root) {
+    match fs::read_dir(root).and_then(|mut entries| entries.next().transpose()) {
         Err(e) => {
-            tracing::warn!(path = %root.display(), error = %e, "scan: cannot read");
+            walk.issues.record("", Phase::Walk, e.kind().into());
+            tracing::warn!("scan: cannot read the root folder");
             walk.unreadable.push(String::new());
             return walk;
         }
-        Ok(mut entries) => {
-            if entries.next().is_none() {
-                walk.empty_root = true;
-                return walk;
-            }
+        Ok(None) => {
+            walk.empty_root = true;
+            return walk;
         }
+        Ok(Some(_)) => {}
     }
     for folder in folders {
         match walkable(root, folder) {
             Ok(true) => {
                 let part = walk_matching(root, &root.join(folder), tally, accepts);
+                walk.issues.extend(&part.issues);
                 walk.files.extend(part.files);
                 walk.unreadable.extend(part.unreadable);
             }
             Ok(false) => {}
             Err(e) => {
-                tracing::warn!(path = %folder, error = %e, "scan: cannot read");
+                walk.issues.record(folder, Phase::Walk, e.kind().into());
+                tracing::warn!(path = ?folder, kind = ?e.kind(), "scan: cannot read a folder");
                 walk.unreadable.push(folder.clone());
             }
         }
@@ -136,18 +140,13 @@ fn walk_from(root: &Path, start: &Path, tally: &Tally) -> Walk {
 }
 
 fn walk_matching(root: &Path, start: &Path, tally: &Tally, accepts: fn(&str) -> bool) -> Walk {
-    let relative = |path: &Path| {
-        path.strip_prefix(root)
-            .ok()
-            .and_then(Path::to_str)
-            .map(str::to_owned)
-    };
-    let mut walk = Walk::default();
-    let mut unreadable = |path: &Path, error: &dyn std::fmt::Display| {
-        tracing::warn!(path = %path.display(), error = %error, "scan: cannot read");
-        walk.unreadable.extend(relative(path));
-    };
-    let mut files = Vec::new();
+    let walker = entries(start, accepts);
+    collect(root, tally, walker)
+}
+
+type Entry = Result<DirEntry<((), Stat)>, (usize, Option<PathBuf>, Option<ErrorKind>)>;
+
+fn entries(start: &Path, accepts: fn(&str) -> bool) -> impl Iterator<Item = Entry> {
     let walker = Walker::new(start)
         .skip_hidden(false)
         .follow_links(false)
@@ -162,29 +161,77 @@ fn walk_matching(root: &Path, start: &Path, tally: &Tally, accepts: fn(&str) -> 
                 Err(_) => true,
             });
         });
+    walker.into_iter().map(|result| {
+        result.map_err(|error| {
+            (
+                error.depth(),
+                error.path().map(Path::to_path_buf),
+                error.io_error().map(std::io::Error::kind),
+            )
+        })
+    })
+}
+
+fn collect(root: &Path, tally: &Tally, walker: impl Iterator<Item = Entry>) -> Walk {
+    let relative = |path: &Path| {
+        path.strip_prefix(root)
+            .ok()
+            .and_then(Path::to_str)
+            .map(str::to_owned)
+    };
+    let mut walk = Walk::default();
+    let mut unreadable = |path: &Path, kind: Option<ErrorKind>| {
+        let name = relative(path);
+        tracing::warn!(path = ?name, ?kind, "scan: cannot read entry");
+        walk.issues.record(
+            name.as_deref().unwrap_or_default(),
+            Phase::Walk,
+            kind.map_or(Category::Unknown, Category::from),
+        );
+        walk.unreadable.extend(name);
+    };
+    // jwalk emits entries depth first. A failed read_dir item has only
+    // the depth of the child. Keep its parent even after visiting a subtree.
+    let mut folders: Vec<PathBuf> = Vec::new();
+    let mut files = Vec::new();
     for entry in walker {
         if tally.stop.load(Ordering::Relaxed) {
             break;
         }
         let entry = match entry {
             Ok(entry) => entry,
-            Err(e) => {
-                let path = e.path().map_or_default(Path::to_path_buf);
-                unreadable(&path, &e);
+            Err((depth, path, kind)) => {
+                let parent = depth.checked_sub(1).and_then(|i| folders.get(i));
+                unreadable(
+                    path.as_deref()
+                        .or_else(|| parent.map(PathBuf::as_path))
+                        .unwrap_or(root),
+                    kind,
+                );
                 continue;
             }
         };
         let path = entry.path();
-        if let Some(e) = &entry.read_children_error {
-            unreadable(&path, e);
+        if entry.depth > 0 && entry.file_name.to_str().is_none() {
+            let parent = relative(entry.parent_path()).unwrap_or_default();
+            walk.issues.record(&parent, Phase::Walk, Category::Name);
+            continue;
+        }
+        if let Some(error) = &entry.read_children_error {
+            unreadable(&path, error.io_error().map(std::io::Error::kind));
         }
         match entry.client_state {
             Some(Ok((size, mtime))) => {
                 files.extend(relative(&path).map(|path| Found { path, size, mtime }));
                 tally.found.fetch_add(1, Ordering::Relaxed);
             }
-            Some(Err(e)) => unreadable(&path, &e),
+            Some(Err(kind)) => unreadable(&path, Some(kind)),
             None => {}
+        }
+        // jwalk follows a symlink used as the root, but labels it as a link.
+        if entry.depth == 0 || entry.file_type.is_dir() {
+            folders.truncate(entry.depth);
+            folders.push(path);
         }
     }
     walk.files = files;
@@ -194,8 +241,10 @@ fn walk_matching(root: &Path, start: &Path, tally: &Tally, accepts: fn(&str) -> 
 /// True if the walk keeps `entry`: a folder to enter, or an audio file, with its size and time.
 fn keep(entry: &mut DirEntry<((), Stat)>, accepts: fn(&str) -> bool) -> bool {
     let Some(name) = entry.file_name.to_str() else {
-        tracing::warn!(path = %entry.path().display(), "scan: skipped, the name is not UTF-8");
-        return false;
+        tracing::warn!("scan: skipped, the name is not UTF-8");
+        // Preserve the parent for the report. Never descend into this entry.
+        entry.read_children_path = None;
+        return true;
     };
     if name.starts_with('.') {
         return false;
@@ -210,7 +259,7 @@ fn keep(entry: &mut DirEntry<((), Stat)>, accepts: fn(&str) -> bool) -> bool {
     entry.client_state = match fs::metadata(entry.path()) {
         Ok(meta) if meta.is_file() => Some(Ok((meta.len(), meta.mtime()))),
         Ok(_) => return false,
-        Err(e) => Some(Err(e.to_string())),
+        Err(e) => Some(Err(e.kind())),
     };
     true
 }

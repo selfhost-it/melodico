@@ -97,9 +97,10 @@ go to the log, never the tokens.
 ## First start
 
 A new server cannot be taken by someone else: the first admin needs a code that only the log shows,
-or is preset from a file ([configuration.md](configuration.md), "First admin").
+or is preset with a password from the environment or a file ([configuration.md](configuration.md), "First admin").
 
-With `initial_admin`, melodico creates that admin at its first start, and there is no setup code.
+At each start with `initial_admin`, melodico creates that admin if the username is missing.
+Remove the preset after setup if you want to be able to delete that account permanently.
 At start, if no admin can sign in (there is none, or every admin is disabled), melodico writes a setup
 code in the log. This holds with `initial_admin` too, when its user exists but is not an admin: the
 preset changes no existing user. The warning in the log:
@@ -284,7 +285,7 @@ Open **Settings › Preferences** (`/settings/preferences`) to manage your accou
 and preferences. The Profile menu item and `/profile` lead there too. Account shows when you joined
 and how you sign in. Changing a local password signs out other devices by default. Clear the
 checkbox to keep them signed in. Appearance and Playback save each change immediately.
-Sessions lets you disconnect another browser. Create one key per device under App keys and
+Sessions lets you disconnect another browser. Create one key per device under **Keys for the apps** and
 copy it before closing the dialog. See [Listening history](privacy.md#listening-history) for
 Home statistics and how to clear your plays.
 
@@ -332,7 +333,7 @@ The user manages their own account (`crates/melodico-server/src/account.rs`):
 
 | Request | What it does |
 | --- | --- |
-| `PUT /api/me/profile` `{display_name, email}` | Replaces the name (1 to 100 characters, spaces around it removed) and the email (null or empty for none; one `@` between a local part and a domain, no spaces, 254 bytes at most); the new profile, as `/api/auth/me` |
+| `PUT /api/me/profile` `{display_name, email}` | Replaces the name (1 to 100 characters, spaces around it removed) and the email (null or empty for none; one `@` between a local part and a domain, no whitespace or control characters, 254 bytes at most); the new profile, as `/api/auth/me` |
 | `PUT /api/me/password` `{current, new, revoke_others}` | Replaces the password: `{"revoked": n}`. With `revoke_others: true` the other sessions of the user end; this one stays |
 
 - A key the body does not know, a name or an email not valid: 422 `invalid_request`.

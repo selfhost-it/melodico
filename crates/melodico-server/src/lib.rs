@@ -107,10 +107,16 @@ pub struct AppState {
     pub restored_from: Option<String>,
     /// The music folder shown in Library management, if configured.
     pub music_dir: Option<PathBuf>,
+    /// Optional mirror of the library, for song lyrics.
+    pub lyrics_dir: Option<PathBuf>,
     /// The audiobooks folder, if configured: the settings show it.
     pub audiobooks_dir: Option<PathBuf>,
     /// The ffmpeg of the configuration, which the settings show.
     pub ffmpeg_path: PathBuf,
+    /// Local lyric reads have their own budget, independent of playback.
+    pub lyrics_reads: Arc<tokio::sync::Semaphore>,
+    pub lyrics_fetch: Arc<tokio::sync::Mutex<()>>,
+    pub lrclib: Arc<melodico_providers::lrclib::Lrclib>,
     /// Serialize waveform calculations independently of stream slots.
     pub waveforms: Arc<tokio::sync::Mutex<()>>,
     /// The address of the metrics, when they are on.

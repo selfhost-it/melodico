@@ -12,21 +12,29 @@
   import type { Player } from '../player.svelte';
   import type { QueueTrack } from '../queue.svelte';
   import Controls from './Controls.svelte';
+  import type { LyricImports } from './lyrics-query.svelte';
   import PanelFrame from './PanelFrame.svelte';
-  import UpNext from './UpNext.svelte';
+  import SongTabs from './SongTabs.svelte';
   import { panelTint } from './tint';
   import Vinyl from './Vinyl.svelte';
 
   /**
    * The full player of the island: the cover with its record, the track, the
-   * progress, the controls, the volume and "Prossimi". There is no lyrics view: "Testo" stays hidden.
+   * progress, the controls, the volume and the queue or lyrics.
    */
   let {
     phase,
     player,
     track,
+    lyrics,
     onclose
-  }: { phase: 'in' | 'out'; player: Player; track: QueueTrack; onclose: () => void } = $props();
+  }: {
+    phase: 'in' | 'out';
+    player: Player;
+    track: QueueTrack;
+    lyrics: LyricImports;
+    onclose: () => void;
+  } = $props();
 
   const engine = $derived(player.engine);
   const facts = $derived([formatQuality(track.quality), track.year].filter(Boolean).join(' · '));
@@ -109,7 +117,14 @@
     m.player_position({ position: formatClock(seconds), duration: formatClock(engine.duration) });
 </script>
 
-<PanelFrame {phase} label={m.player_label()} title={track.title} {ambient} {onclose}>
+<PanelFrame
+  {phase}
+  showLyrics={lyrics.view.tab === 'lyrics'}
+  label={m.player_label()}
+  title={track.title}
+  {ambient}
+  {onclose}
+>
   {#snippet art()}
     <div class="art">
       <span class="record">
@@ -169,6 +184,7 @@
             if (held !== null && keydown) return;
             held = null;
             player.seek(seconds);
+            lyrics.view.seek++;
           }}
         />
       {/key}
@@ -178,7 +194,7 @@
 
   <Controls {player} />
 
-  <UpNext {player} />
+  <SongTabs {player} {lyrics} id={track.id} />
 </PanelFrame>
 
 <style>

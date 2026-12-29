@@ -171,7 +171,8 @@ The comparison and import use the same normalized fields and cover choice.
   On both import and refresh, `cover_failed` is true only if a requested cover was offered but
   could not be downloaded or decoded. When no cover is offered, both `cover` and `cover_failed`
   are false even if the saved preference requests a cover.
-  `refresh: true` downloads the metadata again. Success publishes `library.changed` with
+  `refresh: true` downloads the metadata again. The book import still reuses archived covers
+  and author photos. Success publishes `library.changed` with
   `{"audiobooks":[id]}`. Read the local [book detail](library-api.md) for the current import.
 - Typical uncached previews take 8–12 seconds at the default request rate. The API has a
   30-second deadline (504). A disabled provider returns 409 `openlibrary_disabled`, a provider

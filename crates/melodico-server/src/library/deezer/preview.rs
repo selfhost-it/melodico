@@ -66,28 +66,43 @@ pub(crate) enum Name {
 #[serde(rename_all = "snake_case")]
 #[schema(as = DeezerOutcome)]
 pub(crate) enum Outcome {
-    /// "Uguale": the files and Deezer agree.
+    /// "Uguale": the library, Deezer and the result agree.
     Same,
-    /// "Resta il tuo": the value of the files stays.
+    /// "Resta il tuo": the library value stays.
     Kept,
-    /// "Sostituito": the value of Deezer replaces the one of the files.
+    /// "Sostituito": the result replaces the current library value.
     Replaced,
-    /// "Aggiunto": Deezer fills a field that the files leave empty.
+    /// "Aggiunto": the result fills a field that is currently empty.
     Added,
 }
 
-/// A row of the table "Campo | Nei tuoi file | Da Deezer | Risultato".
+/// A row of the table "Campo | In libreria | Da Deezer | Risultato".
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[schema(as = DeezerField)]
 pub(crate) struct Row {
     pub(super) field: Name,
-    /// "Nei tuoi file": the value of the files, an earlier import aside; null when empty.
+    /// "In libreria": the current value, including any previous import. Null when empty.
     file: Option<String>,
     /// "Da Deezer"; null when Deezer has none.
     deezer: Option<String>,
     /// "Risultato": the value after the import.
     result: Option<String>,
     pub(super) outcome: Outcome,
+}
+
+impl Row {
+    /// The API retains the key `file` for the left column. In previews it
+    /// includes any active override, just like the adjacent cover.
+    fn compare_result(&mut self, planned: Row) {
+        let result = planned.result;
+        self.outcome = match (&self.file, &result) {
+            _ if self.file == result && planned.deezer == result => Outcome::Same,
+            _ if self.file == result => Outcome::Kept,
+            (None, Some(_)) => Outcome::Added,
+            _ => Outcome::Replaced,
+        };
+        self.result = result;
+    }
 }
 
 /// The size of a cover, in pixels.
@@ -106,7 +121,7 @@ pub(crate) struct Preview {
     mode: Mode,
     /// Title, artist, release date, label, genres and number of tracks, in this order.
     fields: Vec<Row>,
-    /// "Copertina nei file": the cover the album has now; null without one.
+    /// "Copertina in libreria": the cover the album has now; null without one.
     file_cover: Option<Size>,
     /// The cover of Deezer (`GET /api/deezer/albums/{id}/cover`); null when Deezer has none.
     deezer_cover: Option<Size>,
@@ -131,8 +146,7 @@ pub(crate) async fn preview(
     Json(request): Json<PreviewRequest>,
 ) -> Result<Json<Preview>, ApiError> {
     let mut album = albums::album(&state.db, user.user_id, id).await?;
-    albums::from_files(&state.db, &mut album).await?;
-    let (deezer, tracks) = state
+    let (mut deezer, tracks) = state
         .deezer
         .album(request.deezer_album_id)
         .await
@@ -153,10 +167,29 @@ pub(crate) async fn preview(
             None
         }
     };
+    // A new import replaces all overrides. Calculate the same result as import()
+    // from the tags, but describe the change from what the listener sees now.
+    let mut rows = fields(&album, &deezer, tracks.len(), request.mode);
+    if album.deezer_id.is_some() {
+        albums::from_files(&state.db, &mut album).await?;
+    }
+    // Keep Deezer's spelling in its column. The import links artists and genres
+    // by normalized name, so the resulting display names may differ.
+    melodico_scanner::links::display_names(
+        &state.db,
+        &mut deezer.artist.name,
+        deezer.genres.iter_mut().map(|g| &mut g.name).collect(),
+    )
+    .await
+    .map_err(ApiError::internal)?;
+    let planned = fields(&album, &deezer, tracks.len(), request.mode);
+    for (row, next) in rows.iter_mut().zip(planned) {
+        row.compare_result(next);
+    }
     Ok(Json(Preview {
         deezer_album_id: request.deezer_album_id,
         mode: request.mode,
-        fields: fields(&album, &deezer, tracks.len(), request.mode),
+        fields: rows,
         file_cover: file_cover(&state, id).await?,
         deezer_cover,
     }))

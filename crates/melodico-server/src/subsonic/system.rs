@@ -11,10 +11,11 @@ use crate::AppState;
 use crate::auth::CurrentUser;
 
 /// The extensions of `OpenSubsonic` that melodico implements, each in version 1.
-const EXTENSIONS: [&str; 4] = [
+const EXTENSIONS: [&str; 5] = [
     "apiKeyAuthentication",
     "formPost",
     "indexBasedQueue",
+    "songLyrics",
     "transcodeOffset",
 ];
 /// Library identifiers shared by `getUser` and `getMusicFolders`.

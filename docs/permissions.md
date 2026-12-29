@@ -9,10 +9,10 @@ code in `melodico_core::access`; the columns in the `users` table ([database.md]
 | --- | --- | --- |
 | `admin` | Admin | Manages users, libraries and the server. Has every permission. |
 | `user` | User | Listens, votes, creates playlists and favorites. |
-| `listener` | Listen-only | Listens only: no votes, playlists or favorites. |
+| `listener` | Listen-only | Can listen to shared playlists but cannot vote, create playlists or change favorites. |
 
-The owner manages a playlist’s cover history. An admin with music access can also manage covers
-of shared playlists. Private playlists remain private.
+A playlist owner with the User or Admin role and Music access manages the cover history.
+An admin with Music access can also manage covers of shared playlists. Private playlists remain private.
 
 A listener cannot vote, add favorites, create playlists or disable tracks, whatever its overrides.
 
@@ -42,9 +42,10 @@ gives the permissions of a user.
 ## Libraries
 
 Each user sees the libraries enabled for it: `music`, `audiobooks` and `radio` (columns `lib_music`,
-`lib_audiobooks`, `lib_radio`; all enabled by default). Without the Radio library a user sees nothing of
-the radio: every radio route requires it and answers 403 `forbidden_library`. The same holds for the
-audiobooks. The libraries apply to admins too.
+`lib_audiobooks`, `lib_radio`; all enabled by default). The routes under `/api/radio` and `/api/audiobooks`
+require the corresponding library, including for admins. They return 403 `forbidden_library`
+when it is disabled. The administration routes under `/api/admin/radio` and
+`/api/admin/audiobooks` check the Admin role alone.
 
 ## Maximum quality
 
@@ -74,8 +75,8 @@ makes the requests of the user fail with 500: it never falls back to other right
 
 ## Checks in the API
 
-Every route of the REST API declares what it requires of the user, in the table of
-`crates/melodico-server/src/routes.rs`; a guard checks it before the handler runs. A route cannot be added
+Every route of the REST API declares what it requires of the user, in the table in
+`crates/melodico-server/src/routes.rs` and its modules in `src/routes/`; a guard checks it before the handler runs. A route cannot be added
 anywhere else: a test fails when a `.route(`, `.route_service(`, `.nest_service(`, `.fallback(` or
 `.fallback_service(` appears outside the table, and another one sends each route of the table anonymously
 and for each role, with and without overrides and libraries.
@@ -85,6 +86,7 @@ and for each role, with and without overrides and libraries.
 | `Public` | Anyone | — |
 | `SignedIn` | A signed-in user | 401 `unauthorized` |
 | `Admin` | An admin | 403 `forbidden` |
+| `AdminIn(library)` | An admin with that library enabled, for [library health](library-api.md#library-health) | 403 `forbidden_library`, then `forbidden` |
 | `require(permission)` | A user with the permission | 403 `forbidden_permission` |
 | `require_library(library)` | A user with the library (`music`, `audiobooks`, `radio`) | 403 `forbidden_library` |
 | `require_in(permission, library)` | A user with the library and the permission: to take something out of the library (downloads) | 403 `forbidden_library`, then `forbidden_permission` |

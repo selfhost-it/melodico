@@ -177,7 +177,17 @@ impl TestApp {
         let db = Db::open(data_dir.path()).await.unwrap();
         let events = Events::default();
         let music_dir = data_dir.path().join("music");
-        let (jobs, stopping) = launch::jobs(&db, &events, data_dir.path(), &music_dir).await;
+        let audiobooks_dir = launch
+            .audiobooks
+            .then(|| data_dir.path().join("audiobooks"));
+        let (jobs, stopping) = launch::jobs(
+            &db,
+            &events,
+            data_dir.path(),
+            &music_dir,
+            audiobooks_dir.as_deref(),
+        )
+        .await;
         let limits = Limits::default();
         let links = Limits::default();
         std::fs::create_dir(data_dir.path().join("secrets")).unwrap();
@@ -198,11 +208,13 @@ impl TestApp {
             jobs: jobs.clone(),
             data_dir: data_dir.path().to_path_buf(),
             music_dir: Some(data_dir.path().join("music")),
-            audiobooks_dir: launch
-                .audiobooks
-                .then(|| data_dir.path().join("audiobooks")),
+            lyrics_dir: launch.lyrics_dir,
+            audiobooks_dir,
             ffmpeg_path: "ffmpeg".into(),
             waveforms: Arc::default(),
+            lrclib: Arc::new(melodico_providers::lrclib::Lrclib::at(launch.lrclib).unwrap()),
+            lyrics_reads: Arc::new(tokio::sync::Semaphore::new(2)),
+            lyrics_fetch: Arc::default(),
             metrics: None,
             images: Arc::new(Images::new(data_dir.path(), 1 << 20)),
             collages: Collages::start(

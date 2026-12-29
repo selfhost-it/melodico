@@ -75,7 +75,10 @@ it('gives a scan or library change precedence, refreshing the active list once',
 it.each([
   { source: 'first page', queryKey: list },
   { source: 'library summary', queryKey: [...keys.library, 'summary'] },
+  { source: 'health summary', queryKey: [...keys.health, 'summary'] },
+  { source: 'missing tracks', queryKey: [...keys.health, 'missing', 'cursor'] },
   { source: 'waveform', queryKey: [...keys.library, 'waveform', 9] },
+  { source: 'lyrics', queryKey: [...keys.library, 'lyrics', 9] },
   { source: 'genre list', queryKey: keys.genres },
   { source: 'playlist', queryKey: [...keys.playlists, 7] },
   { source: 'list of bookmarks', queryKey: [...keys.library, 'bookmarks', 1] }
@@ -88,6 +91,26 @@ it.each([
   expect(client.getQueryData(queryKey)).toBe(22);
   expect(signals).toHaveLength(2);
   expect(signals[0].aborted).toBe(true);
+});
+
+it('lets a lyrics import finish after a scan but cancels it on a rights change', async () => {
+  const queryKey = [...keys.library, 'lyrics', 9, 'import'];
+  const response = Promise.withResolvers<string>();
+  const load = () => client.fetchQuery({ queryKey, queryFn: () => response.promise });
+  const first = load();
+  void refreshLibrary(client);
+  await vi.advanceTimersByTimeAsync(100);
+  response.resolve('saved');
+  await expect(first).resolves.toBe('saved');
+
+  const pending = Promise.withResolvers<string>();
+  const second = client.fetchQuery({
+    queryKey: [...keys.library, 'lyrics', 10, 'import'],
+    queryFn: () => pending.promise
+  });
+  resync(client, true);
+  await expect(second).rejects.toThrow('CancelledError');
+  expect(client.getQueryData(queryKey)).toBeUndefined();
 });
 
 it('lets a pending list of bookmarks load through a change of user data', async () => {
@@ -104,10 +127,13 @@ it('lets a pending list of bookmarks load through a change of user data', async 
 it('clears rows and cached counts at once on a rights change, including inactive filters', async () => {
   const tracks = observe(list);
   client.setQueryData(counts({ genre: 7 }), 42);
+  const lyrics = [...keys.library, 'lyrics', 9];
+  client.setQueryData(lyrics, 'old');
   void refreshLibrary(client);
   resync(client, true);
   expect(client.getQueryData(list)).toBeUndefined();
   expect(client.getQueryData(counts({ genre: 7 }))).toBeUndefined();
+  expect(client.getQueryData(lyrics)).toBeUndefined();
   await vi.advanceTimersByTimeAsync(100);
   expect(tracks).toHaveBeenCalledTimes(1);
 });
@@ -239,5 +265,37 @@ it.each([true, false])(
     expect(client.getQueryData(homeKey)).toEqual(granted ? [2] : undefined);
     expect(client.getQueryData(detail)).toBe(granted ? 'new' : undefined);
     for (const read of [book, marks, author]) expect(read).toHaveBeenCalledTimes(granted ? 1 : 0);
+  }
+);
+
+it.each([
+  { rights: true, role: 'user', libraries: ['music'], allowed: false },
+  { rights: false, role: 'admin', libraries: [], allowed: false },
+  { rights: false, role: 'admin', libraries: ['music'], allowed: true }
+])(
+  'hides paths and checks access before reloading health ($role, $libraries)',
+  async ({ rights, role, libraries, allowed }) => {
+    const who = Promise.withResolvers<object>();
+    client.setQueryData(keys.me, { id: 1, role: 'admin', libraries: ['music'] });
+    const me = new QueryObserver(client, {
+      queryKey: keys.me,
+      queryFn: () => who.promise,
+      staleTime: Infinity
+    });
+    stop.push(me.subscribe(() => {}));
+    const key = [...keys.health, 'missing'];
+    const read = observe(key);
+    const old = [...key, 'cursor'];
+    client.setQueryData(old, 'previous page');
+    resync(client, rights);
+    void refreshLibrary(client);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(read).not.toHaveBeenCalled();
+    expect(client.getQueryData(key)).toBeUndefined();
+    expect(client.getQueryData(old)).toBeUndefined();
+    who.resolve({ id: 1, role, libraries });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read).toHaveBeenCalledTimes(allowed ? 1 : 0);
+    expect(client.getQueryData(key)).toBe(allowed ? 'new' : undefined);
   }
 );

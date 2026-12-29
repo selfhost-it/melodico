@@ -32,7 +32,7 @@
   })}
   onclick={() => onsort(next)}
 >
-  {label}<Icon name={icon} size={14} />
+  <span>{label}</span><Icon name={icon} size={14} />
 </button>
 
 <style>
@@ -40,6 +40,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
+    max-width: 100%;
     min-height: 32px;
     padding: 0;
     border: 0;
@@ -56,7 +57,13 @@
     color: var(--text);
   }
 
+  .sort span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .sort :global(svg) {
+    flex: none;
     opacity: 0.6;
   }
 

@@ -1,5 +1,13 @@
-import type { Locator } from '@playwright/test';
-import { compare, fakeDeezer, fakeMatch, fakePreview, found } from './deezer-fake';
+import type { Locator, Page } from '@playwright/test';
+import {
+  compare,
+  fakeDeezer,
+  fakeMatch,
+  fakePreview,
+  found,
+  matching,
+  preview
+} from './deezer-fake';
 import { checkA11y, expect, test } from './fixtures';
 
 // Step 2 of "Metadati da Deezer", "Confronta", by keyboard only, as the admin
@@ -36,7 +44,7 @@ test('the table follows the mode, and the cover is a choice', async ({ page }) =
   await expect(row(panel, 'Brani')).toContainText(
     '4 file e 4 brani su Deezer: 2 abbinati da soli, 1 da controllare, 1 senza abbinamento'
   );
-  await expect(panel.getByText('Copertina nei file · 600 × 600')).toBeVisible();
+  await expect(panel.getByText('Copertina in libreria · 600 × 600')).toBeVisible();
   await expect(panel.getByText('Deezer · 1000 × 1000')).toBeVisible();
   const cover = panel.getByRole('switch', { name: 'Usa la copertina di Deezer' });
   await expect(cover).toBeChecked();
@@ -125,6 +133,62 @@ test.describe('Deezer unreachable', () => {
     await checkA11y(page);
     await alert.getByRole('button', { name: 'Riprova' }).click();
     await expect(row(panel, 'Etichetta')).toContainText('Aggiunto');
-    await expect(panel.getByText('Nessuna copertina nei file')).toBeVisible();
+    await expect(panel.getByText('Nessuna copertina in libreria')).toBeVisible();
   });
+});
+
+async function imported(page: Page) {
+  await fakeDeezer(page, found);
+  await page.route('**/api/albums/*/deezer/preview', async (route) => {
+    const { mode } = route.request().postDataJSON();
+    const json = preview(1, mode);
+    for (const field of json.fields) {
+      field.file = field.deezer;
+      field.outcome = field.result === field.file ? 'same' : 'replaced';
+    }
+    await route.fulfill({ json });
+  });
+}
+
+test('matching album fields alone cannot confirm the track titles', async ({ page }) => {
+  await imported(page);
+  const gate = Promise.withResolvers<void>();
+  await page.route('**/api/albums/*/deezer/match', async (route) => {
+    await gate.promise;
+    await route.fulfill({ json: matching(1) });
+  });
+  const panel = await compare(page);
+  const status = panel.getByText('I metadati sono già aggiornati');
+  try {
+    await expect(row(panel, 'Brani')).toContainText('Uguale');
+    await expect(status).toHaveCount(0);
+  } finally {
+    gate.resolve();
+  }
+  await expect(row(panel, 'Brani')).toContainText('1 da controllare');
+  await expect(status).toHaveCount(0);
+});
+
+test('the comparison shows current library values and what switching to fill would restore', async ({
+  page
+}) => {
+  await imported(page);
+  await fakeMatch(page, { same: true });
+  const panel = await compare(page);
+  await expect(panel.getByRole('columnheader', { name: 'In libreria' })).toBeVisible();
+  const status = panel.getByText('I metadati sono già aggiornati');
+  await expect(status).toBeVisible();
+  const date = row(panel, 'Data di uscita');
+  await expect(date.getByRole('cell').first()).toHaveText('10 maggio 2019');
+  await expect(date.getByRole('cell').last()).toHaveText('Uguale');
+  await expect(row(panel, 'Etichetta')).toContainText('Uguale');
+  await expect(row(panel, 'Generi')).toContainText('Uguale');
+  await checkA11y(page);
+
+  await panel.getByRole('button', { name: 'Completa solo i campi vuoti' }).click();
+  await expect(date.getByRole('cell').last()).toContainText('2019');
+  await expect(row(panel, 'Generi').getByRole('cell').last()).toContainText('Ambient');
+  await expect(status).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Sostituisci con Deezer' }).click();
+  await expect(status).toBeVisible();
 });

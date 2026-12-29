@@ -8,7 +8,13 @@ the first start of the new version, after a copy of it.
 1. Read the new section of [CHANGELOG.md](../CHANGELOG.md). Versions follow SemVer: before 1.0.0 a minor
    version (0.1 → 0.2) can change the configuration.
 2. Make sure your own backups hold the master key (`data_dir/secrets/master.key`, or the file of
-   `master_key_file`) and your configuration: see [backup.md](backup.md).
+   `master_key_file`, or the value of `MELODICO_MASTER_KEY`), a database snapshot, artwork and your
+   configuration. See [backup.md](backup.md).
+3. Wait until nobody is listening. Stopping a server older than 0.1.0-rc.17 can mark a transcoded
+   audiobook as finished. For nginx, check the [HTTP/1.1 setting](deployment/reverse-proxy.md#another-proxy)
+   so that an interrupted stream is detected.
+4. Version 0.1.0-rc.18 adds a database table for [track waveforms](streaming.md#track-waveforms).
+   Keep the snapshot from before the migration if you may need to go back.
 
 ## Linux with systemd
 
@@ -27,11 +33,12 @@ to downgrade. See [Going back](#going-back) before considering an older binary.
 
 ## NixOS
 
-With melodico as a flake input ([deployment/nixos.md](deployment/nixos.md)):
+With melodico as a flake input ([deployment/nixos.md](deployment/nixos.md)), update any pinned
+tag in the input URL first. Then run the following in the host flake directory.
 
 ```sh
 nix flake update melodico
-nixos-rebuild switch --flake .#server
+sudo nixos-rebuild switch --flake .#server
 ```
 
 `nixos-rebuild switch --rollback` gives back the previous program, not the previous database: see
@@ -51,8 +58,9 @@ docker compose up -d
 
 `docker-compose.yml` names the published image of its version, `slfhst/melodico:<version>`: Compose pulls
 it from Docker Hub, without login, and replaces the container; `data/`, `melodico.env` and `.env` stay. To
-go back, `git checkout v<previous version>` and run the same commands. With `docker run` instead, run the
-new `slfhst/melodico:<version>` with the same options. With the image built from the sources
+go back, follow [Going back](#going-back) before starting a container from a previous tag.
+With `docker run`, [replace the container](deployment/docker.md#update) using the new
+`slfhst/melodico:<version>` and the same options. With the image built from the sources
 ([deployment/docker.md](deployment/docker.md#build-from-the-sources)), `git pull` then
 `docker compose up -d --build`.
 
@@ -67,10 +75,10 @@ Then stop melodico and start `./result/bin/melodico serve` again with the same s
 
 With the example systemd unit ([deploy/melodico.service](../deploy/melodico.service)):
 
-1. Copy the new binary over `/usr/local/bin/melodico`.
+1. Run `sudo systemctl stop melodico` before replacing `/usr/local/bin/melodico` with the new executable.
 2. A unit copied before version 0.1.0-rc.10 lacks the line `Environment=GLIBC_TUNABLES=...` of the example
-   ([configuration.md](configuration.md#memory)): add it under `ExecStart=`, then run `systemctl daemon-reload`.
-3. Run `systemctl restart melodico`.
+   ([configuration.md](configuration.md#memory)): add it under `ExecStart=`, then run `sudo systemctl daemon-reload`.
+3. Run `sudo systemctl start melodico`.
 
 The unit also restarts melodico after a [database restore](backup.md#restore) exits with code 75
 (`Restart=on-failure`). Without automatic restarts, start melodico again to finish the restore.
@@ -83,6 +91,11 @@ The unit also restarts melodico after a [database restore](backup.md#restore) ex
 - When an upgrade adds support for new tags such as ReplayGain, the next full music scan reads
   every file once to collect them. Run "Scan now" or let the nightly scan do it. This scan can take
   as long as the initial scan. Track ids stay the same. Subsonic apps may refresh their index once.
+- Upgrading from before 0.1.0-rc.17 makes the next full scan look again for album covers missed
+  because of read errors. The database now keeps records of missing tracks for 365 days by default.
+  Saving **Settings → Library management → Library** also saved the previous retention period,
+  even when you changed only the scan time. Check **Days before missing tracks are deleted**
+  there if you want to switch from 30 days to 365.
 - A setting that the new version no longer accepts stops the start, with exit code 1 and a message that
   names the key: `melodico: configuration: …`. Fix it as the CHANGELOG says, then start again.
 - The log shows the version at start, in the line with `listening`; `GET /healthz` and
@@ -93,15 +106,17 @@ The unit also restarts melodico after a [database restore](backup.md#restore) ex
 An older melodico refuses a database that a newer one migrated: the start stops with a message that names
 the migration it does not know. To go back:
 
-1. Stop melodico.
-2. Delete `data_dir/melodico.db-wal` and `data_dir/melodico.db-shm`.
-3. Copy the `pre-migration-*.db` snapshot of the upgrade over `data_dir/melodico.db`.
+1. Stop melodico and back up the current data directory. Locate the snapshot taken before the
+   upgrade from the version you are returning to.
+2. Copy that `pre-migration-*.db` snapshot over `data_dir/melodico.db`, keeping the database writable
+   by the service user.
+3. Remove `data_dir/melodico.db-wal` and `data_dir/melodico.db-shm` if present.
 4. Start the older version.
 
 What changed after the upgrade is lost. Without a migration, the older version starts on the same
 database.
 
 Smart playlists with more than one genre or artist in a rule need version 0.1.0-rc.18 or later.
-This feature does not migrate the database. Earlier versions cannot open those playlists and may
-fail to list any playlists. Before downgrading, edit each such rule down to one value or restore
-a backup from before the change.
+Earlier versions cannot read those rules and may fail to list any playlists. Even if you use
+only single-value rules, returning from 0.1.0-rc.18 to an earlier release requires the database
+snapshot from before the waveform migration.

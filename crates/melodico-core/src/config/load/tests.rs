@@ -41,6 +41,7 @@ fn only_data_dir_is_required() {
         let config = Config::load(None).expect("a valid configuration");
         assert_eq!(config.listen, parse("0.0.0.0:4747"));
         assert_eq!(config.data_dir, PathBuf::from("/srv/melodico"));
+        assert!(config.lyrics_dir.is_none());
         assert_eq!(
             (
                 &config.public_url,
@@ -147,6 +148,7 @@ fn every_key_can_be_set_from_the_environment() {
             ("MELODICO_DATA_DIR", "/data"),
             ("MELODICO_MUSIC_DIR", "/music"),
             ("MELODICO_AUDIOBOOKS_DIR", "/audiobooks"),
+            ("MELODICO_LYRICS_DIR", "/lyrics"),
             ("MELODICO_TRUSTED_PROXIES", r#"["10.0.0.2/32", "fd00::/8"]"#),
             ("MELODICO_HOME_NETWORKS", r#"["100.64.0.0/10"]"#),
             ("MELODICO_MASTER_KEY_FILE", "/run/secrets/master.key"),
@@ -189,6 +191,7 @@ fn every_key_can_be_set_from_the_environment() {
             data_dir: PathBuf::from("/data"),
             music_dir: Some(PathBuf::from("/music")),
             audiobooks_dir: Some(PathBuf::from("/audiobooks")),
+            lyrics_dir: Some(PathBuf::from("/lyrics")),
             trusted_proxies: vec![parse("10.0.0.2/32"), parse("fd00::/8")],
             home_networks: vec![parse("100.64.0.0/10")],
             master_key: None,
@@ -242,6 +245,7 @@ fn every_key_can_be_set_from_the_environment() {
 fn an_invalid_value_names_its_key_and_the_reason() {
     for (name, value, expected) in [
         ("MELODICO_LISTEN", "nowhere", "listen"),
+        ("MELODICO_LYRICS_DIR", "relative", "lyrics_dir"),
         ("MELODICO_DATA_DIR", "\"\"", "data_dir: must not be empty"),
         ("MELODICO_PUBLIC_URL", "musica.example.org", "public_url"),
         (

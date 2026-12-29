@@ -89,14 +89,26 @@ export async function saveSettings(change: SettingsChange): Promise<boolean> {
 
 /** Starts a scan, a backup or an export now, and says so; one already running says that instead. */
 export async function startJob(
-  path: '/api/library/scan' | '/api/admin/backup' | '/api/admin/export',
+  request:
+    | '/api/library/scan'
+    | '/api/admin/backup'
+    | '/api/admin/export'
+    | {
+        path: '/api/admin/library/confirm-removal' | '/api/admin/audiobooks/confirm-removal';
+        jobId: number;
+        days?: number | null;
+      },
   started: string
 ): Promise<void> {
   try {
-    await api.POST(path);
+    if (typeof request === 'string') await api.POST(request);
+    else
+      await api.POST(request.path, { body: { job_id: request.jobId, missing_days: request.days } });
     toast(started);
   } catch (error) {
     if (error instanceof ApiError && error.code === 'job_running') toast(m.settings_job_running());
+    else if (error instanceof ApiError && error.status === 409 && typeof request !== 'string')
+      toast(m.removal_stale());
     else if (!(error instanceof ApiError && error.status === 403)) toast(m.settings_job_failed());
   }
   await queryClient.invalidateQueries({ queryKey: keys.jobs });

@@ -63,7 +63,7 @@ test.describe('English library settings', () => {
     await page.goto('/settings/library');
     const library = page.getByRole('region', { name: 'Library', exact: true });
     const time = library.getByLabel('Time of the nightly scan');
-    const days = library.getByLabel('Days before missing tracks are deleted');
+    const days = library.getByLabel('Days to keep missing tracks');
     const save = library.getByRole('button', { name: 'Save settings' });
     await time.fill('');
     await days.fill('3651');
@@ -75,7 +75,7 @@ test.describe('English library settings', () => {
     );
     await expect(days).toHaveAttribute('aria-invalid', 'true');
     await expect(days).toHaveAccessibleDescription(
-      'Enter a whole number from 0 to 3650 for “Days before missing tracks are deleted”.'
+      'Enter a whole number from 0 to 3650 for “Days to keep missing tracks”.'
     );
     await time.fill('02:15');
     await save.click();
@@ -89,7 +89,7 @@ test.describe('English library settings', () => {
 
 test('the values of melodico.toml show without a field to change them', async ({ page }) => {
   await page.goto('/settings/library');
-  const library = page.getByRole('region', { name: 'Libreria' });
+  const library = page.getByRole('region', { name: 'Libreria', exact: true });
   for (const [label, path] of [
     ['Cartella della musica', '/music'],
     ['Cartella degli audiolibri', '/books']
@@ -141,7 +141,7 @@ test('a running scan shows its progress in Libreria, also on a phone', async ({ 
     return route.fulfill({ json: { running: started ? running : null } });
   });
   await page.goto('/settings/library');
-  const library = page.getByRole('region', { name: 'Libreria' });
+  const library = page.getByRole('region', { name: 'Libreria', exact: true });
   await library.getByRole('button', { name: 'Scansiona ora' }).click();
   await expect(page.getByText('Scansione avviata.')).toBeVisible();
   await expect(library.getByText('Scansione in corso 42%')).toBeVisible();
@@ -241,9 +241,9 @@ test('Library saves only its section and resets all fields after a 422', async (
     return route.fulfill({ json: { ...original, ...data } });
   });
   await page.goto('/settings/library');
-  const library = page.getByRole('region', { name: 'Libreria' });
+  const library = page.getByRole('region', { name: 'Libreria', exact: true });
   const time = library.getByLabel('Orario della scansione notturna');
-  const days = library.getByLabel('Giorni prima di eliminare i brani mancanti');
+  const days = library.getByLabel('Giorni di conservazione dei brani mancanti');
   const watch = library.getByRole('switch');
   const save = library.getByRole('button', { name: 'Salva impostazioni' });
   await time.fill('04:44');
@@ -294,14 +294,16 @@ test.describe('the scan button', () => {
 
   test('starts a scan and shows when it ended', async ({ page }) => {
     await page.goto('/settings/library');
-    const library = page.getByRole('region', { name: 'Libreria' });
+    const library = page.getByRole('region', { name: 'Libreria', exact: true });
     const scan = library.getByRole('button', { name: 'Scansiona ora' });
     const started = page.waitForResponse(
       (r) => r.url().endsWith('/api/library/scan') && r.request().method() === 'POST'
     );
     await scan.click();
     expect([202, 409]).toContain((await started).status());
-    await expect(library.getByText(/^Ultima scansione: (oggi|ieri), \d\d:\d\d$/)).toBeVisible({
+    await expect(
+      library.getByText(/^Ultima scansione completa riuscita · (oggi|ieri), \d\d:\d\d$/)
+    ).toBeVisible({
       timeout: 30_000
     });
   });

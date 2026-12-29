@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/svelte-query';
 import {
+  cancelInitialBooks,
   endScan,
   invalidations,
   keys,
@@ -7,10 +8,10 @@ import {
   patchTrackLists,
   type UserDataChange
 } from './queries';
-import { cancelTrackRefresh, refreshLibrary, resync } from './track-refresh';
+import { cancelTrackRefresh, refreshHealth, refreshLibrary, resync } from './track-refresh';
 
 /** The state of the event stream: it feeds the "Server online" indicator. */
-export const connection = $state({ online: false });
+export const connection = $state({ online: false, healthResyncs: 0 });
 
 /** `job.progress`: a running job, such as the scan in Settings. */
 export type JobProgress = {
@@ -102,7 +103,10 @@ export function connectEvents(
 
   function recover(rightsChanged: boolean) {
     userData.resync?.();
-    resync(client, rightsChanged);
+    resync(client, rightsChanged, () => {
+      // Discard catalog cursors only after the access check, just before reading again.
+      connection.healthResyncs++;
+    });
   }
 
   function connect() {
@@ -143,6 +147,10 @@ export function connectEvents(
           void refreshLibrary(client);
           return;
         }
+        // A new retention period changes cleanup dates for tracks already missing.
+        if (name === 'settings.changed') void refreshHealth(client);
+        // A first read may predate a sharing revocation or a reorder.
+        if (name === 'playlist.changed') cancelInitialBooks(client, keys.playlists);
         for (const queryKey of queryKeys) void client.invalidateQueries({ queryKey });
       });
     }

@@ -29,7 +29,7 @@ async fn deezer() -> MockServer {
     let album = json!({
         "id": 2, "title": "Night Lines (Remastered)", "release_date": "2021-04-09",
         "label": "Synthetic Records", "record_type": "album",
-        "artist": {"id": 3, "name": "Synth Quartet"},
+        "artist": {"id": 3, "name": "SYNTH QUARTET"},
         "genres": {"data": [{"id": 129, "name": "Jazz"}]},
         "cover_xl": format!("{}/covers/2.jpg", server.uri()), "nb_tracks": 2
     });
@@ -43,7 +43,17 @@ async fn deezer() -> MockServer {
                         "picture_xl": format!("{}/pictures/3.jpg", server.uri())});
     let found = json!({"total": 1, "data": [{"id": 2, "title": "Night Lines (Remastered)",
         "artist": {"id": 3, "name": "Synth Quartet"}, "nb_tracks": 2}]});
+    let mut other = album.clone();
+    other["id"] = json!(4);
+    other["title"] = json!("Night Lines (Live)");
+    other["label"] = Value::Null;
+    other["release_date"] = json!("2025-11-02");
     let answers = [
+        ("/album/4", ResponseTemplate::new(200).set_body_json(other)),
+        (
+            "/album/4/tracks",
+            ResponseTemplate::new(200).set_body_json(&tracks),
+        ),
         (
             "/search/album",
             ResponseTemplate::new(200).set_body_json(found),
@@ -85,6 +95,10 @@ fn jpeg(color: [u8; 3]) -> Vec<u8> {
 
 /// The two files of "Night Lines", tagged, scanned; the id of the album.
 async fn library(app: &TestApp) -> i64 {
+    library_with_genre(app, None).await
+}
+
+async fn library_with_genre(app: &TestApp, genre: Option<&str>) -> i64 {
     let dir = app.music_dir().join(DIR);
     std::fs::create_dir_all(&dir).unwrap();
     for (n, (name, title, artist, seconds)) in (1..).zip(FILES) {
@@ -100,6 +114,7 @@ async fn library(app: &TestApp) -> i64 {
             album: Some("Night Lines".to_owned()),
             track: Some(n),
             year: Some(2019),
+            genre: genre.map(str::to_owned),
             ..Tags::default()
         };
         synthlib::tags::write(&file, &tags, None).unwrap();
@@ -255,35 +270,78 @@ async fn an_import_shows_deezer_and_a_restore_gives_back_the_files() {
 }
 
 #[tokio::test]
-async fn a_second_import_starts_from_the_files_and_keeps_every_value_of_the_first() {
+async fn comparing_after_a_rescan_shows_current_values_and_undo_survives_reimport() {
+    let server = deezer().await;
+    let app = TestApp::start_deezer(server.uri().parse().unwrap()).await;
+    let id = library_with_genre(&app, Some("JAZZ")).await;
+    let (_, admin) = app.user("anna", "admin").await;
+    let (before, files) = (album(&app, &admin, id).await, hashes(&app));
+    let url = format!("/api/albums/{id}/deezer");
+    let body = import_body(&app, &admin, id).await;
+    let (status, _) = post(&app, &admin, &format!("{url}/import"), &body).await;
+    assert_eq!(status, 200);
+    let first = album(&app, &admin, id).await;
+    melodico_scanner::scan(&app.db, &app.events, &app.music_dir())
+        .await
+        .unwrap();
+    let (status, preview) = post(&app, &admin, &format!("{url}/preview"), &body).await;
+    assert_eq!(status, 200);
+    for row in preview["fields"].as_array().unwrap() {
+        assert_eq!(row["outcome"], "same", "{row}");
+        assert_eq!(row["file"], row["result"]);
+    }
+    assert_eq!(preview["fields"][2]["file"], "2021-04-09");
+    assert_eq!(preview["fields"][3]["file"], "Synthetic Records");
+    assert_eq!(preview["fields"][1]["file"], "Synth Quartet");
+    assert_eq!(preview["fields"][1]["deezer"], "SYNTH QUARTET");
+    assert_eq!(preview["fields"][4]["file"], "JAZZ");
+    assert_eq!(preview["fields"][4]["deezer"], "Jazz");
+    let (status, _) = post(&app, &admin, &format!("{url}/import"), &body).await;
+    assert_eq!(status, 200);
+    assert_eq!(album(&app, &admin, id).await, first);
+    let (status, _) = post(&app, &admin, &format!("{url}/restore"), &json!({})).await;
+    assert_eq!(status, 204);
+    assert_eq!(album(&app, &admin, id).await, before);
+    assert_eq!(hashes(&app), files);
+}
+
+#[tokio::test]
+async fn the_preview_predicts_the_actual_values_on_a_change_of_edition_and_mode() {
     let server = deezer().await;
     let app = TestApp::start_deezer(server.uri().parse().unwrap()).await;
     let id = library(&app).await;
     let (_, admin) = app.user("anna", "admin").await;
-    let (url, body) = (
-        format!("/api/albums/{id}/deezer/import"),
-        import_body(&app, &admin, id).await,
-    );
-    let (status, _) = post(&app, &admin, &url, &body).await;
-    assert_eq!(status, 200);
-    let first = album(&app, &admin, id).await;
-    assert_eq!(first["label"], "Synthetic Records");
-    let (_, preview) = post(
-        &app,
-        &admin,
-        &format!("/api/albums/{id}/deezer/preview"),
-        &json!({"deezer_album_id": 2}),
-    )
-    .await;
-    let title = &preview["fields"][0];
-    assert_eq!(
-        [&title["file"], &title["outcome"]],
-        [&json!("Night Lines"), &json!("replaced")],
-        "{preview}"
-    );
-    let (status, _) = post(&app, &admin, &url, &body).await;
-    assert_eq!(status, 200);
-    assert_eq!(album(&app, &admin, id).await, first);
+    let url = format!("/api/albums/{id}/deezer");
+    let mut body = import_body(&app, &admin, id).await;
+    for (edition, mode) in [(2, "replace"), (4, "replace"), (2, "fill")] {
+        body["deezer_album_id"] = json!(edition);
+        body["mode"] = json!(mode);
+        let before = album(&app, &admin, id).await;
+        let (status, preview) = post(&app, &admin, &format!("{url}/preview"), &body).await;
+        assert_eq!(status, 200, "{preview}");
+        let (status, _) = post(&app, &admin, &format!("{url}/import"), &body).await;
+        assert_eq!(status, 200);
+        let after = album(&app, &admin, id).await;
+        let rows = &preview["fields"];
+        for i in [0, 1, 3] {
+            let field = rows[i]["field"].as_str().unwrap();
+            assert_eq!(rows[i]["file"], before[field]);
+            assert_eq!(rows[i]["result"], after[field]);
+        }
+        assert_eq!(
+            rows[2]["result"].as_str().unwrap()[..4],
+            after["year"].to_string()
+        );
+        assert_eq!(rows[4]["result"], after["genres"][0]["name"]);
+        if edition == 4 {
+            assert_eq!(rows[3]["outcome"], "replaced");
+            assert!(after["label"].is_null());
+        } else if mode == "fill" {
+            assert_eq!(rows[0]["outcome"], "replaced");
+            assert_eq!(after["title"], "Night Lines");
+            assert_eq!(rows[2]["result"], "2019");
+        }
+    }
 }
 
 #[tokio::test]

@@ -28,9 +28,9 @@ service, configured in Nix. Every key of `melodico.toml` is described in [../con
 }
 ```
 
-Pin a release with `github:selfhost-it/melodico/v0.1.0`.
+To pin a published release, use a tag such as `github:selfhost-it/melodico/v0.1.0-rc.18`.
 
-In `configuration.nix`:
+Add the service to the host’s existing `configuration.nix`:
 
 ```nix
 {
@@ -55,7 +55,9 @@ In `configuration.nix`:
 }
 ```
 
-`nixos-rebuild switch` starts melodico on port 4747; `systemctl status melodico` and `journalctl -u melodico` show it.
+From the flake directory, run `sudo nixos-rebuild switch --flake .#server` to start melodico on
+port 4747. Use `systemctl status melodico` and `sudo journalctl -u melodico` to check the service.
+Configure the [local reverse proxy](reverse-proxy.md#caddy) with the same name as `public_url`.
 The music folders need to be readable by the group `music` (for example `chgrp -R music /srv/music` and
 `chmod -R g+rX /srv/music`). With no admin preset, the log shows the one-time setup code of the first admin.
 
@@ -69,7 +71,7 @@ The music folders need to be readable by the group `music` (for example `chgrp -
 | `dataDir` | `/var/lib/melodico` | `data_dir`: database, caches, backups, secrets |
 | `musicDir` | none | `music_dir` |
 | `audiobooksDir` | none | `audiobooks_dir` |
-| `masterKeyFile` | none | `master_key_file`. Without it, melodico generates `dataDir/secrets/master.key` |
+| `masterKeyFile` | none | `master_key_file`. If no key is supplied through this option or the environment, melodico generates `dataDir/secrets/master.key` |
 | `oidc.clientSecretFile` | none | `oidc.client_secret_file`; the rest of `[oidc]` goes in `settings.oidc` |
 | `initialAdmin.passwordFile` | none | `initial_admin.password_file`; the username goes in `settings.initial_admin.username` |
 | `environmentFile` | none | An environment file, `KEY=value` lines read by systemd (`EnvironmentFile=`): the secrets as `MELODICO_*` variables ([deploy/melodico.env.example](../../deploy/melodico.env.example)) |
@@ -115,7 +117,7 @@ With an environment file (`/etc/melodico/melodico.env`, `chmod 600`, from
 }
 ```
 
-With sops-nix:
+With sops-nix, keeping the HTTPS address from the example above:
 
 ```nix
 { config, ... }:
@@ -125,6 +127,7 @@ With sops-nix:
   services.melodico = {
     masterKeyFile = config.sops.secrets.melodico-master-key.path;
     oidc.clientSecretFile = config.sops.secrets.melodico-oidc-secret.path;
+    settings.public_url = "https://musica.example.org";
     settings.oidc = {
       issuer_url = "https://auth.example.org/application/o/melodico/";
       client_id = "melodico";
@@ -138,8 +141,9 @@ With sops-nix:
 The service runs as `user`, with no capabilities, in a systemd sandbox: `systemd-analyze security melodico`
 stays under 3.0 ("OK").
 
-- `ProtectSystem=strict`: the whole file system is read-only except `dataDir` (`StateDirectory=melodico`
-  for the default one, `ReadWritePaths` for another). `musicDir` and `audiobooksDir` are also in
+- `ProtectSystem=strict` makes the system read-only. The service can write to its private temporary
+  directories and `/var/lib/melodico` (`StateDirectory=melodico`). A custom `dataDir` is also writable
+  through `ReadWritePaths`. `musicDir` and `audiobooksDir` are also in
   `ReadOnlyPaths`: melodico never writes there, even if the file permissions would let it.
 - `RequiresMountsFor` on the three folders: the service starts after their mounts (a NAS share, an
   automount), so the read-only binding covers them; if a mount fails, melodico does not start.
@@ -162,8 +166,9 @@ automatic restarts, run `systemctl start melodico` yourself.
 
 ## Test
 
-`checks.<system>.nixos` (`nix/nixos-test.nix`) boots a NixOS VM with the example above, a master key in a
-file and the first admin's password in `environmentFile`,
+`checks.<system>.nixos` (`nix/nixos-test.nix`) boots a NixOS VM with both library folders,
+the default listen address, `openFirewall = true`, a master key in a file and the first admin's
+password in `environmentFile`,
 adds a minimal synthetic library (one FLAC made by ffmpeg) and checks that:
 
 - `/healthz` answers and the database is in `/var/lib/melodico`;

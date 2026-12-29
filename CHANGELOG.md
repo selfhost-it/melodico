@@ -3,6 +3,48 @@
 Every release of melodico: what changed for the people who install and use it. Versions follow
 [SemVer](https://semver.org).
 
+## [0.1.0-rc.19] - 2026-12-28
+
+### Before you upgrade
+
+- Keep a [backup](https://github.com/selfhost-it/melodico/blob/v0.1.0-rc.19/docs/upgrade.md)
+  before upgrading. This release adds database tables and columns for lyrics, scan results,
+  unavailable playlist entries and album checks.
+- Move any private notes that share a recording's base name and end in `.txt` or `.lrc`.
+  Anyone with music access can read these files as lyrics even with online lookup off.
+- Online lyrics lookup starts off. Review [the lyrics guide](https://github.com/selfhost-it/melodico/blob/v0.1.0-rc.19/docs/lyrics.md)
+  before enabling it. Check your rights to retrieve, store and display the lyrics.
+
+### Lyrics
+
+- Open **Lyrics** beside **Up next** or press **T**. Timed lines follow playback and let
+  you jump to a verse. Plain text keeps its original paragraphs.
+- Read embedded lyrics and matching LRC or text files. Administrators can enable LRCLIB
+  on request or on playback and choose the database, album folder or a separate folder.
+  Existing files are preserved. OpenSubsonic clients can read saved lyrics too.
+
+### Library and playlists
+
+- In **Settings → Library management → Library health**, review missing and unreadable
+  files, possible copies of the same file and gaps in album numbering. Acknowledge intentional
+  gaps to hide an album until its missing positions change.
+- Check the last full scan even after a partial scan or restart. After checking that your
+  storage is available, you can confirm a deliberate large removal for music or audiobooks.
+- If the server cannot finish reading a folder, the scan reports the error and protects
+  tracks it has yet to find in that folder.
+- See how many positions are unavailable in your manual playlists. Open a warning to find the
+  exact row. Names stay visible after cleanup for recordings removed after this upgrade.
+- Smart playlist previews reach the last result even near the 500-track limit.
+- Compare proposed Deezer album metadata with current values before importing. A matching
+  track count alone no longer marks the metadata as up to date.
+
+### Other fixes
+
+- Google text model selection now flags a saved model missing from a complete catalog.
+  Interrupted cover suggestions return their reserved quota.
+- Track sorting arrows stay visible on narrower screens. Linux setup explains where to
+  find the initial code. The health check follows the configured listening address.
+
 ## [0.1.0-rc.18] - 2026-12-27
 
 ### Before you upgrade

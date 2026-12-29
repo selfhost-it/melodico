@@ -18,6 +18,12 @@ pub(super) fn routes() -> Vec<Route> {
         route(M::GET, "/playlists", listen, playlists::list),
         route(M::POST, "/playlists", change, playlists::create),
         route(M::GET, "/playlists/{id}", listen, playlists::show),
+        route(
+            M::GET,
+            "/playlists/{id}/unavailable",
+            listen,
+            playlists::unavailable,
+        ),
         route(M::POST, "/playlists/{id}/played", listen, playlists::played),
         route(M::PATCH, "/playlists/{id}", change, playlists::update),
         route(M::DELETE, "/playlists/{id}", change, playlists::delete),

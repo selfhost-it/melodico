@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.id AS \"id!\", p.name, p.description, p.kind, p.owner_id,\n                  u.display_name AS owner, p.owner_id = ?1 AS \"mine!: bool\",\n                  p.shared AS \"shared!: bool\", p.cover_kind, p.cover_hash,\n                  (SELECT count(*) FROM playlist_tracks AS pt WHERE pt.playlist_id = p.id)\n                      AS \"track_count!: i64\",\n                  (SELECT coalesce(sum(t.duration_ms), 0) FROM playlist_tracks AS pt\n                   JOIN tracks AS t ON t.id = pt.track_id AND t.missing_since IS NULL\n                   WHERE pt.playlist_id = p.id) AS \"duration_ms!: i64\",\n                  p.created_at, p.updated_at,\n                  (SELECT played_at FROM playlist_plays\n                   WHERE user_id = ?1 AND playlist_id = p.id) AS \"played_at?: i64\"\n           FROM (SELECT id FROM playlists WHERE owner_id = ?1\n               ORDER BY updated_at DESC, id DESC LIMIT ?2) AS recent\n         JOIN playlists AS p ON p.id = recent.id\n         JOIN users AS u ON u.id = p.owner_id\n           ORDER BY p.updated_at DESC, p.id DESC",
+  "query": "SELECT p.id AS \"id!\", p.name, p.description, p.kind, p.owner_id,\n                  u.display_name AS owner, p.owner_id = ?1 AS \"mine!: bool\",\n                  p.shared AS \"shared!: bool\", p.cover_kind, p.cover_hash,\n                  (SELECT count(*) FROM playlist_tracks AS pt WHERE pt.playlist_id = p.id)\n                      AS \"track_count!: i64\",\n                  (SELECT coalesce(sum(t.duration_ms), 0) FROM playlist_tracks AS pt\n                   JOIN tracks AS t ON t.id = pt.track_id AND t.missing_since IS NULL\n                   WHERE pt.playlist_id = p.id) AS \"duration_ms!: i64\",\n                  CASE WHEN p.owner_id = ?1 AND p.kind = 'manual' THEN\n                     (SELECT count(*) FROM playlist_tracks AS pt\n                      LEFT JOIN tracks AS t ON t.id = pt.track_id\n                      WHERE pt.playlist_id = p.id AND (t.id IS NULL OR t.missing_since IS NOT NULL))\n                  END AS \"unavailable_count?: i64\",\n                  p.created_at, p.updated_at,\n                  (SELECT played_at FROM playlist_plays\n                   WHERE user_id = ?1 AND playlist_id = p.id) AS \"played_at?: i64\"\n           FROM playlists AS p JOIN users AS u ON u.id = p.owner_id\n           WHERE (p.owner_id = ?1 OR p.shared = 1) AND (?2 IS NULL OR p.id = ?2)\n           ORDER BY p.updated_at DESC, p.id DESC",
   "describe": {
     "columns": [
       {
@@ -121,8 +121,14 @@
         "origin": "Expression"
       },
       {
-        "name": "created_at",
+        "name": "unavailable_count?: i64",
         "ordinal": 12,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "created_at",
+        "ordinal": 13,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -133,7 +139,7 @@
       },
       {
         "name": "updated_at",
-        "ordinal": 13,
+        "ordinal": 14,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -144,7 +150,7 @@
       },
       {
         "name": "played_at?: i64",
-        "ordinal": 14,
+        "ordinal": 15,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -170,10 +176,11 @@
       true,
       false,
       false,
+      true,
       false,
       false,
       true
     ]
   },
-  "hash": "ab0a226e20655a5783a3081f9363b7af1cb959dd1d9a40b8c86f9a03b9b787a1"
+  "hash": "e5000926f46655d82cc0af0e3dbf3473c630edbe3e8bbc97e33d54a644ef01e9"
 }

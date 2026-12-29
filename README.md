@@ -33,7 +33,9 @@ One Rust binary serves the web app and both APIs, with SQLite for storage. It ru
   genre, rate tracks, save favorites and skip songs you disable. Each listener has their own history.
 - **Playback.** Play your original files. In the browser, most tracks follow each other without a gap,
   ReplayGain tags even out the volume, and a crossfade between albums is optional. Use keyboard shortcuts
-  and pick up your saved queue on another device. [FFmpeg](docs/streaming.md) can transcode to MP3 at
+  and pick up your saved queue on another device. Drag across the [waveform](docs/streaming.md#track-waveforms)
+  to seek. Music and audiobooks wait for the network or a free transcoding slot and resume where
+  they stopped. Pause to cancel the wait. [FFmpeg](docs/streaming.md) can transcode to MP3 at
   320 or 128 kbps or to Opus at 128 kbps. Download individual tracks in their original format or an
   entire album as a ZIP.
 - **Home and mixes.** Resume your audiobook or the last radio station, see when and how much you
@@ -41,13 +43,17 @@ One Rust binary serves the web app and both APIs, with SQLite for storage. It ru
   artists you listen to. Your server calculates them locally.
 - **Playlists.** Arrange tracks by hand, share a playlist with other listeners or save your own copy.
   A [smart playlist](docs/smart-playlists.md) can find, for example, jazz tracks rated four stars or
-  higher that you haven't played in 90 days. It updates each time you open it.
+  higher that you haven't played in 90 days. It updates each time you open it. Pick several genres
+  or artists in one rule, or try **Rediscoveries** for tracks you last played more than 90 days ago.
+  On **Tracks**, apply a filter such as Favorites and choose **Save as smart playlist** to edit the rules.
 - **Audiobooks.** Add a [separate folder](docs/configuration.md#audiobooks_dir) for chaptered M4B
   files and books split across files. Browse by author or series, change speed, bookmark passages
   with notes and resume on another device. Your music queue stays intact.
 - **Internet radio.** Explore the [Radio Browser](https://www.radio-browser.info/) catalog on a world
   map, search by city or station, add your own streams and save favorites. Stations see your
   server's IP address when you listen.
+- **[Song lyrics](docs/lyrics.md).** Follow the current line, jump to a verse or read plain text.
+  Use local tags and files or enable optional LRCLIB lookups.
 - **Metadata and artwork.** Compare an album with [Deezer](docs/deezer.md), match untagged files
   by name and duration, and review the matches before importing. You can undo the import and go
   back to the original tags and artwork. For audiobooks, import synopses, covers and author
@@ -86,8 +92,9 @@ curl -fsSL https://raw.githubusercontent.com/selfhost-it/melodico/main/deploy/in
 ```
 
 The [installer](deploy/install.sh) downloads the current release, including release candidates,
-verifies its checksum and sets up the service. Enter your music folder, then open the address
-it prints and use the setup code to create the first admin. Run the same command to upgrade.
+verifies its checksum and sets up the service. Enter your music folder and leave the first
+admin name blank for a setup code. Open the address the installer prints and use the code
+to create the first admin. Run the same command to upgrade.
 See the [Linux guide](docs/deployment/linux.md) to review the script first, install without a
 terminal, grant read access to music and change settings.
 
@@ -134,7 +141,7 @@ MELODICO_DATA_DIR=~/melodico-data MELODICO_MUSIC_DIR=/path/to/music ./result/bin
 ```
 
 Open <http://localhost:4747> and use the setup code printed in the terminal to create the first
-administrator. For transcoding, put `ffmpeg` and `ffprobe` on your `PATH`. See the
+administrator. For transcoding, waveforms and audiobook scanning, put `ffmpeg` and `ffprobe` on your `PATH`. See the
 [memory settings](docs/configuration.md#memory) for running the binary directly.
 
 ## NixOS
@@ -156,7 +163,8 @@ Add `melodico.url = "github:selfhost-it/melodico";` to your flake inputs and inc
 }
 ```
 
-After `nixos-rebuild switch`, run `journalctl -u melodico | grep 'Setup code' | tail -1` to get the
+After `sudo nixos-rebuild switch --flake .#server` (for the host in the guide), run
+`sudo journalctl -u melodico | grep 'Setup code' | tail -1` to get the
 one-time code. The [NixOS guide](docs/deployment/nixos.md) includes a complete flake, the settings
 behind a reverse proxy, service options and secrets.
 

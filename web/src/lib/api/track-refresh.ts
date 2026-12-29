@@ -60,9 +60,18 @@ export function bookReadsAllowed(client: QueryClient) {
   );
 }
 
+// Only admins with music access may read the reports. Drop an initial request that
+// predates a change, even if a scan replaced tracks without changing their count.
+export function refreshHealth(client: QueryClient) {
+  if (checking.has(client)) return;
+  cancelInitialBooks(client, keys.health);
+  return client.invalidateQueries({ queryKey: keys.health });
+}
+
 /** One refresh for nearby events and the echo of a local edit. Other resources keep their policy. */
 export function refreshLibrary(client: QueryClient, change?: UserDataChange) {
   if (!change) {
+    void refreshHealth(client);
     // All uses these totals after a status switch. Invalidation alone can reuse
     // a first read that started before the library changed.
     void client.cancelQueries({ queryKey: [...keys.library, 'summary'], exact: true });
@@ -70,6 +79,11 @@ export function refreshLibrary(client: QueryClient, change?: UserDataChange) {
     cancelInitialBooks(client, keys.playlists);
     // A scan may replace the audio while the first calculation is still running.
     cancelInitialBooks(client, [...keys.library, 'waveform']);
+    // Only restart a first local read. The nested import key belongs to a pending POST.
+    void client.cancelQueries({
+      queryKey: [...keys.library, 'lyrics'],
+      predicate: (query) => query.queryKey[3] !== 'import' && query.state.data === undefined
+    });
   }
   // A second event can arrive before /me. Resync will reconcile all book views on grant.
   const readBooks = bookReadsAllowed(client);
@@ -106,7 +120,8 @@ function trackData({ queryKey: key }: Query) {
     key[0] === keys.tracks[0] ||
     key[0] === keys.genres[0] ||
     key[0] === keys.playlists[0] ||
-    (key[0] === keys.library[0] && (key[1] === 'summary' || key[1] === 'waveform'))
+    (key[0] === keys.library[0] &&
+      (key[1] === 'summary' || key[1] === 'waveform' || key[1] === 'lyrics'))
   );
 }
 
@@ -115,12 +130,13 @@ function bookData({ queryKey: key }: Query) {
 }
 
 /** A gap requires the complete cursor chain. On an explicit rights change discard it at once. */
-export function resync(client: QueryClient, rightsChanged: boolean) {
+export function resync(client: QueryClient, rightsChanged: boolean, resumeHealth?: () => void) {
   cancelTrackRefresh(client);
   const check = Symbol();
   checking.set(client, check);
   const music = { predicate: trackData };
   const books = { predicate: bookData };
+  const health = { predicate: (query: Query) => query.queryKey[0] === keys.health[0] };
   const cache = client.getQueryCache();
   const clear = (filters: typeof music, keepDetail = false) => {
     for (const query of cache.findAll(filters)) {
@@ -133,11 +149,14 @@ export function resync(client: QueryClient, rightsChanged: boolean) {
   };
   void client.cancelQueries(music);
   void client.cancelQueries(books);
+  // Even a reconnect could have missed an admin demotion. Hide paths until /me resolves.
+  clear(health);
   if (rightsChanged) clear(music, true);
   const user = cache.find<components['schemas']['Me']>({ queryKey: keys.me });
   const previous = user?.state.data?.id;
   void client.invalidateQueries({
-    predicate: (query) => query !== user && !trackData(query) && !bookData(query)
+    predicate: (query) =>
+      query !== user && !trackData(query) && !bookData(query) && !health.predicate(query)
   });
   // Check each library independently. A lost stream could have missed a revocation.
   const invalidated = client.invalidateQueries({ queryKey: keys.me });
@@ -161,6 +180,10 @@ export function resync(client: QueryClient, rightsChanged: boolean) {
     if (!readBooks || accountChanged) clear(books);
     if (readBooks) void client.invalidateQueries(books, { cancelRefetch: false });
     const readMusic = !user || libraries.includes('music');
+    if (readMusic && user?.state.data?.role === 'admin') {
+      resumeHealth?.();
+      void refreshHealth(client);
+    }
     if (!readMusic || accountChanged) clear(music);
     if (readMusic) void client.invalidateQueries(music, { cancelRefetch: false });
   }

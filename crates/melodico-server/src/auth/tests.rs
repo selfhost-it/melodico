@@ -54,6 +54,7 @@ fn without_a_user_only_public_routes_go_on() {
     ];
     all.extend(Permission::ALL.map(require));
     all.extend(Library::ALL.map(require_library));
+    all.extend(Library::ALL.map(Requirement::AdminIn));
     all.extend(Library::ALL.map(contribute_in));
     for requirement in all {
         assert_eq!(
@@ -107,6 +108,8 @@ fn each_library_for_each_role() {
                 None,
                 "{role:?} {library:?}"
             );
+            let admin = (role != Role::Admin).then_some((StatusCode::FORBIDDEN, "forbidden"));
+            assert_eq!(outcome(Requirement::AdminIn(library), Some(&all)), admin);
             let mut without = Libraries::ALL;
             match library {
                 Library::Music => without.music = false,
@@ -122,7 +125,11 @@ fn each_library_for_each_role() {
                 "{role:?} contributes in {library:?}"
             );
             let user = user(role, &Overrides::new(), without);
-            for requirement in [requirement, contribute_in(library)] {
+            for requirement in [
+                requirement,
+                contribute_in(library),
+                Requirement::AdminIn(library),
+            ] {
                 assert_eq!(
                     outcome(requirement, Some(&user)),
                     Some((StatusCode::FORBIDDEN, "forbidden_library")),

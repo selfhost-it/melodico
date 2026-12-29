@@ -27,7 +27,7 @@
     ['user', m.setup_prepare_admin]
   ];
   // One row for each way to install, of which the user has one: the Compose install of
-  // docs/deployment/docker.md, the systemd service of the NixOS module, a web interface for containers.
+  // docs/deployment/docker.md, the Linux and NixOS systemd services, a web interface for containers.
   // Names and commands are not translated. "Setup code" is the text of the log (setup.rs of the server).
   const places: { icon: IconName; name: () => string; how?: () => string; command?: string }[] = [
     {
@@ -36,7 +36,11 @@
       how: m.setup_where_docker,
       command: "docker compose logs melodico | grep 'Setup code'"
     },
-    { icon: 'nixos', name: () => 'NixOS', command: "journalctl -u melodico | grep 'Setup code'" },
+    {
+      icon: 'nixos',
+      name: m.setup_where_linux,
+      command: "sudo journalctl -u melodico | grep 'Setup code' | tail -1"
+    },
     { icon: 'desktop', name: m.setup_where_other, how: m.setup_where_other_how }
   ];
   const languages = $derived([

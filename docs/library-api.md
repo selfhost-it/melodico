@@ -1,13 +1,17 @@
 # Library API
 
 The REST API of the music library feeds the pages of the web app: albums, artists, tracks,
-genres and folders, with what each user did with them. Every route is under `/api` and declared in
-`crates/melodico-server/src/routes/library.rs`. Reading needs the music library (`Library::Music`);
+genres and folders, with what each user did with them. The routes under `/api` are declared in
+`crates/melodico-server/src/routes.rs` and its `library`, `health` and `audiobooks` modules. Reading music
+requires the music library (`Library::Music`) and
 changing ratings, favorites and disabled tracks also needs a contributor role
 ([permissions](permissions.md)). The queries live in `melodico_core::library`.
 
 The library hides what the scan marked missing: missing tracks, and albums without a present track.
 The user data (ratings, favorites, plays) are those of the signed-in user.
+
+See [Song lyrics](lyrics.md#api) for local reads and optional imports by track ID.
+
 
 ## Lists
 
@@ -24,6 +28,47 @@ The answer is `{ "items": [...], "next": "<cursor>" | null, "total": <items of e
 list is sorted by its key, then by id, so items added or removed between two pages shift nothing. A
 cursor carries its sort and direction: a cursor of another sort, or not a cursor, is
 `422 invalid_request`. An unknown parameter value, such as a sort, is `400 bad_request`.
+
+## Library health
+
+The routes in `crates/melodico-server/src/routes/health.rs` require an admin with Music enabled.
+They read the catalog without inspecting files, starting a scan or consuming a removal approval.
+Successful responses carry `Cache-Control: no-store`.
+
+`GET /api/admin/library/health` returns the report counts. The `missing` count includes each
+retained missing track once. A zero count alone says nothing about the volume or the outcome of
+a scan. Check the last full scan separately with [`GET /api/library/scan`](scan.md).
+
+`GET /api/admin/library/health/missing` uses the list cursor above and accepts a `limit`
+(default 100, clamped to 1 through 100). Tracks are ordered by `missing_since`, then `id`,
+both ascending. The response includes `items`, `next`, `total` and the current `missing_days`.
+Each item has the track `id`, its `path` relative to the music folder (null for an invalid path)
+and two Unix timestamps in seconds. The scanner marked the track missing at `missing_since`.
+It can remove the track from `eligible_at` onwards, subject to the [cleanup rules](scan.md).
+With zero retention the timestamps coincide. Both the count and the page reflect one database
+snapshot. A later request can see a different total or retention setting.
+
+`GET /api/admin/library/health/unreadable` uses the same limits. The `unreadable` summary
+and page `total` count saved issues, including skipped names. The page carries `max_details`
+(1,000), `items`, `next` and `latest` (null until a music scan completes). Each saved detail
+has a relative path if available, a phase, a category and the time it was observed. Raw errors
+stay in the server log. The report is excluded from user exports and public job events.
+
+A successful full music scan replaces the report. A successful partial scan replaces the details
+of those folders only, retaining the others first. A refusal or cancellation leaves the snapshot
+alone. `latest.folders` is null for a full scan, otherwise a sample of up to 20 folder names
+out of `folder_count`. The time `checked_at` and exact number of findings `found` refer only
+to that scope, including discarded entries. Once the global limit drops details, `truncated`
+stays true until a full scan fits. A later partial scan cannot verify unsaved findings elsewhere.
+
+`GET /api/admin/library/health/copies` returns the number of groups (`total`), files
+across those groups (`files`) and up to 100 groups ordered by file count and then id, both
+descending. The summary fields are `copies` and `copy_files`. Each group uses its lowest
+present track id and the title of that track. `GET /api/admin/library/health/copies/{id}`
+revalidates that representative, returning 404 when the group no longer exists. It pages
+through the files by ascending track id with a default and maximum of 50. Only this detail
+response includes relative file paths, with null for an unsafe path. See the [limits of
+file matching](scan.md#possible-copies-of-the-same-file).
 
 ## Albums
 
@@ -73,17 +118,19 @@ listed, but has a page.
 
 Filter: `genre` (an album of the artist has the genre). Each item: `id`, `name`, `image`
 (the version of its picture for its URL, null without one),
-`genre` (the most frequent genre of its albums), `album_count`, `track_count`, and the user's
+`genre` (the most frequent primary genre of its albums), `album_count`, `track_count` (present tracks
+where the artist is a main artist of the track or its album, counted once), and the user's
 `plays` and `last_played_at` of the tracks where the artist is a main artist, and `added_at`.
 
 `GET /api/artists/{id}`: the page of an artist: `artist` (an item of the list), `featured_count`,
-`duration_ms` (the length of its tracks as a main artist),
+`duration_ms` (the length of the tracks in `track_count`), `radio` (whether the artist has a
+primary credit on a present track),
 the user's `rating` and `favorite`, and
 
-- `top_tracks`: "Brani più ascoltati", the 5 tracks of the artist (as main artist or guest) the user
+- `top_tracks`: "Brani più ascoltati", up to 5 tracks of the artist (as main artist or guest) the user
   played most;
-- `albums`: "Album nella tua libreria", the albums of the artist as main artist, the newest first;
-- `collaborations`: "Collaborazioni", the tracks where the artist is a guest, a main artist on an
+- `albums`: "Album nella tua libreria", up to 500 albums of the artist as main artist, newest first;
+- `collaborations`: "Collaborazioni", up to 500 tracks where the artist is a guest, a main artist on an
   album of another artist, or a main artist with a guest ("Con …"), the newest first;
 - `similar`: "Nella tua libreria, stesso genere", up to 12 other main artists whose `genre` is the
   artist's, the most played first, and `similar_count`, all of them.
@@ -114,6 +161,9 @@ or invalid value is `null`.
 | `last` | last play of the user | `desc` |
 | `quality` | high resolution, then lossless, then lossy, each by bitrate | `desc` |
 
+The Tracks page keeps the direction arrow visible beside each sortable heading. Clicking the same
+heading again reverses the order. Plays, year and duration align right with their headings.
+
 `random=true` is "Casuale" of the Tracks page: `limit` tracks drawn from all those the filters keep, not
 only from the first ones, without the tracks the user disabled; each request is a new draw. They come in
 the order of `sort`, which the queue shows again when shuffle goes off. A draw is one page: `next` is null
@@ -132,8 +182,8 @@ and genre totals cannot supply. The Favorites figure in the header always covers
 the whole library. A favorite, rating or disabled change updates the affected counts
 without moving a row in the open table.
 
-`GET /api/tracks/{id}/stream`: the original file of the track, with ranges for seeking
-([streaming.md](streaming.md)).
+`GET /api/tracks/{id}/stream`: the original file with byte ranges for seeking, or a
+transcode depending on the requested [streaming options](streaming.md).
 
 `GET /api/tracks/{id}/download` and `GET /api/albums/{id}/download`: the original file of a track,
 or a ZIP of an album, to save; they need the permission `download_originals`
@@ -176,7 +226,8 @@ The request never leaves the music folder:
 A folder that does not exist, a file, or a server without `music_dir` is `404 not_found`.
 
 "Riscansiona cartella" is `POST /api/library/scan` with `{"folder": path}`
-([scan.md](scan.md#api)): the same checks of `path`, then a scan of that folder only.
+([scan.md](scan.md#api)). It requires `start_scan`. A subfolder is checked and scanned on its own.
+An empty path or a path resolving to the music root starts a full scan.
 
 ## Ratings, favorites and disabled tracks
 

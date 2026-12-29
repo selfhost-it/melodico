@@ -8,6 +8,7 @@ use axum::http::StatusCode;
 use melodico_core::access::Permission;
 use melodico_core::ai::usage::{self, Reached};
 use melodico_core::ai::{self, Function};
+use melodico_core::db::Db;
 use melodico_providers::ai::{AiError, ImageModel, TextModel};
 
 use crate::AppState;
@@ -18,6 +19,72 @@ use crate::error::ApiError;
 pub enum Model {
     Text(Box<dyn TextModel>),
     Image(Box<dyn ImageModel>),
+}
+
+/// Keep the charge only for a successful provider call. Dropping the request
+/// while the model is pending (the 30 s API deadline, for instance) releases it.
+struct Reservation {
+    db: Db,
+    user_id: i64,
+    function: Function,
+    day: String,
+    pending: bool,
+}
+
+impl Reservation {
+    async fn take(db: &Db, user_id: i64, function: Function, day: &str) -> Result<Self, ApiError> {
+        let limits = usage::limits(db).await;
+        let db = db.clone();
+        let day = day.to_owned();
+        // SQL may commit even if the request disappears mid-write. Let the write
+        // finish and drop its reservation if nobody is waiting for it any more.
+        tokio::spawn(async move {
+            let taken = usage::take(&db, user_id, function, &day, limits)
+                .await
+                .map_err(ApiError::internal)?;
+            if let Err(reached) = taken {
+                let (code, message) = match reached {
+                    Reached::User => (
+                        "ai_user_limit",
+                        "you reached today's limit for this function",
+                    ),
+                    Reached::Server => ("ai_server_limit", "the server reached today's limit"),
+                };
+                return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, code, message));
+            }
+            Ok(Self {
+                db,
+                user_id,
+                function,
+                day,
+                pending: true,
+            })
+        })
+        .await
+        .map_err(ApiError::internal)?
+    }
+
+    // Disarm before spawning the refund. A timeout while returning a normal
+    // provider error cannot cancel this transaction or release a second unit.
+    fn release(&mut self) -> tokio::task::JoinHandle<Result<(), ApiError>> {
+        self.pending = false;
+        let db = self.db.clone();
+        let day = std::mem::take(&mut self.day);
+        let (user_id, function) = (self.user_id, self.function);
+        tokio::spawn(async move {
+            usage::give_back(&db, user_id, function, &day)
+                .await
+                .map_err(ApiError::internal)
+        })
+    }
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        if self.pending {
+            drop(self.release());
+        }
+    }
 }
 
 /// Runs `call` with the model of `function` for `user`, on the day `day` (`usage::today()`).
@@ -59,20 +126,7 @@ where
         state.ai.text(provider, name).map(Model::Text)
     }
     .ok_or_else(unavailable)?;
-    let limits = usage::limits(&state.db).await;
-    let taken = usage::take(&state.db, user.user_id, function, day, limits)
-        .await
-        .map_err(ApiError::internal)?;
-    if let Err(reached) = taken {
-        let (code, message) = match reached {
-            Reached::User => (
-                "ai_user_limit",
-                "you reached today's limit for this function",
-            ),
-            Reached::Server => ("ai_server_limit", "the server reached today's limit"),
-        };
-        return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, code, message));
-    }
+    let mut reservation = Reservation::take(&state.db, user.user_id, function, day).await?;
     let start = Instant::now();
     let result = call(model).await;
     let outcome = result.as_ref().map_or_else(AiError::code, |_| "ok");
@@ -86,11 +140,12 @@ where
         "ai call"
     );
     match result {
-        Ok(value) => Ok((value, assignment)),
+        Ok(value) => {
+            reservation.pending = false;
+            Ok((value, assignment))
+        }
         Err(e) => {
-            usage::give_back(&state.db, user.user_id, function, day)
-                .await
-                .map_err(ApiError::internal)?;
+            reservation.release().await.map_err(ApiError::internal)??;
             Err(
                 ApiError::new(StatusCode::BAD_GATEWAY, "provider_error", e.to_string())
                     .with_details(serde_json::json!({"reason":e.code()})),

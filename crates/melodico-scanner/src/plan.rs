@@ -9,6 +9,7 @@ use rayon::prelude::*;
 
 use crate::changes::Changes;
 use crate::identity::{self, Probe};
+use crate::issues::{Issues, Phase};
 use crate::scan::{ScanError, blocking};
 use crate::walk::Found;
 use crate::write::dir_of;
@@ -43,6 +44,7 @@ pub async fn plan(
     root: &Path,
     changes: Changes,
     was_missing: Vec<i64>,
+    issues: &Issues,
 ) -> Result<Plan, ScanError> {
     let root = root.to_path_buf();
     let back: HashSet<i64> = changes.changed.iter().map(|(id, _)| *id).collect();
@@ -88,7 +90,7 @@ pub async fn plan(
         });
     }
     let total = changes.new.len();
-    let new = fingerprints(&root, changes.new).await?;
+    let new = fingerprints(&root, changes.new, issues.clone()).await?;
     let failed = total - new.len();
     let pairs: HashMap<usize, usize> = pair(&root, &new, &missing).await?.into_iter().collect();
 
@@ -122,7 +124,11 @@ pub async fn plan(
 }
 
 /// The new files with their fingerprints; a file that cannot be read is logged and left out.
-async fn fingerprints(root: &Path, files: Vec<Found>) -> Result<Vec<(Found, String)>, ScanError> {
+pub(crate) async fn fingerprints(
+    root: &Path,
+    files: Vec<Found>,
+    issues: Issues,
+) -> Result<Vec<(Found, String)>, ScanError> {
     let root = root.to_path_buf();
     blocking(move || {
         files
@@ -131,6 +137,7 @@ async fn fingerprints(root: &Path, files: Vec<Found>) -> Result<Vec<(Found, Stri
                 |file| match fingerprint::fingerprint(&root.join(&file.path)) {
                     Ok(print) => Some((file, print)),
                     Err(e) => {
+                        issues.record(&file.path, Phase::Fingerprint, e.kind().into());
                         tracing::warn!(path = %file.path, error = %e, "scan: cannot read");
                         None
                     }

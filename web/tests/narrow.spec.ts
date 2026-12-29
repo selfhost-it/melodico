@@ -219,7 +219,7 @@ test('library cards stack and the tabs scroll on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
   await page.goto('/settings/library');
-  const library = page.getByRole('region', { name: 'Libreria' });
+  const library = page.getByRole('region', { name: 'Libreria', exact: true });
   const backup = page.getByRole('region', { name: 'Backup' });
   await expect(backup).toBeVisible();
   const first = (await library.boundingBox())!;

@@ -22,6 +22,7 @@ export const keys = {
   home: ['home'],
   folders: ['folders'],
   library: ['library'],
+  health: ['health'],
   search: ['search'],
   playlists: ['playlists'],
   settings: ['settings'],
@@ -76,7 +77,12 @@ export const invalidations: Record<string, readonly QueryKey[]> = {
   ],
   'playlist.changed': [keys.playlists, keys.home],
   // The server info says which features are on, Deezer among them.
-  'settings.changed': [keys.settings, keys.server],
+  'settings.changed': [
+    keys.settings,
+    keys.server,
+    [...keys.library, 'lyrics'],
+    [...keys.jobs, 'scan']
+  ],
   'job.finished': [keys.jobs],
   // Refresh online status on user cards when playback changes.
   'nowplaying.changed': [keys.userList]
@@ -188,7 +194,10 @@ export function endScan(
   end: { state?: string; error?: string | null },
   now = Date.now()
 ): void {
-  client.setQueryData<ScanState>([...keys.jobs, 'scan'], (data) => {
+  const queryKey = [...keys.jobs, 'scan'];
+  // A first read started before the event may still report this job as running.
+  cancelInitialBooks(client, queryKey);
+  client.setQueryData<ScanState>(queryKey, (data) => {
     const run = data?.running;
     if (!run) return data;
     const ended = {
@@ -196,10 +205,10 @@ export function endScan(
       error: end.error,
       finished_at: Math.floor(now / 1000)
     };
-    return { running: null, last: { ...run, ...ended } };
+    return { ...data, running: null, last: { ...run, ...ended } };
   });
   // The write made the query fresh again: it still reloads, for the counters of the end.
-  void client.invalidateQueries({ queryKey: [...keys.jobs, 'scan'] });
+  void client.invalidateQueries({ queryKey });
 }
 
 /** The query cache of the app. An error of the client (4xx) is not tried again. */

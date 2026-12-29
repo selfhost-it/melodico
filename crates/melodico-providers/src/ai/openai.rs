@@ -48,6 +48,42 @@ impl Preset {
     }
 }
 
+// Google lists image, audio and text models on the same endpoint, without a structured
+// output capability flag. Offer the general Gemini families and their releases only.
+// Strip the resource prefix for comparison alone: chat uses the exact ID from the catalog.
+fn gemini_text_model(id: &str) -> bool {
+    fn digits(part: &str) -> bool {
+        !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit())
+    }
+
+    let id = id.strip_prefix("models/").unwrap_or(id);
+    let Some(name) = id.strip_prefix("gemini-") else {
+        return false;
+    };
+    if matches!(name, "flash-latest" | "flash-lite-latest" | "pro-latest") {
+        return true;
+    }
+    let Some((version, variant)) = name.split_once('-') else {
+        return false;
+    };
+    if !version.split('.').all(digits) {
+        return false;
+    }
+    ["flash-lite", "flash", "pro"].into_iter().any(|base| {
+        if variant == base {
+            return true;
+        }
+        let Some(release) = variant.strip_prefix(base).and_then(|s| s.strip_prefix('-')) else {
+            return false;
+        };
+        matches!(release, "preview" | "latest")
+            || digits(release)
+            || release
+                .strip_prefix("preview-")
+                .is_some_and(|date| date.split('-').all(digits))
+    })
+}
+
 /// A text model of an OpenAI-compatible provider.
 #[derive(Debug)]
 pub struct OpenAiCompatible {
@@ -142,12 +178,25 @@ impl OpenAiCompatible {
     /// The `field` of each item of the list `key` of the answer to `GET url`, sorted.
     async fn list(&self, url: &str, key: &str, field: &str) -> Result<Vec<String>, AiError> {
         let answer = http::send(self.auth.apply(self.http.get(url))).await?;
-        let mut ids: Vec<String> = answer[key]
+        let models = answer[key]
             .as_array()
-            .ok_or_else(|| unexpected("list of models"))?
-            .iter()
-            .filter_map(|m| m[field].as_str().map(str::to_owned))
-            .collect();
+            .ok_or_else(|| unexpected("list of models"))?;
+        let mut ids = Vec::new();
+        for model in models {
+            let id = model[field].as_str();
+            if self.preset == Preset::Gemini {
+                // A partial catalog could falsely mark a saved assignment as missing.
+                let id = id
+                    .filter(|id| !id.trim().is_empty())
+                    .ok_or_else(|| unexpected("Google model ID"))?;
+                if !gemini_text_model(id) {
+                    continue;
+                }
+            }
+            if let Some(id) = id {
+                ids.push(id.to_owned());
+            }
+        }
         ids.sort();
         Ok(ids)
     }

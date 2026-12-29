@@ -5,7 +5,7 @@ mod common;
 
 use std::time::Duration;
 
-use common::TestApp;
+use common::{Launch, TestApp};
 use melodico_core::jobs::schedule::{self, Schedule};
 use serde_json::{Value, json};
 
@@ -35,6 +35,7 @@ fn defaults() -> Value {
         "backup": { "time": "03:30", "keep": 7 },
         "deezer": { "enabled": true },
         "openlibrary":{"enabled":true},
+        "lyrics": { "mode": "off", "storage": "data" },
         "radio": { "weekday": "sunday", "time": "05:00" },
         "ai": { "user_text": 50, "user_images": 10, "server_text": 500, "server_images": 100 },
     })
@@ -142,6 +143,11 @@ async fn invalid_values_are_refused_and_change_nothing() {
         json!({ "library": { "scan_time": "04:00", "watch": true, "missing_days": 3651 } }),
         json!({ "radio": { "weekday": "someday", "time": "05:00" } }),
         json!({ "deezer": { "enabled": "yes" } }),
+        json!({ "lyrics": { "mode": "always", "storage": "data" } }),
+        json!({ "lyrics": { "mode": "automatic" } }),
+        json!({ "lyrics": { "mode": "off", "storage": "music" } }),
+        json!({ "lyrics": { "mode": "off", "storage": "album", "path": "/tmp" } }),
+        json!({ "deezer": { "enabled": false }, "lyrics": { "mode": "on_demand", "storage": "external" } }),
         json!({ "ai": { "user_text": 100_001, "user_images": 0, "server_text": 0, "server_images": 0 } }),
         json!({ "ai": { "user_text": 5 } }),
         json!({ "theme": { "dark": true } }),
@@ -154,5 +160,66 @@ async fn invalid_values_are_refused_and_change_nothing() {
         assert_eq!(body["error"]["code"], "invalid_request", "{bad}");
     }
     assert_eq!(get(&app, &admin).await, defaults(), "nothing changed");
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn lyrics_are_opt_in_and_the_mirror_is_configured_by_the_operator() {
+    let root = tempfile::tempdir().unwrap();
+    let app = TestApp::launch(Launch {
+        lyrics_dir: Some(root.path().to_owned()),
+        ..Launch::default()
+    })
+    .await;
+    let (_, admin) = app.user("admin", "admin").await;
+    let (_, listener) = app.user("lia", "user").await;
+    let info = async |client: &reqwest::Client| {
+        client
+            .get(app.url("/api/server/info"))
+            .send()
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap()
+    };
+    assert_eq!(
+        info(&admin).await["admin"]["lyrics_dir"],
+        json!(root.path())
+    );
+    assert!(info(&listener).await["admin"].is_null());
+    assert_eq!(info(&listener).await["features"]["lyrics_auto"], false);
+    for (mode, storage) in [
+        ("on_demand", "album"),
+        ("automatic", "external"),
+        ("off", "data"),
+    ] {
+        let change = json!({"lyrics": {"mode": mode, "storage": storage}});
+        assert_eq!(put(&app, &listener, &change).await.status(), 403);
+        let mut events = app.events.subscribe();
+        let saved = put(&app, &admin, &change).await;
+        assert_eq!(saved.status(), 200);
+        assert_eq!(
+            saved.json::<Value>().await.unwrap()["lyrics"],
+            change["lyrics"]
+        );
+        let event = tokio::time::timeout(Duration::from_secs(5), events.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(event.name, "settings.changed");
+        assert_eq!(&*event.data, r#"{"sections":["lyrics"]}"#);
+        assert_eq!(get(&app, &admin).await["lyrics"], change["lyrics"]);
+        assert_eq!(
+            info(&listener).await["features"]["lyrics_auto"],
+            mode == "automatic"
+        );
+    }
+    // An incomplete value left by a manual edit cannot enable requests or library writes.
+    melodico_core::settings::save(&app.db, &[("lyrics", r#"{"mode":"automatic"}"#.into())])
+        .await
+        .unwrap();
+    assert_eq!(get(&app, &admin).await["lyrics"], defaults()["lyrics"]);
+    assert_eq!(info(&listener).await["features"]["lyrics_auto"], false);
     app.stop().await;
 }

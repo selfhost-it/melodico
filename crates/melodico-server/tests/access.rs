@@ -36,7 +36,7 @@ async fn refusal(app: &TestApp, client: &reqwest::Client, route: &Route) -> Refu
 /// What `requirement` answers to a user with the defaults of `role` and every library.
 fn expected(requirement: Requirement, role: Role) -> Refusal {
     let (code, refused) = match requirement {
-        Requirement::Admin => ("forbidden", role != Role::Admin),
+        Requirement::Admin | Requirement::AdminIn(_) => ("forbidden", role != Role::Admin),
         Requirement::Permission(p) | Requirement::PermissionIn(p, _) => {
             ("forbidden_permission", !role.defaults().contains(p))
         }
@@ -105,6 +105,7 @@ async fn every_route_answers_as_its_requirement_says() {
                 assert_eq!(outcome, expect, "{name} {role:?} override {on}");
             }
             if let Requirement::Library(library)
+            | Requirement::AdminIn(library)
             | Requirement::ContributorIn(library)
             | Requirement::PermissionIn(_, library) = route.requirement
             {

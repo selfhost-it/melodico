@@ -302,3 +302,46 @@ async fn time_playlist_lists_and_appends() {
         println!("append run={run} {ms:.3} ms");
     }
 }
+
+#[tokio::test]
+async fn only_the_owner_counts_unavailable_positions_and_copies_keep_the_names() {
+    let (_dir, db) = library().await;
+    let id = create(&db, 1, "Manual", "").await.unwrap();
+    let share = Edit {
+        shared: Some(true),
+        ..Edit::default()
+    };
+    update(&db, 1, id, &share).await.unwrap();
+    assert_eq!(list(&db, 1).await.unwrap()[0].unavailable_count, Some(0));
+    add(&db, 1, id, &[1, 2, 1], None).await.unwrap();
+    sqlx::query("UPDATE tracks SET missing_since=10 WHERE id=1")
+        .execute(db.write())
+        .await
+        .unwrap();
+    assert_eq!(list(&db, 1).await.unwrap()[0].unavailable_count, Some(2));
+    assert_eq!(list(&db, 2).await.unwrap()[0].unavailable_count, None);
+    sqlx::query("UPDATE tracks SET missing_since=NULL WHERE id=1")
+        .execute(db.write())
+        .await
+        .unwrap();
+    assert_eq!(list(&db, 1).await.unwrap()[0].unavailable_count, Some(0));
+    sqlx::query("DELETE FROM tracks WHERE id=1")
+        .execute(db.write())
+        .await
+        .unwrap();
+    let duplicate = copy(&db, 2, id).await.unwrap();
+    let page = show(&db, 2, duplicate).await.unwrap();
+    assert_eq!(page.summary.unavailable_count, Some(2));
+    assert_eq!(order(&db, 2, duplicate).await, [1, 2, 1]);
+    let names: Vec<(String, String)> = sqlx::query_as(
+        "SELECT last_title,last_artist FROM playlist_tracks WHERE playlist_id=? AND track_id=1",
+    )
+    .bind(duplicate)
+    .fetch_all(db.read())
+    .await
+    .unwrap();
+    assert_eq!(
+        names,
+        vec![("One".to_owned(), "Artist, Guest".to_owned()); 2]
+    );
+}
