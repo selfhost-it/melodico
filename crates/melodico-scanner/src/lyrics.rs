@@ -4,9 +4,21 @@
 mod embedded;
 mod files;
 mod lrc;
+mod rebind;
+mod recover;
+mod storage;
+pub(crate) use rebind::rebind;
+pub(crate) use recover::scan;
+pub use recover::{include_legacy, recover_legacy};
+pub(crate) use storage::issues_on;
+pub use storage::{Issue, export, flush, issues, retry};
 
 pub use embedded::embedded;
-pub use files::{open_audio, read_mirror, read_sidecar, write_sidecar};
+pub(crate) use embedded::from_tags;
+pub use files::{
+    Sidecar, encode, explicit, mirror_sidecar, open_audio, read_mirror, read_sidecar, selected,
+    sidecar, write_sidecar,
+};
 pub use lrc::parse;
 
 /// A line with its effective start in milliseconds, or no start throughout a plain text.

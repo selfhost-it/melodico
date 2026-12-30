@@ -216,9 +216,16 @@ async fn apply_cover(
 
 pub async fn apply(db: &Db, plan: &Plan<'_>) -> Result<Applied, Error> {
     let mut tx = db.begin_write().await?;
-    let file = read(&mut tx, plan.book_id).await?;
+    let result = apply_on(&mut tx, plan).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+/// Let the scanner commit the portable field origins in the same transaction.
+pub async fn apply_on(tx: &mut SqliteConnection, plan: &Plan<'_>) -> Result<Applied, Error> {
+    let file = read(tx, plan.book_id).await?;
     let work = store::upsert_work(
-        &mut tx,
+        tx,
         plan.provider,
         plan.work,
         plan.rating,
@@ -226,16 +233,14 @@ pub async fn apply(db: &Db, plan: &Plan<'_>) -> Result<Applied, Error> {
     )
     .await?;
     let edition = match plan.edition {
-        Some(e) => Some(store::upsert_edition(&mut tx, work, plan.provider, e).await?),
+        Some(e) => Some(store::upsert_edition(tx, work, plan.provider, e).await?),
         None => None,
     };
     let mut authors = Vec::new();
     for (author, photo) in plan.authors.iter().take(MAX_AUTHORS) {
-        authors.push(
-            store::upsert_author(&mut tx, plan.provider, author, photo.as_ref(), None).await?,
-        );
+        authors.push(store::upsert_author(tx, plan.provider, author, photo.as_ref(), None).await?);
     }
-    store::set_work_authors(&mut tx, work, &authors).await?;
+    store::set_work_authors(tx, work, &authors).await?;
 
     let offer = offered(plan.work, plan.authors.iter().map(|(a, _)| a));
     let mut values = json!({});
@@ -248,7 +253,7 @@ pub async fn apply(db: &Db, plan: &Plan<'_>) -> Result<Applied, Error> {
             }
         }
     }
-    let use_cover = apply_cover(&mut tx, plan, &mut values).await?;
+    let use_cover = apply_cover(tx, plan, &mut values).await?;
     sqlx::query(
         "UPDATE audiobooks SET override_values=?1,
             authors=coalesce(json_extract(?1,'$.authors'),json_extract(file_values,'$.authors'),'[]'),
@@ -261,8 +266,7 @@ pub async fn apply(db: &Db, plan: &Plan<'_>) -> Result<Applied, Error> {
         .bind(plan.book_id).bind(work).bind(edition)
         .bind(match plan.mode{Mode::Replace=>"replace",Mode::Fill=>"fill"})
         .bind(use_cover).bind(plan.user_id).execute(&mut *tx).await?;
-    let linked = super::authors::imported(&mut tx, plan, &authors).await?;
-    tx.commit().await?;
+    let linked = super::authors::imported(tx, plan, &authors).await?;
     Ok(Applied {
         linked,
         cover: matches!(plan.cover, CoverChoice::Imported(_)),

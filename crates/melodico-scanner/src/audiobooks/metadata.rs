@@ -176,6 +176,10 @@ pub(super) struct Metadata {
     pub series_index: Option<f64>,
     pub year: Option<i32>,
     pub genre: Option<String>,
+    pub genres: Vec<String>,
+    pub isbn: Option<String>,
+    pub publisher: Option<String>,
+    pub language: Option<String>,
     pub description: Option<String>,
 }
 
@@ -237,6 +241,12 @@ fn book(first: &Source, folder: &str) -> Metadata {
             .or(folder_index),
         year: tags.year,
         genre: tags.genres.first().cloned(),
+        genres: tags.genres.clone(),
+        isbn: first
+            .tag(&["isbn", "isbn-13", "isbn-10"])
+            .map(str::to_owned),
+        publisher: first.tag(&["publisher", "organization"]).map(str::to_owned),
+        language: first.tag(&["language"]).map(str::to_owned),
         description: first
             .tag(&["description", "synopsis", "comment"])
             .map(str::to_owned),

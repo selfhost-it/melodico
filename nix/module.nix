@@ -61,16 +61,73 @@ let
   # $CREDENTIALS_DIRECTORY of the unit: systemd copies the secrets there, readable by the service only.
   credentials = "/run/credentials/melodico.service";
 
-  configFile = settingsFormat.generate "melodico.toml" (lib.filterAttrsRecursive (_: v: v != null) cfg.settings);
-  port = lib.toInt (lib.last (lib.splitString ":" cfg.settings.listen));
-  library = lib.filter (d: d != null) [
-    cfg.musicDir
-    cfg.audiobooksDir
-  ];
-  # ProtectHome hides these folders: read-only instead if one of the folders of melodico is there.
-  underHome = lib.any (d: lib.any (home: lib.hasPrefix home d) [ "/home/" "/root/" "/run/user/" ]) (
-    library ++ [ cfg.dataDir ]
+  configFile = settingsFormat.generate "melodico.toml" (
+    lib.filterAttrsRecursive (_: v: v != null) cfg.settings
   );
+  port = lib.toInt (lib.last (lib.splitString ":" cfg.settings.listen));
+  roots = {
+    music = cfg.musicDir;
+    audiobooks = cfg.audiobooksDir;
+  };
+  library = lib.filter (d: d != null) [
+    roots.music
+    roots.audiobooks
+  ];
+
+  # A write exception must identify exactly one configured library. Never let it
+  # encompass the state directory, the other library or the entire filesystem.
+  separate =
+    a: b:
+    let
+      prefix = path: (lib.removeSuffix "/" path) + "/";
+    in
+    !(lib.hasPrefix (prefix a) (prefix b) || lib.hasPrefix (prefix b) (prefix a));
+  validDir =
+    path:
+    lib.hasPrefix "/" path
+    && path != "/"
+    && builtins.match ".*[[:cntrl:]].*" path == null
+    && lib.all (
+      part:
+      !lib.elem part [
+        ""
+        "."
+        ".."
+      ]
+    ) (lib.tail (lib.splitString "/" (lib.removeSuffix "/" path)));
+  writable = map (
+    name:
+    let
+      path = roots.${name};
+      others = lib.filter (d: d != null) (lib.attrValues (removeAttrs roots [ name ])) ++ [
+        cfg.dataDir
+        "/var/lib/melodico"
+      ];
+    in
+    assert lib.assertMsg (path != null) "services.melodico.writableLibraries requires ${name}Dir.";
+    assert lib.assertMsg (
+      lib.all validDir ([ path ] ++ others) && lib.all (separate path) others
+    ) "services.melodico.${name}Dir must be a separate, absolute, normalized library path.";
+    path
+  ) (lib.unique cfg.writableLibraries);
+  # Each path is one literal systemd argument, including spaces and percent signs.
+  unitPath =
+    path:
+    if builtins.match "-?/[[:alnum:]_./+-]+" path != null then
+      path
+    else
+      builtins.toJSON (lib.replaceStrings [ "%" ] [ "%%" ] path);
+  # A missing folder should not prevent the service from starting.
+  optionalPath = path: unitPath "-${path}";
+  # ProtectHome hides these folders: read-only instead if one of the folders of melodico is there.
+  underHome = lib.any (
+    d:
+    lib.any (home: lib.hasPrefix home d) [
+      "/home/"
+      "/root/"
+      "/run/user/"
+    ]
+  ) (library ++ [ cfg.dataDir ]);
 in
 {
   options.services.melodico = {
@@ -115,8 +172,17 @@ in
       Database, caches, backups and secrets. The default is the StateDirectory of the service; another
       folder is created for `user`.
     '';
-    musicDir = dir null "Your music. The service can only read it.";
-    audiobooksDir = dir null "Your audiobooks. The service can only read them.";
+    musicDir = dir null "Your music. Read-only by default.";
+    audiobooksDir = dir null "Your audiobooks. Read-only by default.";
+    writableLibraries = mkOption {
+      type = types.listOf (types.enum (lib.attrNames roots));
+      default = [ ];
+      example = [ "music" ];
+      description = ''
+        Libraries where the service may write companion files. Set the corresponding
+        directory option and give the service user write access to the folder.
+      '';
+    };
 
     masterKeyFile = secretFile ''
       File with the master key of the stored secrets (32 bytes, raw, base64 or hex). If no key is supplied
@@ -193,7 +259,7 @@ in
       wants = [ "network-online.target" ];
       after = [ "network-online.target" ];
       # ReadOnlyPaths does not reach a file system mounted later (NFS, automount): wait for the mounts.
-      unitConfig.RequiresMountsFor = library ++ [ cfg.dataDir ];
+      unitConfig.RequiresMountsFor = map unitPath (library ++ [ cfg.dataDir ]);
       # Transcoding; ffmpeg_path and ffprobe_path default to a bare name, looked up in PATH.
       path = [ pkgs.ffmpeg-headless ];
       # Fixed malloc thresholds: glibc gives freed memory back to the system (docs/configuration.md#memory).
@@ -212,9 +278,10 @@ in
         StateDirectoryMode = "0700";
         UMask = "0077";
         ProtectSystem = "strict";
-        ReadWritePaths = lib.optional (cfg.dataDir != "/var/lib/melodico") cfg.dataDir;
-        # "-": a missing folder is no error; melodico logs a warning and starts without it.
-        ReadOnlyPaths = map (d: "-${d}") library;
+        ReadWritePaths =
+          lib.optional (cfg.dataDir != "/var/lib/melodico") (unitPath cfg.dataDir)
+          ++ map optionalPath writable;
+        ReadOnlyPaths = map optionalPath (lib.subtractLists writable library);
         ProtectHome = if underHome then "read-only" else true;
         PrivateTmp = true;
         PrivateDevices = true;

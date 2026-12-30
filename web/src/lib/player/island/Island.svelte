@@ -93,6 +93,8 @@
   }
 
   function outside(event: PointerEvent) {
+    // The lyrics confirmation is portalled outside the player, including its backdrop.
+    if (document.querySelector('[data-lyrics-preview]')) return;
     const target = event.target;
     if (target instanceof Element && !wrap?.contains(target) && !target.closest('.menu'))
       close(false);

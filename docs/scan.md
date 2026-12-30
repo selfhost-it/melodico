@@ -1,7 +1,7 @@
 # Library scan
 
 The scanner (`crates/melodico-scanner`) keeps the library in the database in step with `music_dir`. It
-only reads the music folder: it never writes, moves or deletes a file there.
+reads the music folder without changing audio or tags. See the [offline album guide](collection/guide.md) for portable metadata.
 
 ## Walk
 
@@ -48,7 +48,8 @@ to 1,024 UTF-8 bytes each and multi-value fields to 64 values.
 | `album_artists`, `album` | `ALBUMARTIST`, `ALBUM` |
 | `track`, `track_total`, `disc`, `disc_total` | Number and total tags, or a `3/12` value |
 | `date`, `year` | The recording date, else the year or release date, as written; the year is its first four digits |
-| `genres` | Every `GENRE` value; split later |
+| `genres` | Every `GENRE` value, split later |
+| `label`, `barcode`, `isrc` | Record label or publisher, product barcode and recording identifier when present |
 | `compilation` | `TCMP`, `cpil` or `COMPILATION` set to 1 |
 | `musicbrainz` | Recording, track, release, release group, artist and album artist ids |
 | `replay_gain` | `REPLAYGAIN_TRACK_GAIN`, `REPLAYGAIN_TRACK_PEAK`, `REPLAYGAIN_ALBUM_GAIN` and `REPLAYGAIN_ALBUM_PEAK` from ID3v2 TXXX (MP3, WAV, AIFF), iTunes freeform tags (AAC and ALAC in MP4), Vorbis comments (FLAC, Vorbis, Opus) or APE tags (WavPack, APE) |
@@ -114,6 +115,50 @@ The artist of an album, one for each album, so collaborations never make another
 
 Guests are linked only through `track_artists` with role `featured`.
 
+## Portable album metadata
+
+The scanner reads [portable documents](collection/README.md) offline, including on read-only
+shares and when the destination for new metadata is Database. After the audio batches it
+checks the entire document against its bundled schema. A supported older version can be
+read without conversion. A malformed field anywhere in the document rejects the whole
+update. An unsupported version is a separate error. Either way the scanner keeps the last
+accepted metadata, or the original tags on a new server, and continues with the other albums.
+
+For each album or track field, a document value takes precedence over an existing database
+enrichment, which takes precedence over the original tags. After import the scanner compares
+each value with the previous document. An external edit with unchanged provenance becomes
+manual. A later change in the original audio tags updates only values derived from tags.
+The scanner retains unavailable tracks in the document until cleanup deletes their database
+rows. Corrections and conflicts follow each track's local id across a temporary absence.
+Missing tracks stay out of the album summary, search results and replacement candidates.
+A newer local correction survives an unchanged document. Divergent external changes to the
+same field produce a conflict while unrelated fields can still update. During a conflict
+REST and Subsonic show the last selected value. A pending folder write keeps its original
+file digest for comparison.
+
+The scanner resolves artists, guests and genres by normalized name on this server. It updates
+the links, counts, sort keys and search index in the same transaction. An ambiguous reference
+does not transfer track credits or lyric references. If a replacement's MusicBrainz
+release identifier differs from the one in the document, the scanner holds back
+edition-specific values pending an administrator's decision. A compilation can already
+contain recordings from several editions. Unchanged recordings and renames keep their
+own release identifiers without blocking a subsequent read of the same document.
+After a tag edit changes a fingerprint, the scanner remembers the original fingerprint
+if the sampled audio matches and the track's release identifier stays the same. Each
+further fingerprint change requires another sample check.
+
+Document changes do not require an audio change. The walk records the document names
+it sees. A partial scan checks only affected folders, including the parent album for a
+disc. The watcher queues the album even for a removed document and skips temporary
+writes. For known documents the scanner compares the device, inode, size, modification
+time and change time to nanosecond precision before reading the contents. Formatting,
+key order and a format upgrade alone leave the indexed values unchanged.
+
+A missing document is reported only after opening the album directory and finding no
+such entry there. A link, permission error or invalid document cannot count as a removal.
+Previously accepted values remain available. Keeping them in the database dismisses the
+removal across restarts without permitting a later scan to recreate the file.
+
 ## Covers
 
 After its writes the scan chooses the cover of each album whose tracks changed, and of each album
@@ -123,22 +168,39 @@ through the folder path index with the IDs of albums refreshed by the writes. Th
 parent album when only a disc folder was scanned, even on a retry after cancellation when
 the disc's tracks are already up to date.
 
-The album keeps a stamp of its folder image in `file_values` (`cover_stamp`: its
-name, size, and modification and change times to the nanosecond, or `none`); the scan compares it
-with the file. An album without a stamp, as after a scan by a version without covers or a scan
-stopped before its covers, gets its cover at the next scan. The first of these is the cover
-(`crates/melodico-scanner/src/covers.rs`):
+The album keeps a stamp of its candidate images in `file_values` (`cover_stamp`, including each
+name, size, modification and change times to the nanosecond, or `none`). The scan compares
+all candidates so changes to a fallback image are detected even when the first is damaged.
+An album without a stamp, as after a scan stopped before its covers, gets its cover at
+the next scan. The scanner (`crates/melodico-scanner/src/covers.rs`) tries these sources in order.
 
 1. the Deezer cover, when an import brought it and the user chose it: the import writes it
    in `override_values` (`cover_source` `deezer`, `cover_ref` the Deezer album id, `cover_hash` the SHA-256 of the image),
    and the scan keeps it;
-2. an image in the album folder named `cover`, `folder` or `front`, with the extension `.jpg`,
+2. the image at `cover.path` in a valid [portable album document](collection/README.md).
+   A missing file, symlink or invalid image falls through to the next candidate.
+   The artist portrait `artist.jpg` is never selected as the cover.
+3. an image in the album folder named `cover`, `folder` or `front`, with the extension `.jpg`,
    `.jpeg`, `.png` or `.webp`, in any case. With several, the first name of that list wins, then the
-   first extension. Images in disc folders do not count;
-3. the picture embedded in the first track (by disc, track number, path): its front cover, else its
+   first extension. The exact spelling `cover.jpg` wins a tie. Only an explicit reference
+   can select an image in a disc folder.
+4. the picture embedded in the first track (by disc, track number, path): its front cover, else its
    first picture (MP4 pictures have no type; APE and WavPack pictures are read from their APE tag). The
    file is opened whenever the folder has no image: the database does not say which files hold a picture;
-4. none: the web app shows a placeholder.
+5. none: the web app shows a placeholder.
+
+These rules also work on a read-only share with **Covers** set to **Database**. If the
+MusicBrainz release identifiers indicate a different edition, the scanner leaves folder
+images untouched. Until the edition is confirmed, it uses neither those images nor artwork
+from the previous import. An embedded picture in the replacement audio can still be displayed.
+
+The scanner reads `artist.jpg` independently at the album root, even without
+`melodico.json`. It only groups pictures for the same main artist. The file stamp can
+avoid decoding unchanged pictures. Only a matching `artist.photo.updatedAt` can rank
+different pictures. A known hash mismatch invalidates that date. Identical pictures
+agree even without a date. Ties and incomparable versions appear in synchronization
+issues. A picture chosen explicitly here retains priority over recovered files.
+Scanning never authorizes replacement of a personal picture.
 
 The album keeps the source (`cover_source`: `deezer`, `folder`, `embedded` or `none`), the
 reference (`cover_ref`: the image or the track, relative to the music folder, or the Deezer album id),
@@ -169,10 +231,15 @@ Each track has a main artist and guests (`crates/melodico-scanner/src/credits.rs
   `file_tags` keeps the title as written.
 
 The links are `track_artists`: the main artist with role `primary` at position 0, the guests with role
-`featured` after it. An artist is one row per normalized name (NFKC, lower case, runs of white space as
+`featured` after it. Tag-only artists are grouped by normalized name (NFKC, lower case, runs of white space as
 one space), so `Élodie` written composed or decomposed is one artist. Each link keeps the spelling of its
 track (`track_artists.name`); the artist is shown in the spelling most of its present tracks give, the
 first in alphabetical order on a tie.
+
+An [artist profile](collection/README.md#main-artist) can disambiguate artists who
+share a display name. Albums with the same portable UUID use one main artist, even
+in unrelated folders. Distinct UUIDs stay separate. The scanner preserves the
+spelling of individual track credits. Guests never select the shared profile.
 
 The lists sort artists, albums and tracks by a sort key (`sort_name`, `sort_title`;
 `melodico_core::search::sort_key`): the name folded as search folds it (lower case, without
@@ -212,18 +279,35 @@ or moves. The rules, in order:
 1. Present track with the same path, size and time. No further read is needed.
 2. Changed file or missing track back at the same path. The scanner reads the fingerprint and tags
    again and keeps the id.
-3. A new path whose fingerprint equals that of a missing track: a move, the id stays.
+3. A new path with the unique fingerprint of a missing track is a move. The id stays. If two
+   new files or two missing tracks have that fingerprint, neither is chosen by scanning order.
 4. A move and a change in the same scan: a new file and a track missing since this scan pair when the
    duration is within 1 s and the normalized title (lower case, single spaces), the main artist and the
    codec are equal. The title is the one the file gives (its tag, or else its name), not one imported
-   later.
+   later. In the same album folder, check the album and disc and track positions too. A
+   replacement can change codec and arrive after an earlier scan marked the old
+   file as missing. For this match, require the same album folder, album title, main artist,
+   track number and disc, as well as a matching track title and compatible duration.
+   Require a unique match in both directions, including copies already present in the album.
+   Different MusicBrainz release identifiers block this match even for releases of the same group.
 5. Otherwise: a new track.
+
+The [album document](collection/README.md) belongs in the album folder, above disc
+subfolders. Its track paths include the disc subfolder. Match a surviving path and
+fingerprint first, then a unique fingerprint for a missing path and finally a unique
+compatible replacement. A shared path, artist and duration alone cannot identify a
+recording. Check the album tag on the individual track. A matching MusicBrainz recording
+id or matching audio samples can confirm an edit to the tags, including the title and
+track number. When a tag block changes file size, compare the previous fingerprint's
+samples at their original offsets and shifted by the change in size. The scanner opens
+only files it found in the album and never follows a path supplied by a document.
 
 The fingerprint is the file size and the xxh3-128 hash of three blocks of up to 32 KiB at 25%, 50% and 75% of
 the file (`<size>:<hash>`). A change to the tags at the head or the tail keeps it only if the file keeps its
 size, as when the new tags fit in the padding of the old ones: a tag that changes the size of the file changes
-the fingerprint too. Rule 3 also matches tracks missing since earlier scans; rule 4 only those missing since
-this one.
+the fingerprint too. A track missing since an earlier scan can match a unique fingerprint
+or a complete replacement in the same album. Moving to a different album by tags alone
+requires removal and addition in the same scan.
 
 On a changed or moved track the scan writes the file values again, except the fields the owner
 imported (`override_values`): its artists too stay those of the import (`override_values.artists`), and
@@ -278,7 +362,7 @@ chosen library can bypass its guard, once, for the same reason and counts. A lar
 different reason stops that library again. If recovery is set to zero days, a clean full scan can
 delete the missing tracks immediately.
 
-Settings → Library keeps the time and result of the last full scan across restarts. A scan of
+Settings → Library management → Library health keeps the time and result of the last full scan across restarts. A scan of
 one folder or a watcher update leaves that result in place. If both libraries stop, each has its
 own reason and counts. Scans recorded before the server started saving these counts still have
 their time and result. Run a full scan to get the details.
@@ -431,7 +515,7 @@ The metrics `melodico_scan_duration_seconds` and `melodico_scan_tracks_total` co
 
 ## Audiobook catalog
 
-Set `audiobooks_dir` to a separate read-only library root. The scanner accepts the music file
+Set `audiobooks_dir` to a separate library root. Read-only access is sufficient. The scanner accepts the music file
 extensions above plus `.m4b`. A full scan also discovers that root,
 and its [file watcher](#file-watcher) queues a scan limited to the changed audiobook folders. The
 configured `ffprobe_path` reads additional metadata from the files. The scanner releases the
@@ -450,7 +534,14 @@ probe. The first scan after upgrading from a version without saved analysis fill
 As with other metadata-based shortcuts, a filesystem that conceals changes to all of
 these attributes can delay detection until one of them changes.
 
-A scan updates the file values of authors, year and synopsis. Imported values still take precedence.
+The scanner reads [portable audiobook metadata](collection/README.md#audiobook-fields)
+without contacting Open Library. It matches filenames and fingerprints within one book
+and checks chapter offsets against actual audio durations. A unique fingerprint can
+follow a rename. Ambiguous sequences are left for review. A change to the document
+alone can update chapter titles, playback order and the catalog even if the cached
+analysis is unchanged. The document wins per field, followed by imports and audio tags.
+A later internal correction survives a rescan of the same document. Changes to a known
+document that keep a field's previous attribution are recognized as manual edits.
 The scanner uses the file authors for identity checks when tags change.
 
 For each book the scanner chooses a folder image or the first file's embedded picture using the

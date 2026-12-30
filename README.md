@@ -53,7 +53,8 @@ One Rust binary serves the web app and both APIs, with SQLite for storage. It ru
   map, search by city or station, add your own streams and save favorites. Stations see your
   server's IP address when you listen.
 - **[Song lyrics](docs/lyrics.md).** Follow the current line, jump to a verse or read plain text.
-  Use local tags and files or enable optional LRCLIB lookups.
+  New servers look up missing lyrics on LRCLIB when you play a song in the web app.
+  To keep playback local, turn off LRCLIB in **Settings → AI and services → Song lyrics** before listening.
 - **Metadata and artwork.** Compare an album with [Deezer](docs/deezer.md), match untagged files
   by name and duration, and review the matches before importing. You can undo the import and go
   back to the original tags and artwork. For audiobooks, import synopses, covers and author

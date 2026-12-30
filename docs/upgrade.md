@@ -95,7 +95,18 @@ The unit also restarts melodico after a [database restore](backup.md#restore) ex
   because of read errors. The database now keeps records of missing tracks for 365 days by default.
   Saving **Settings → Library management → Library** also saved the previous retention period,
   even when you changed only the scan time. Check **Days before missing tracks are deleted**
-  there if you want to switch from 30 days to 365.
+  in **Settings → Configuration → Library** to switch from 30 days to 365.
+- When upgrading from a version without the embedded lyrics index, the next full music
+  scan rereads every track once. Wait for it to finish before checking the
+  [missing lyrics estimate](lyrics.md#search-the-library). Online lookup requires a
+  separate setting. The scan itself stays offline.
+- Only administrators with access to the relevant library can change shared metadata.
+  Check [account permissions](permissions.md#upgrading-from-a-version-with-metadata-overrides)
+  if you previously assigned this permission to listeners.
+- The former **External folder** destination for lyrics becomes **Database** on upgrade.
+  The lookup mode stays unchanged. Keep `lyrics_dir` mounted read-only and select **Scan now**
+  in **Settings → Library management** to [recover the old lyrics](lyrics.md#save-results).
+  The scan leaves the original files in place.
 - A setting that the new version no longer accepts stops the start, with exit code 1 and a message that
   names the key: `melodico: configuration: …`. Fix it as the CHANGELOG says, then start again.
 - The log shows the version at start, in the line with `listening`; `GET /healthz` and

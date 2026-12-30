@@ -83,7 +83,7 @@ test('the warning stays after a reload, from the last scan', async ({ page }) =>
   await page.keyboard.press('Escape');
   await checkA11y(page);
   await page.goto('/settings/library');
-  const library = page.getByRole('region', { name: 'Libreria', exact: true });
+  const library = page.getByRole('region', { name: 'Salute della libreria', exact: true });
   await expect(library.getByText(/^Ultima scansione completa fermata/)).toBeVisible();
 
   // "Scansiona ora" of the banner starts a scan.

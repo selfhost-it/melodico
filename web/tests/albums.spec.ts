@@ -34,7 +34,7 @@ test('the page shows the summary, the genres and the grid, and passes axe', asyn
     albums: number;
   };
   await expect(summary).toHaveText(String(total));
-  await expect(page.getByRole('group', { name: 'Filtra per genere' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Genere: Tutti' })).toBeVisible();
   await expect(grid(page).getByRole('listitem').first()).toHaveAttribute(
     'aria-setsize',
     String(total)
@@ -54,8 +54,8 @@ test('the page shows the summary, the genres and the grid, and passes axe', asyn
 
 test('sorting and filtering go into the address', async ({ page, browserName }) => {
   await open(page, browserName);
-  await page.getByRole('combobox', { name: /^Ordina:/ }).click();
-  await page.getByRole('option', { name: 'Titolo' }).click();
+  await page.getByRole('button', { name: /^Ordina:/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Titolo' }).click();
   await expect(page).toHaveURL(/\?sort=title$/);
   const [first] = await albums(page, 'sort=title');
   await expect(grid(page).getByRole('listitem').first().getByRole('link').first()).toHaveText(
@@ -68,20 +68,22 @@ test('sorting and filtering go into the address', async ({ page, browserName }) 
     album_count: number;
   }[];
   const genre = genres.find((g) => g.album_count > 0)!;
-  // A chip reads its name, then its count.
-  const chip = page.getByRole('group', { name: 'Filtra per genere' }).getByRole('button', {
+  const picker = page.getByRole('combobox', { name: /^Genere:/ });
+  await picker.click();
+  const choice = page.getByRole('option', {
     name: new RegExp(`^${genre.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\d+$`)
   });
-  await chip.click();
+  await choice.click();
   await expect(page).toHaveURL(new RegExp(`sort=title&genre=${genre.id}$`));
   await expect(grid(page).getByRole('listitem').first()).toHaveAttribute(
     'aria-setsize',
     String(genre.album_count)
   );
-  await expect(chip).toHaveAttribute('aria-pressed', 'true');
+  await expect(picker).toHaveAccessibleName(`Genere: ${genre.name} ${genre.album_count}`);
+  await expect(picker).toBeFocused();
   // The address alone gives the page back.
   await page.reload();
-  await expect(page.getByRole('combobox', { name: 'Ordina: Titolo' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ordina: Titolo' })).toBeVisible();
   await checkA11y(page);
 });
 

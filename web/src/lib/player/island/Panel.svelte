@@ -194,7 +194,7 @@
 
   <Controls {player} />
 
-  <SongTabs {player} {lyrics} id={track.id} />
+  <SongTabs {player} {lyrics} id={track.id} {onclose} />
 </PanelFrame>
 
 <style>

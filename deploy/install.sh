@@ -315,7 +315,7 @@ cleanup() {
 main() {
   set -euo pipefail
   umask 077
-version=0.1.0-rc.19
+version=0.1.0-rc.20
   bindir=/usr/local/bin etc=/etc/melodico unit=/etc/systemd/system/melodico.service
   binary=$bindir/melodico envfile=$etc/melodico.env toml=$etc/melodico.toml
   old='' interactive=1 staged='' cleaned=''

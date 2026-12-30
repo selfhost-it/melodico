@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM tracks WHERE missing_since IS NOT NULL AND missing_since <= ?\n           AND id NOT IN (SELECT value FROM json_each(?)) RETURNING album_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "album_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "album_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3a2c70f1747ee794556e21b0df5cf877a050f554f397d2600138310e46e42f02"
+}

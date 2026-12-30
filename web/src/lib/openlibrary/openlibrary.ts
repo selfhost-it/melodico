@@ -1,3 +1,4 @@
+import { canEditCatalog, type CatalogAccess } from '../users/rights';
 import type { components } from '../api/schema';
 import { getLocale } from '../paraglide/runtime';
 import { m } from '../paraglide/messages';
@@ -11,12 +12,10 @@ export type ImportRequest = Schema['OpenLibraryImportRequest'];
 export type Mode = Schema['BookMode'];
 
 export function searchable(
-  me: { permissions: string[] } | undefined,
+  me: CatalogAccess | undefined,
   features: { openlibrary: boolean; audiobooks: boolean } | null | undefined
 ): boolean {
-  return (
-    !!features?.openlibrary && features.audiobooks && !!me?.permissions.includes('edit_metadata')
-  );
+  return !!features?.openlibrary && features.audiobooks && canEditCatalog(me, 'audiobooks');
 }
 
 // MARC includes bibliographic variants that are not language tags on every platform.

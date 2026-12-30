@@ -4,11 +4,12 @@ Settings opens on **Preferences** (`/settings` or `/settings/preferences`). Ever
 [account, preferences, sessions and app keys](auth.md#profile-and-preferences) here. The account menu's
 Profile link and the old `/profile` address open this tab.
 
-Admins see three more tabs in order:
+Admins see four more tabs in order.
 
 - **Library management** (`/settings/library`), also opened by Settings in the account menu
-- **Users** (`/settings/users`), also reached from the old `/users` address
+- **Configuration** (`/settings/configuration`)
 - **AI and services** (`/settings/services`)
+- **Users** (`/settings/users`), also reached from the old `/users` address
 
 Other users see Preferences alone, even when following an admin link. The server status, public address
 and version appear above the tabs for everyone. Only admins can expand **Server details** to see
@@ -27,12 +28,15 @@ the corresponding `MELODICO_*` environment variables, then restart melodico
 | --- | --- | --- |
 | `GET /api/admin/settings` | Admins | Every setting, by section; the default of each one never set |
 | `PUT /api/admin/settings` | Admins | Saves the sections in the body, then sends `settings.changed` |
+| `GET /api/admin/library/access` | Admins | Preliminary root permissions, most recent explicit write check and access problems for each enabled library |
+| `POST /api/admin/library/access/{library}` | Admins with access to that library | Explicit [write check](#library-folder-access) for `music` or `audiobooks` |
 | `GET /api/admin/connections` | Admins | Each service that needs a credential and the state of its connection, checked now ([Connections](#connections)) |
 | `GET`, `PUT`, `DELETE /api/admin/ai/…` | Admins | The costs of the AI providers, their models and the model of each function ([AI](#ai)) |
 | `POST /api/admin/restore` | Admins | Start a [restore](backup.md#restore) with `{"file":"melodico-20261218-0400.db"}`. Returns 202 with `job_id`, 422 for an invalid name, 404 for an unavailable backup or 409 while a restore or backup runs |
 | `GET /api/server/info` | Everyone | What the sign-in page needs, the version included; once signed in the features on; for an admin, the server (below) |
 
-A `PUT` saves each supplied section as a whole. The sections left out stay as they are. An unknown key,
+A `PUT` saves each supplied section as a whole except for `storage`, which only updates the named categories.
+The sections left out stay as they are. An unknown key,
 a missing field or a value out of range is a 422 `invalid_request` whose message names the field, and
 nothing is saved. After a successful save, every signed-in user receives `settings.changed` with
 `{"sections": ["library", …]}`.
@@ -46,9 +50,23 @@ nothing is saved. After a successful save, every signed-in user receives `settin
 | | `keep` | 1 to 365 | 7 | `backup.keep` |
 | `deezer` | `enabled` | `true` or `false` | `true` | `deezer.enabled` |
 | `openlibrary` | `enabled` | `true` or `false` | `true` | `openlibrary.enabled` |
-| `lyrics` | `mode`, `storage` | `off`, `on_demand` or `automatic` and `data`, `album` or `external` | `off`, `data` | `lyrics` |
+| `lyrics` | `mode` | `off`, `on_demand` or `automatic` | `automatic` on new servers | `lyrics.mode` |
+| `storage.music` | `metadata`, `covers`, `lyrics` | `data` or `album` | `data` for each category | `storage.music.<category>` |
+| `storage.audiobooks` | `metadata`, `covers` | `data` or `album` | `data` for each category | `storage.audiobooks.<category>` |
 | `radio` | `weekday`, `time` | `monday` … `sunday`, `HH:MM` | `sunday`, `05:00` | `schedule.radio` |
 | `ai` | `user_text`, `user_images`, `server_text`, `server_images` | 0 to 100 000 calls a day | 50, 10, 500, 100 | `ai.limits` |
+
+The `data` destination keeps new data in the server. The `album` destination selects the album
+or audiobook folder. Changing a destination leaves existing files in place. A later write can
+fail even in a configured library, for example if a network share disappears. Changing the
+setting itself does not test write access or transfer older files.
+
+For example, to change only the destination for new lyrics, send
+`{"storage":{"music":{"lyrics":"album"}}}`. To switch online lookup off, send
+`{"lyrics":{"mode":"off"}}`. The requests can also be combined in one transaction. Each supplied
+library must be configured and include at least one valid category. A request using the former
+`lyrics.storage` field or the `external` destination fails with 422. On upgrade, existing
+`external` choices become `data` and the lookup mode stays unchanged.
 
 Before version 0.1.0-rc.17 the default of `missing_days` was 30. The page saves the **Library** section
 whole, so an installation where an admin saved it before then, even for another field, keeps 30 until an
@@ -66,6 +84,211 @@ When a change applies:
 
 `GET` reads each value with the code that uses it, so it shows what applies: a value written by hand
 that is not valid shows as the default the server uses.
+
+## Data storage
+
+Administrators can open **Settings → Configuration → Data storage** (`/settings/configuration#storage`).
+Each configured library they can access has a separate block. A temporarily unavailable library
+keeps its settings. Each menu controls one category.
+
+| Library | Category | What the folder choice saves |
+| --- | --- | --- |
+| Music | Metadata | Titles, artists, dates and genres in `melodico.json` |
+| Music | Covers | Album artwork and artist photos, with a copy of the photo in each album |
+| Music | Lyrics | Timed `.lrc` or plain `.txt` files beside the track |
+| Audiobooks | Metadata | Titles, authors and chapters in `melodico.json` |
+| Audiobooks | Covers | Book cover images |
+
+**Database** keeps new edits on the server. Select **Music folder** or **Audiobooks folder**
+to save [files alongside the media](collection/README.md). Audio files remain unchanged.
+Each book has its own folder. The metadata choice includes the edition, ordered files and
+chapters. The cover choice controls a separate `cover.jpg`. The two timestamps are
+independent. Listening positions, bookmarks, completion and favorites stay on the server.
+
+1. Choose a destination for each category. Choosing a folder immediately tests write access for
+   that library. The old destination remains in effect until you save.
+2. Select **Save settings** at the bottom of Data storage. This saves only the changes you made,
+   across both libraries. If a category moving to a folder has local data, review the counts
+   and extra disk space. Cancel or press Escape to keep editing.
+3. Leave **New data only** selected to keep existing data in the database, or select
+   **Export existing data too** and **Save and export**. To enable the second option on a
+   read-only folder, cancel first, grant write access and choose **Check again**.
+4. You can close the page during the export. Return to this section for progress and the last
+   result. **Stop** keeps every completed copy. **Resume** continues, including after a restart
+   or after clearing space on a full disk. **Show details** opens the problems in Library management.
+5. Switching back to **Database** leaves existing files in place. melodico continues reading
+   those files and keeps new edits on the server. No confirmation is needed when every change
+   is in this direction.
+
+To export older entries later, switch just that category back to **Database**,
+save, then select the folder and save again. The estimate covers the categories
+moving to a folder. Exporting works offline. [Looking up missing lyrics](lyrics.md#search-the-library)
+uses a separate confirmation and sends metadata to LRCLIB.
+
+A failed write leaves the edit in the database and preserves both the library file and your
+folder choice. Read-only access is sufficient for a library using **Database** throughout.
+
+**Saves to the folder** lists completed saves, waiting saves and conflicts. Choose **Check again**
+after repairing access. Review what was saved and what still needs attention. A successful write
+test alone cannot resolve a conflict or confirm a pending save. Checking Audiobooks probes
+that root and its known failed subfolders, then retries only audiobook saves. Checking
+Music leaves audiobook files, pending saves and the time of their last check unchanged.
+Neither check discards unsaved choices in the other section.
+
+In **Library management → Sync problems**, choose values from the database or
+`melodico.json` for each differing field. You can select one whole column, then adjust individual
+fields. **Apply and sync** saves the decisions to both copies. With Metadata set to Database,
+**Apply to the catalog** leaves the file alone. Cancel keeps both versions.
+
+If a known document disappears, its metadata stays in the catalog. Recreate it when Metadata
+uses the folder, keep the metadata in the database, or restore the original audio tags.
+Keeping it in the database leaves the global destinations unchanged. Your next explicit
+metadata edit follows the configured destination again.
+
+To read data from a collection, follow [Recover a collection](collection/guide.md#recover-a-collection).
+
+## Transfer local files
+
+Send the proposed storage patch to `POST /api/admin/library/transfer/preview`, for example
+`{"music":{"metadata":"album"},"audiobooks":{"metadata":"album","covers":"album"}}`. Only newly enabled categories contribute
+to the [file and space estimate](collection/guide.md#estimate-the-extra-space). Reading the
+estimate never starts a job. The response has separate rows for music and audiobook
+categories. Administrators need access to each library they change. Only administrators
+with access to the libraries of a transfer can view its totals or stop or resume it.
+While it runs, losing access interrupts the job before the next copy from that library.
+
+To copy existing data, send `"export_existing":true` alongside the `storage` patch in the
+settings request. The server registers one job and commits the choices together. Omitting
+the flag changes destinations for new saves only. The copy reads local data and preserves
+files already present. A category switched back to Database drops out of the remaining work,
+even if it is later enabled again.
+
+`GET /api/admin/library/transfer` returns the last attempt and its file counters. Send
+`{"action":"stop","job_id":15}` or `{"action":"resume","job_id":15}` to
+`POST /api/admin/library/transfer` with the current attempt ID. A stale ID gets 409.
+After a restart or full disk, resume continues at the last recorded position. Successful
+copies stay in place. Check again and scheduled scans retry failed saves independently
+of this queue. They never start a fresh export.
+
+## Library folder access
+
+Opening Settings checks permissions without writing. **Last write test** shows the last actual
+test for each library, including the time, result and any failed step. Opening a menu, restoring
+a saved choice or choosing **Database** does not start a test. **Check again** tests the root
+and known problem folders in that library. It preserves unsaved choices.
+
+Partial write access means the root is writable and at least one known subfolder has a problem.
+The count covers albums or audiobooks with known errors. **Show details** opens **Library
+management → Sync problems** (`/settings/library#sync-problems`). A successful root check alone
+does not clear problems in subfolders.
+
+**How to grant access** explains the steps for [Docker](deployment/docker.md#write-access),
+[Linux with systemd](deployment/linux.md#write-access) and [NixOS](deployment/nixos.md#write-access).
+The mount, service configuration and process permissions must all allow writes. After a file
+permission change alone, choose **Check again**. Apply any mount or service changes first.
+
+`GET /api/admin/library/access` returns one report per library available to the administrator.
+It checks each configured root with the server process's effective permissions. It never writes
+a test file or enumerates album and book folders. Each report separates the following results.
+
+- `preliminary` identifies the root, time of the check in Unix seconds, access and optional reason.
+  Access can be `unconfigured`, `unreachable`, `unreadable`, `read_only`, `appears_writable` or
+  `inconclusive`. Checks run concurrently. A root that takes over three seconds gets an
+  `inconclusive` result with reason `timed_out`. The other library still returns its own result.
+  A volume may still run out of space or reject an actual write.
+- `last_probe` is null until the first explicit test of that root since startup. It includes the
+  time of that test, whether the root was writable, any failed stage and reason, and the number
+  of additional folders checked. Reading the report preserves the previous test.
+- `partial` indicates known access problems below a writable root. `affected_works` counts each
+  album or audiobook once. `problems` lists their IDs, relative folders, reasons and the failed
+  probe stage. A `remove` failure means cleanup failed. The stage is null for a save error.
+
+Send `{"action":"select"}` to `POST /api/admin/library/access/{library}` when explicitly choosing a
+folder destination. Send `{"action":"recheck"}` to test the root and revisit only known failures
+in that library. The request accepts no folder paths. Each test writes a few bytes to an anonymous
+temporary file that disappears when closed. On volumes without anonymous files, the test
+uses a private temporary directory. If another account could replace that directory (for example
+on a group-writable share with mode `0775`) or the volume cannot keep its contents private,
+the test skips the write and reports `probe_unsupported` at stage `create`. The result is
+inconclusive. In this case `writable: false` means the probe could not confirm write access.
+The preliminary check may still report `appears_writable`.
+
+An unconfigured library has no folder to test. No test changes storage preferences. A successful test demonstrates
+access at that moment and makes no claim that pending changes have reached the collection.
+
+## Sync problems
+
+An administrator sees a dot next to their name when at least one alert needs attention.
+In the collapsed sidebar the dot appears on the avatar. On a phone, open the navigation
+drawer to see it. The account menu shows the count under **Server settings**. Select
+that item to open **Library management → Sync problems**. The connection light still
+shows whether the server is online. Opening the menu or reading the list does not run
+a write test, copy data or dismiss an alert.
+
+- **To check** lists outstanding issues in libraries you can administer. If the root
+  folder is unavailable, the library has one row with the number of waiting saves.
+  After repairing access, select **Check again**. A problem in one album leaves other
+  albums free to sync.
+- **Ignore** moves just that alert to **Ignored** for all administrators. The choice
+  survives a restart. Checks and retries continue as usual. A new problem, a change to
+  the problem or a recurrence after it cleared brings the alert back.
+- **Ignored** still offers the actions needed to resolve each issue. Ignoring an alert
+  never authorizes a file replacement or reuse of metadata from an earlier edition.
+- **Resolved** shows when each issue cleared. After 30 days, the next full scan or
+  refresh of that library's alerts removes the resolved entry. Open and ignored
+  issues never expire. Data deliberately kept in the database does not appear here
+  as a failed save.
+
+For an invalid document, check the field and value type, correct the file, then choose
+**Check again**. If the document uses a newer format, update the server to read it.
+Keep that document intact. For a possible change of edition, compare the track and disc
+counts and the duration before selecting **Reuse the saved data**. Cancel leaves the
+decision open.
+
+`GET /api/admin/library/issues?state=open&offset=0&limit=20` returns the page and the
+counts for `open`, `ignored` and `resolved`. Use `limit=0` for counts alone. Each issue
+has a server-issued ID. Send `ignore`, `refresh` or `edition` as the `action` in
+`POST /api/admin/library/issues/{id}`. An outdated decision returns 409. Reload the
+list and review the current problem before deciding again.
+
+## Recovering an album edit
+
+The same steps apply to audiobook metadata. An administrator with Audiobooks access uses
+`GET` and `POST /api/admin/library/audiobooks/{id}/comparison`. The field paths start
+with `/audiobook/`, for example `/audiobook/year` and `/audiobook/narrators`. If you
+choose the file value for a disputed field, the other local edits remain in place.
+Resolve these issues in Library management, including when only Audiobooks is configured.
+
+When folder storage is active, a failed publication leaves the local correction and its
+original file digest in SQLite. An explicit recheck and a successful scheduled scan retry
+pending changes. A scheduled scan does not run extra permission probes. Changing the
+destination to Database retires the pending write and preserves the correction.
+
+Administrators with Music access can request
+`GET /api/admin/library/albums/{id}/comparison`. The response contains a revision, the
+destination, the current issue and only the fields whose values disagree. Each field has
+a JSON pointer and the two values. Closing the comparison sends no request.
+
+Send the same revision to `POST /api/admin/library/albums/{id}/comparison` with the selected
+action. For example, to keep the catalog year and use the genres from the document, supply
+the two differing fields as follows.
+
+```json
+{
+  "revision": "revision-from-the-comparison",
+  "action": "fields",
+  "fields": {"/album/year": "database", "/album/genres": "file"}
+}
+```
+
+Use `database` or `file` as the action to apply a single choice to every difference. A 409
+requires a fresh comparison or a retry. The catalog keeps the disputed values until the
+decision succeeds. With Database selected the external document stays untouched.
+
+For a missing document choose `recreate` (requires folder storage), `keep_database` or
+`restore_tags`. The last option discards the metadata edits for this album. None of the
+three actions changes embedded tags or deletes images or lyrics. A file that reappears
+invalidates a pending decision.
 
 ## AI
 
@@ -88,21 +311,33 @@ The daily limits of the calls are the section `ai` of `/api/admin/settings`:
 
 ## The page
 
-In Library management, Library and Backup each have a **Save settings** button. It saves only that section
-and stays disabled while the request runs. If the browser finds an invalid value, it keeps your
-edits, focuses the first invalid field and shows the allowed range. If the request fails, the form
-returns to the values from the server.
+In **Configuration**, **Library** and **Backup and restore** each have a **Save settings** button.
+It saves only that section and stays disabled while the request runs. If the browser finds an
+invalid value, it keeps your edits, focuses the first invalid field and shows the allowed range.
+If the request fails, the form returns to the values from the server.
 
-- **Library** shows both folder paths and their state. **Scan now** starts a full scan. The card shows the
-  current progress alongside the time and result of the last full scan, including the reason a scan
-  stopped to protect a folder. A partial scan leaves that result in place, even after a restart. Set the
-  nightly scan time, whether to watch for changes after restart and the number of days (0–3650)
-  before deleting missing tracks. The current watcher state appears below the switch.
-- **Backup** shows the last successful backup. Set the backup time and number of copies to keep (1–365).
+- **Library** shows both folder paths and their state. Set the nightly scan time, whether to watch
+  for changes after restart and the number of days (0–3650) before deleting missing tracks.
+  The current watcher state appears below the switch.
+- **Backup and restore** shows the last successful backup. Set the backup time and number of copies to keep (1–365).
   Run now starts a backup. Export data (JSON) creates an [export](export.md) and the download link
   appears when it finishes. **Restore** shows the newest [server backup](backup.md#restore) and
   the number of copies on disk. Confirm the snapshot time to start a restore. The page checks
   `restored_from` once the process identifier changes and refreshes the data when it matches the chosen file.
+- **[Data storage](#data-storage)** has its own save button. If a save fails, you can retry it
+  without re-entering your choices.
+
+**Library management** shows the state of your libraries.
+
+- **Library health** shows progress alongside the time and result of the last full scan, including
+  the reason a scan stopped to protect a folder. A partial scan leaves that result in place, even
+  after a restart. **Scan now** starts a full scan.
+- **[Missing lyrics](lyrics.md#search-the-library)** in Library health shows local counts for
+  music. **Look up missing lyrics** checks the selection and shows the privacy notice and saved
+  destination. Only **Start the search** sends requests to LRCLIB. Use **Stop** and **Resume**
+  to control the job. A scan or export never starts the search. If LRCLIB is off, enable it
+  under **AI and services → Song lyrics** first.
+- **Sync problems** lists known [folder access problems](#library-folder-access) when present.
 - **Folders** lists the configured library roots that the admin can access. File count, size and
   duration cover music only. Open a directory from the tree or table and use the breadcrumbs or
   Up to go back. On small screens the tree is hidden. Music folders support playback, queueing,
@@ -115,8 +350,10 @@ the relative path. Old `/folders/…` links redirect to Music, or to Audiobooks 
 
 AI and services includes [AI](#ai) and the following controls:
 
-- **[Song lyrics](lyrics.md)** sets when to look up missing lyrics and where to save new imports.
-  External storage requires a configured `lyrics_dir`.
+- **[Song lyrics](lyrics.md)** sets when to look up missing lyrics. It shows the saved destination
+  and links to **Configuration** to change it independently of lookup.
+  New servers look up missing lyrics at playback. Upgrades preserve the existing behavior.
+  A missing or invalid saved value keeps lookup off. A legacy `lyrics_dir` stays available for reading only.
 - **Monitoring** shows the local settings for Deezer and Open Library alongside the
   [connections](#connections) to Authentik and the AI providers. Checking the connections never
   contacts either metadata provider.

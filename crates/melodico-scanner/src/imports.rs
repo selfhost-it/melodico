@@ -75,6 +75,8 @@ pub async fn apply(db: &mut SqliteConnection, import: &Import) -> sqlx::Result<(
     let (mut artists, mut genres) = (Ids::default(), Ids::default());
     let mut touched = Touched::default();
     let album = import.album_id;
+    crate::artists::identity::before_import(db, album, &mut artists, import.artist.as_ref())
+        .await?;
     clear::clear(db, album, &mut artists, &mut touched).await?;
     let mut own = Map::new();
     if let Some(title) = &import.title {

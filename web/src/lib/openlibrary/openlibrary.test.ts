@@ -1,12 +1,13 @@
 import { expect, it } from 'vitest';
 import { searchable, languageName, metaOf, editionLabel, coverUrl } from './openlibrary';
 
-it('requires both features and metadata permission', () => {
-  const me = { permissions: ['edit_metadata'] };
+it('requires both features and an admin with Audiobooks access', () => {
+  const me: Parameters<typeof searchable>[0] = { role: 'admin', libraries: ['audiobooks'] };
   const features = { openlibrary: true, audiobooks: true };
   expect(searchable(me, features)).toBe(true);
   expect(searchable(undefined, features)).toBe(false);
-  expect(searchable({ permissions: [] }, features)).toBe(false);
+  expect(searchable({ ...me, role: 'user' }, features)).toBe(false);
+  expect(searchable({ ...me, libraries: ['music'] }, features)).toBe(false);
   expect(searchable(me, undefined)).toBe(false);
   expect(searchable(me, { ...features, openlibrary: false })).toBe(false);
   expect(searchable(me, { ...features, audiobooks: false })).toBe(false);

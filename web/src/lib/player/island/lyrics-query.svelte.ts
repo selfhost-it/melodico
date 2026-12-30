@@ -5,12 +5,12 @@ import { serverQuery } from '../../shell/session';
 import type { AudioEngine } from '../engine.svelte';
 
 const path = '/api/tracks/{id}/lyrics';
-const key = (id: number) => [...keys.library, 'lyrics', id];
+export const lyricsKey = (id: number) => [...keys.library, 'lyrics', id];
 
 /** Only the local read may be repeated by a scan, a reconnect or a settings change. */
 export function localLyrics(id: number) {
   return createQuery(() => ({
-    queryKey: key(id),
+    queryKey: lyricsKey(id),
     queryFn: async ({ signal }) => body(await api.GET(path, { params: { path: { id } }, signal })),
     staleTime: 30_000,
     retry: false,
@@ -32,7 +32,7 @@ export function lyricImports(engine: AudioEngine) {
     busy = true;
     failed = false;
     requested = true;
-    const queryKey = key(track);
+    const queryKey = lyricsKey(track);
     try {
       // No observer on this key: refetching the local lyrics can never repeat a POST.
       const result = await queryClient.fetchQuery({
@@ -67,7 +67,7 @@ export function lyricImports(engine: AudioEngine) {
     failed = false;
     return () => {
       if (track !== undefined)
-        void queryClient.cancelQueries({ queryKey: [...key(track), 'import'] });
+        void queryClient.cancelQueries({ queryKey: [...lyricsKey(track), 'import'] });
     };
   });
 

@@ -12,7 +12,7 @@ use super::metadata::{File, Metadata};
 use crate::Scope;
 
 // Bump for a change in extraction rules or cache format.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 #[derive(Default)]
 pub(super) struct Cache {

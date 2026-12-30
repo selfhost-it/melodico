@@ -18,6 +18,7 @@ export const routes: [string, string, RegExp?][] = [
   ['/authors/1', 'Ada North'],
   ['/audiobooks/7', 'Audiolibro'],
   ['/settings', 'Impostazioni'],
+  ['/settings/configuration', 'Impostazioni'],
   ['/settings/library', 'Impostazioni'],
   ['/settings/users', 'Impostazioni'],
   ['/settings/services', 'Impostazioni'],

@@ -1,40 +1,15 @@
 use super::{Route, route};
 use crate::{
     audiobooks::{self, authors, bookmarks, download, favorites, media, openlibrary, ratings},
-    auth::{contribute_in, require_in, require_library},
+    auth::{Requirement, contribute_in, require_in, require_library},
 };
 use axum::http::Method as M;
 use melodico_core::access::{Library, Permission};
 
 pub(super) fn routes() -> Vec<Route> {
     let books = require_library(Library::Audiobooks);
-    let edit = require_in(Permission::EditMetadata, Library::Audiobooks);
     let change = contribute_in(Library::Audiobooks);
     let mut routes = vec![
-        route(
-            M::POST,
-            "/audiobooks/{id}/openlibrary/search",
-            edit,
-            openlibrary::search,
-        ),
-        route(
-            M::POST,
-            "/audiobooks/{id}/openlibrary/preview",
-            edit,
-            openlibrary::preview::preview,
-        ),
-        route(
-            M::POST,
-            "/audiobooks/{id}/openlibrary/import",
-            edit,
-            openlibrary::import::import,
-        ),
-        route(
-            M::GET,
-            "/openlibrary/covers/{id}",
-            edit,
-            openlibrary::images::cover,
-        ),
         route(M::GET, "/audiobooks", books, audiobooks::list),
         route(M::GET, "/audiobooks/bookmarks", books, bookmarks::recent),
         route(M::GET, "/audiobooks/{id}", books, audiobooks::detail),
@@ -93,13 +68,62 @@ pub(super) fn routes() -> Vec<Route> {
             bookmarks::delete,
         ),
     ];
+    routes.extend(edit_routes());
     routes.extend(author_routes());
     routes
 }
 
+fn edit_routes() -> Vec<Route> {
+    let edit = Requirement::AdminIn(Library::Audiobooks);
+    vec![
+        route(
+            M::GET,
+            "/admin/library/audiobooks/{id}/comparison",
+            edit,
+            crate::admin::resolution::books::compare,
+        ),
+        route(
+            M::POST,
+            "/admin/library/audiobooks/{id}/comparison",
+            edit,
+            crate::admin::resolution::books::apply,
+        ),
+        route(
+            M::POST,
+            "/audiobooks/{id}/openlibrary/search",
+            edit,
+            openlibrary::search,
+        ),
+        route(
+            M::POST,
+            "/audiobooks/{id}/openlibrary/preview",
+            edit,
+            openlibrary::preview::preview,
+        ),
+        route(
+            M::DELETE,
+            "/audiobooks/{id}/openlibrary/import",
+            edit,
+            openlibrary::import::undo,
+        ),
+        route(
+            M::POST,
+            "/audiobooks/{id}/openlibrary/import",
+            edit,
+            openlibrary::import::import,
+        ),
+        route(
+            M::GET,
+            "/openlibrary/covers/{id}",
+            edit,
+            openlibrary::images::cover,
+        ),
+    ]
+}
+
 fn author_routes() -> Vec<Route> {
     let books = require_library(Library::Audiobooks);
-    let edit = require_in(Permission::EditMetadata, Library::Audiobooks);
+    let edit = Requirement::AdminIn(Library::Audiobooks);
     vec![
         route(M::GET, "/audiobooks/authors", books, authors::list),
         route(

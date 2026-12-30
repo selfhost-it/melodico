@@ -36,12 +36,17 @@ pub struct Found {
 #[derive(Debug, Default)]
 pub struct Walk {
     pub files: Vec<Found>,
+    /// Folders where a document was seen. Never follow it during the walk.
+    pub(crate) documents: Vec<String>,
+    pub(crate) portraits: Vec<String>,
     pub(crate) issues: Issues,
     /// Files and folders that could not be read, relative to the music folder (`""` is the folder
     /// itself): what they hold is not missing.
     pub unreadable: Vec<String>,
     /// The music folder holds nothing at all: an unmounted disk, for a partial walk.
     pub empty_root: bool,
+    /// Folders with possible sidecars. Keep the regular audio walk free of extra stat calls.
+    pub(crate) lyrics: std::collections::BTreeSet<String>,
 }
 
 /// What a walk shares while it runs: the files found so far, and a stop asked for.
@@ -102,7 +107,10 @@ fn walk_scope_matching(
                 let part = walk_matching(root, &root.join(folder), tally, accepts);
                 walk.issues.extend(&part.issues);
                 walk.files.extend(part.files);
+                walk.documents.extend(part.documents);
+                walk.portraits.extend(part.portraits);
                 walk.unreadable.extend(part.unreadable);
+                walk.lyrics.extend(part.lyrics);
             }
             Ok(false) => {}
             Err(e) => {
@@ -220,12 +228,21 @@ fn collect(root: &Path, tally: &Tally, walker: impl Iterator<Item = Entry>) -> W
         if let Some(error) = &entry.read_children_error {
             unreadable(&path, error.io_error().map(std::io::Error::kind));
         }
+        if entry.depth > 0 && entry.file_name == melodico_core::collection::FILE_NAME {
+            walk.documents.extend(relative(entry.parent_path()));
+        }
+        if entry.depth > 0 && entry.file_name == "artist.jpg" {
+            walk.portraits.extend(relative(entry.parent_path()));
+        }
         match entry.client_state {
             Some(Ok((size, mtime))) => {
                 files.extend(relative(&path).map(|path| Found { path, size, mtime }));
                 tally.found.fetch_add(1, Ordering::Relaxed);
             }
             Some(Err(kind)) => unreadable(&path, Some(kind)),
+            None if entry.file_type.is_file() && is_text(&path) => {
+                walk.lyrics.extend(relative(entry.parent_path()));
+            }
             None => {}
         }
         // jwalk follows a symlink used as the root, but labels it as a link.
@@ -249,8 +266,14 @@ fn keep(entry: &mut DirEntry<((), Stat)>, accepts: fn(&str) -> bool) -> bool {
     if name.starts_with('.') {
         return false;
     }
+    if entry.file_type.is_file() && is_text(Path::new(name)) {
+        return true;
+    }
     if entry.file_type.is_dir() {
         return !SKIPPED_DIRS.contains(&name);
+    }
+    if name == melodico_core::collection::FILE_NAME || name == "artist.jpg" {
+        return true;
     }
     if !accepts(name) || !(entry.file_type.is_file() || entry.file_type.is_symlink()) {
         return false;
@@ -262,6 +285,13 @@ fn keep(entry: &mut DirEntry<((), Stat)>, accepts: fn(&str) -> bool) -> bool {
         Err(e) => Some(Err(e.kind())),
     };
     true
+}
+
+fn is_text(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|s| s.to_str()),
+        Some("lrc" | "txt")
+    )
 }
 
 /// Whether the file `name` is audio, by its extension.

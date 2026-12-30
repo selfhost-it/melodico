@@ -71,6 +71,7 @@ The music folders need to be readable by the group `music` (for example `chgrp -
 | `dataDir` | `/var/lib/melodico` | `data_dir`: database, caches, backups, secrets |
 | `musicDir` | none | `music_dir` |
 | `audiobooksDir` | none | `audiobooks_dir` |
+| `writableLibraries` | `[ ]` | Configured libraries that may receive companion files (`"music"` or `"audiobooks"`) |
 | `masterKeyFile` | none | `master_key_file`. If no key is supplied through this option or the environment, melodico generates `dataDir/secrets/master.key` |
 | `oidc.clientSecretFile` | none | `oidc.client_secret_file`; the rest of `[oidc]` goes in `settings.oidc` |
 | `initialAdmin.passwordFile` | none | `initial_admin.password_file`; the username goes in `settings.initial_admin.username` |
@@ -136,6 +137,28 @@ With sops-nix, keeping the HTTPS address from the example above:
 }
 ```
 
+## Write access
+
+By default the service sees both library roots read-only. To use
+[folder storage](../settings.md#data-storage) for music, add this option alongside
+`services.melodico.musicDir` in `configuration.nix`.
+
+```nix
+services.melodico.writableLibraries = [ "music" ];
+```
+
+Use `[ "audiobooks" ]` for audiobooks alone or `[ "music" "audiobooks" ]` for both.
+Each entry requires the matching `musicDir` or `audiobooksDir`. Use separate absolute
+directories with no `.` or `..` components. Keep each library separate from the data
+directory and avoid symlinks. The module preserves `ProtectSystem=strict` and leaves
+unselected libraries in `ReadOnlyPaths`.
+
+The host mount must also allow writes. Grant the service user read, write and traversal
+rights on the selected folder and relevant subfolders. The option never changes ownership
+or permissions. Apply the configuration with `sudo nixos-rebuild switch` (with
+`--flake .#server` for the example above). In **Settings → Configuration → Data storage**,
+choose **Check again**. If only file permissions changed, recheck without rebuilding.
+
 ## Hardening
 
 The service runs as `user`, with no capabilities, in a systemd sandbox: `systemd-analyze security melodico`
@@ -143,10 +166,9 @@ stays under 3.0 ("OK").
 
 - `ProtectSystem=strict` makes the system read-only. The service can write to its private temporary
   directories and `/var/lib/melodico` (`StateDirectory=melodico`). A custom `dataDir` is also writable
-  through `ReadWritePaths`. `musicDir` and `audiobooksDir` are also in
-  `ReadOnlyPaths`: melodico never writes there, even if the file permissions would let it.
+  through `ReadWritePaths`. Only libraries selected in `writableLibraries` join that list.
 - `RequiresMountsFor` on the three folders: the service starts after their mounts (a NAS share, an
-  automount), so the read-only binding covers them; if a mount fails, melodico does not start.
+  automount), so the configured access restrictions cover them. If a mount fails, melodico does not start.
 - `ProtectHome=true`, or `read-only` when one of the folders is under `/home`, `/root` or `/run/user`.
 - `PrivateTmp`, `PrivateDevices`, `NoNewPrivileges`, `CapabilityBoundingSet=` (empty),
   `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`, `SystemCallFilter=@system-service` without
@@ -165,6 +187,9 @@ A [database restore](../backup.md#restore) exits with code 75. The module sets
 automatic restarts, run `systemctl start melodico` yourself.
 
 ## Test
+
+`checks.<system>.module-folders` evaluates the module with different library combinations,
+checks the generated TOML and access lists and rejects missing or overlapping write targets.
 
 `checks.<system>.nixos` (`nix/nixos-test.nix`) boots a NixOS VM with both library folders,
 the default listen address, `openFirewall = true`, a master key in a file and the first admin's

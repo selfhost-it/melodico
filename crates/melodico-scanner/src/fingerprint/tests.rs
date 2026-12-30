@@ -54,3 +54,32 @@ fn small_and_empty_files_have_one_too() {
     fs::write(&path, b"tiny").unwrap();
     assert!(fingerprint(&path).unwrap().starts_with("4:"));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_reported_size_of_zero_does_not_hide_a_read_error() {
+    // Opens and reports zero bytes, but a read at offset zero fails.
+    let path = std::path::Path::new("/proc/self/mem");
+    assert_eq!(fs::metadata(path).unwrap().len(), 0);
+    assert!(fingerprint(path).is_err());
+}
+
+#[test]
+fn the_original_samples_can_be_checked_after_a_head_or_tail_resize() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("short.flac");
+    let original = &audio()[..24000];
+    let size = original.len() as u64;
+    let padding = [0; 1024];
+    fs::write(&path, original).unwrap();
+    let expected = super::sample(&mut fs::File::open(&path).unwrap(), size, 0).unwrap();
+    for (bytes, shift) in [
+        ([padding.as_slice(), original].concat(), 1024),
+        ([original, padding.as_slice()].concat(), 0),
+        (original[1024..].to_vec(), -1024),
+    ] {
+        fs::write(&path, bytes).unwrap();
+        let actual = super::sample(&mut fs::File::open(&path).unwrap(), size, shift).unwrap();
+        assert_eq!(actual, expected);
+    }
+}

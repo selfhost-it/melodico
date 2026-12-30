@@ -1,4 +1,5 @@
 mod files;
+pub(crate) use files::project_timeline;
 
 use std::collections::HashMap;
 
@@ -27,7 +28,7 @@ pub(super) struct StoredFile {
 
 pub(super) async fn read(db: &mut SqliteConnection) -> sqlx::Result<Vec<Stored>> {
     let books = sqlx::query_as::<_, (i64, String, bool, String, String, i64)>(
-        "SELECT id, folder_path, missing_since IS NULL, title,
+        "SELECT id, folder_path, missing_since IS NULL, coalesce(json_extract(file_values, '$.title'), title),
          coalesce(json_extract(file_values, '$.authors'), authors), duration_ms FROM audiobooks
          ORDER BY id",
     )
@@ -72,7 +73,8 @@ pub(super) async fn save(
     db: &mut SqliteConnection,
     matched: identity::Match<'_>,
     book: &Book,
-) -> sqlx::Result<()> {
+    visible: &serde_json::Value,
+) -> sqlx::Result<i64> {
     let first = &book.files[0];
     let kind = if book.files.len() == 1 && matches!(first.container.as_str(), "M4A" | "M4B") {
         "m4b"
@@ -89,13 +91,13 @@ pub(super) async fn save(
           year, genre, description, cover_source, cover_ref, cover_hash, dominant_color,
           duration_ms, format_summary, kind, file_values)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                 json_object('authors',json(?),'year',?,'description',?))
+                 json_object('authors',json(?),'year',?,'description',?,'title',?))
          ON CONFLICT(id) DO UPDATE SET folder_path=excluded.folder_path, title=excluded.title,
           file_values=excluded.file_values,
-          authors=coalesce(json_extract(audiobooks.override_values,'$.authors'),excluded.authors),
+          authors=excluded.authors,
           narrators=excluded.narrators, series=excluded.series,
-          series_index=excluded.series_index, year=coalesce(json_extract(audiobooks.override_values,'$.year'),excluded.year), genre=excluded.genre,
-          description=coalesce(json_extract(audiobooks.override_values,'$.description'),excluded.description),
+          series_index=excluded.series_index, year=excluded.year, genre=excluded.genre,
+          description=excluded.description,
           cover_source=excluded.cover_source, cover_ref=excluded.cover_ref,
           cover_hash=excluded.cover_hash, dominant_color=excluded.dominant_color, duration_ms=excluded.duration_ms,
           format_summary=excluded.format_summary, kind=excluded.kind, missing_since=NULL
@@ -103,24 +105,24 @@ pub(super) async fn save(
                 description,cover_source,cover_ref,cover_hash,dominant_color,duration_ms,
                 format_summary,kind,missing_since)
          IS NOT (excluded.folder_path,excluded.title,excluded.file_values,
-                 coalesce(json_extract(override_values,'$.authors'),excluded.authors),
+                 excluded.authors,
                  excluded.narrators,excluded.series,excluded.series_index,
-                 coalesce(json_extract(override_values,'$.year'),excluded.year),excluded.genre,
-                 coalesce(json_extract(override_values,'$.description'),excluded.description),
+                 excluded.year,excluded.genre,
+                 excluded.description,
                  excluded.cover_source,excluded.cover_ref,excluded.cover_hash,excluded.dominant_color,
                  excluded.duration_ms,excluded.format_summary,excluded.kind,NULL)
          RETURNING id",
     )
     .bind(previous)
     .bind(&book.folder)
-    .bind(&meta.title)
-    .bind(&authors)
-    .bind(serde_json::json!(&meta.narrators).to_string())
-    .bind(&meta.series)
-    .bind(meta.series_index)
-    .bind(meta.year)
-    .bind(&meta.genre)
-    .bind(&meta.description)
+    .bind(visible["title"]["value"].as_str().unwrap_or(&meta.title))
+    .bind(visible["authors"]["value"].as_array().map_or_else(||"[]".into(),|v| serde_json::json!(v).to_string()))
+    .bind(visible["narrators"]["value"].as_array().map_or_else(||"[]".into(),|v| serde_json::json!(v).to_string()))
+    .bind(visible["series"]["value"].as_str())
+    .bind(visible["seriesIndex"]["value"].as_f64())
+    .bind(visible["year"]["value"].as_i64())
+    .bind(visible["genres"]["value"][0].as_str())
+    .bind(visible["description"]["value"].as_str())
     .bind(book.cover.source)
     .bind(&book.cover.reference)
     .bind(&book.cover.hash)
@@ -135,9 +137,11 @@ pub(super) async fn save(
     .bind(&authors)
     .bind(meta.year)
     .bind(&meta.description)
+    .bind(&meta.title)
     .fetch_optional(&mut *db)
     .await?
     .or(previous)
     .ok_or(sqlx::Error::RowNotFound)?;
-    files::save(db, id, book, matched).await
+    files::save(db, id, book, matched).await?;
+    Ok(id)
 }

@@ -95,7 +95,7 @@ element, an object is a child element and an array gives one child element per i
 | `getSongsByGenre` | `songsByGenre`: `count` songs (10, at most 500) of `genre` after `offset`, by id. |
 | `getStarred`, `getStarred2` | `starred` or `starred2`: the favorite artists, albums and songs of the user, the latest first. |
 | `getTopSongs` | `topSongs`: the songs of the artist named `artist` that the user played most, `count` (50) of them. None before a play. |
-| `getArtistInfo`, `getArtistInfo2` | `artistInfo` or `artistInfo2`: an empty `biography`, the image of the artist when it has one, and up to `count` (20) `similarArtist`. |
+| `getArtistInfo`, `getArtistInfo2` | `artistInfo` or `artistInfo2`: the artist profile’s `biography` (empty when unavailable), the image of the artist when it has one, and up to `count` (20) `similarArtist`. |
 | `getAlbumInfo`, `getAlbumInfo2` | `albumInfo`: empty `notes` and the cover of the album when it has one. |
 | `getSimilarSongs`, `getSimilarSongs2` | `similarSongs` or `similarSongs2`: `count` (50) songs of the artist radio of the song, album or artist `id` (below). |
 | `search2`, `search3` | `searchResult2` (folders) or `searchResult3` (ID3): the artists, albums and songs that hold `query` (below). |
@@ -186,7 +186,7 @@ The roles of `getUser` come from the rights of the user ([permissions.md](permis
 | `adminRole`, `settingsRole` | An admin |
 | `streamRole`, `scrobblingEnabled` | Always |
 | `downloadRole` | The permission `download_originals` |
-| `coverArtRole` | The permission `edit_metadata` |
+| `coverArtRole` | An admin with Music or Audiobooks access |
 | `playlistRole`, `commentRole` | Not a listener (the role contributes) |
 | `uploadRole`, `podcastRole`, `jukeboxRole`, `shareRole`, `videoConversionRole` | Never |
 
@@ -217,7 +217,7 @@ Similar artists are the main artists that share the most genres with the artist.
 those of the artist radio of the mixes ([library-api.md](library-api.md), "Mixes") of the main artist
 of the song, of the album (the one of most of its songs) or of the artist, drawn for the day in UTC,
 as the apps send no time zone; a song is never similar to itself.
-Music artists and albums have no biography or notes. The images of `getArtistInfo` and `getAlbumInfo` are URLs of
+Biographies come from local artist profiles. Album notes are empty. The images of `getArtistInfo` and `getAlbumInfo` are URLs of
 `getCoverArt` in three sizes (300, 600 and 1200 pixels), signed in with the credentials of the request,
 at `public_url`, else at the `Host` of the request over HTTP. In XML their fields are child elements
 with text, in the order of the schema of Subsonic.
@@ -442,7 +442,7 @@ Symfonium are not: their suites follow the methods they are known to use.
 ## Known limits
 
 - Audiobook bookmarks represent resume positions. Subsonic has no access to the web notes.
-- No HLS (`hls.m3u8`), no avatars, no biographies or album notes. Lyrics use `songLyrics` v1 only.
+- No HLS (`hls.m3u8`), no avatars, no album notes. Lyrics use `songLyrics` v1 only.
 - Radio stations are read-only in apps. Changes return error 50.
 - Podcasts, shares, chat, jukebox, video and user management methods return error 0.
 - `stream` transcodes to MP3 or Opus only; the extension `transcoding` (`getTranscodeDecision`,

@@ -14,7 +14,7 @@ use rayon::prelude::*;
 use rayon::{ThreadPool, ThreadPoolBuilder};
 use sqlx::SqliteConnection;
 
-use super::{Cover, choose, folder_image, image_rank};
+use super::{Cover, candidates, choose_from, image_path, local_image};
 use crate::folders;
 use crate::progress::Observer;
 use crate::scan::{ScanError, blocking, blocking_in};
@@ -29,6 +29,8 @@ struct Album {
     dir: String,
     /// The [`stamp`] of the folder image when the cover was last chosen; none if never.
     stamp: Option<String>,
+    preferred: Option<String>,
+    edition: bool,
 }
 
 /// A removed image reaches the watcher as a possible deleted folder. Check the exact parent
@@ -36,7 +38,7 @@ struct Album {
 /// Retrying a cancelled disc scan needs the same check even when no track changes again.
 fn cover_parent(path: &str) -> Option<&str> {
     let name = folders::name(path);
-    (image_rank(name).is_some() || folders::disc(name).is_some()).then(|| dir_of(path))
+    (image_path(name) || folders::disc(name).is_some()).then(|| dir_of(path))
 }
 
 /// IN selects each album once even when the folder and touched IDs overlap.
@@ -49,19 +51,30 @@ async fn select_albums(
         return sqlx::query_as!(
             Album,
             r#"SELECT a.id AS "id!", f.path AS dir,
-                  json_extract(a.file_values, '$.cover_stamp') AS "stamp?: String"
+                  json_extract(a.file_values, '$.cover_stamp') AS "stamp?: String",
+                  json_extract(a.file_values, '$.cover_path') AS "preferred?: String",
+                  json_extract(a.file_values, '$.cover_blocked') IS 1 AS "edition!: bool"
            FROM albums a JOIN folders f ON f.id = a.folder_id"#
         )
         .fetch_all(db.read())
         .await;
     };
-    let parents: Vec<_> = paths.iter().filter_map(|path| cover_parent(path)).collect();
-    let parents = serde_json::to_string(&parents).expect("folder names serialize");
+    // A watcher event for a nested reference names either its directory (edit)
+    // or the deleted image. Look up exact ancestors without walking their subtrees.
+    let parents: BTreeSet<_> = paths
+        .iter()
+        .flat_map(|path| Path::new(path).ancestors().skip(1))
+        .filter_map(Path::to_str)
+        .collect();
+    let direct: BTreeSet<_> = paths.iter().filter_map(|path| cover_parent(path)).collect();
+    let ancestor_paths = serde_json::to_string(&parents).expect("folder names serialize");
     let ids = serde_json::to_string(touched).expect("album IDs serialize");
-    sqlx::query_as!(
+    let mut albums = sqlx::query_as!(
         Album,
         r#"SELECT a.id AS "id!", f.path AS dir,
-                  json_extract(a.file_values, '$.cover_stamp') AS "stamp?: String"
+                  json_extract(a.file_values, '$.cover_stamp') AS "stamp?: String",
+                  json_extract(a.file_values, '$.cover_path') AS "preferred?: String",
+                  json_extract(a.file_values, '$.cover_blocked') IS 1 AS "edition!: bool"
            FROM albums a JOIN folders f ON f.id = a.folder_id
            WHERE a.id IN (
                SELECT al.id FROM json_each(?) AS d CROSS JOIN folders AS dir
@@ -74,11 +87,24 @@ async fn select_albums(
                UNION ALL SELECT value FROM json_each(?)
            )"#,
         folders,
-        parents,
+        ancestor_paths,
         ids
     )
     .fetch_all(db.read())
-    .await
+    .await?;
+    albums.retain(|album| {
+        let dir = album.dir.as_str();
+        !parents.contains(dir)
+            || touched.contains(&album.id)
+            || direct.contains(dir)
+            || album.preferred.as_ref().is_some_and(|path| {
+                Path::new(dir)
+                    .join(path)
+                    .to_str()
+                    .is_some_and(|p| scope.contains(p))
+            })
+    });
+    Ok(albums)
 }
 
 /// Chooses again the cover of the albums in `touched` and of those in `scope` whose folder image
@@ -102,7 +128,7 @@ pub async fn update(
             albums
                 .into_par_iter()
                 .filter_map(|album| {
-                    let now = stamp(&root.join(&album.dir));
+                    let now = stamp(&root, &album);
                     let same = album.stamp.as_deref() == Some(now.as_str());
                     (!same || touched.contains(&album.id)).then_some((album, now))
                 })
@@ -144,8 +170,14 @@ pub async fn update(
             chunk
                 .into_par_iter()
                 .map(|(album, now, first)| {
-                    let (cover, unread) = choose(&root, &album.dir, first.as_deref());
-                    let keep = unread && cover == Cover::NONE;
+                    let (cover, unread) = choose_from(
+                        &root,
+                        &album.dir,
+                        first.as_deref(),
+                        album.preferred.as_deref(),
+                        album.edition,
+                    );
+                    let keep = !album.edition && unread && cover == Cover::NONE;
                     (album, (!unread).then_some(now), (!keep).then_some(cover))
                 })
                 .collect()
@@ -156,7 +188,7 @@ pub async fn update(
     let mut tx = db.begin_write().await?;
     for (album, now, cover) in &chosen {
         if let Some(cover) = cover {
-            save(&mut tx, album.id, cover).await?;
+            save(&mut tx, album.id, cover, album.edition).await?;
         }
         if album.stamp != *now {
             save_stamp(&mut tx, album.id, now.as_deref()).await?;
@@ -196,55 +228,81 @@ async fn save_stamp(db: &mut SqliteConnection, id: i64, stamp: Option<&str>) -> 
     Ok(())
 }
 
-/// What changes with the folder image of `dir`: its name, size, and times of change to the
-/// nanosecond; `none` without one, or when `dir` cannot be read. An image rewritten in place changes
-/// its own times, not those of its folder.
-fn stamp(dir: &Path) -> String {
-    let Ok(Some(name)) = folder_image(dir) else {
-        return "none".to_owned();
+/// Include every candidate. A damaged higher-priority file may leave a lower
+/// one visible, in which case changing that image must also invalidate the stamp.
+fn stamp(root: &Path, album: &Album) -> String {
+    if album.edition {
+        return "edition".to_owned();
+    }
+    let dir = root.join(&album.dir);
+    let Ok(names) = candidates(&dir, album.preferred.as_deref()) else {
+        return "none".into();
     };
-    let times = fs::metadata(dir.join(&name)).map_or_else(
-        |e| e.to_string(),
-        |m| {
-            format!(
-                "{} {}.{} {}.{}",
-                m.len(),
-                m.mtime(),
-                m.mtime_nsec(),
-                m.ctime(),
-                m.ctime_nsec()
-            )
-        },
-    );
-    format!("{name} {times}")
+    if names.is_empty() {
+        return "none".into();
+    }
+    let mut stamp = String::new();
+    for name in names {
+        let metadata = if name.contains('/') {
+            local_image(root, &Path::new(&album.dir).join(&name)).and_then(|f| f.metadata())
+        } else {
+            fs::symlink_metadata(dir.join(&name))
+        };
+        let times = metadata.map_or_else(
+            |e| e.to_string(),
+            |m| {
+                format!(
+                    "{} {}.{} {}.{}",
+                    m.len(),
+                    m.mtime(),
+                    m.mtime_nsec(),
+                    m.ctime(),
+                    m.ctime_nsec()
+                )
+            },
+        );
+        stamp.push_str(&name);
+        stamp.push(' ');
+        stamp.push_str(&times);
+        stamp.push('\n');
+    }
+    stamp
 }
 
 /// Saves `cover` as the cover the files give the album `id` (`file_values`), and in the columns
 /// unless the album has a cover of its own in `override_values` (a Deezer import). Writes nothing
 /// when the files give the same cover as before.
-async fn save(db: &mut SqliteConnection, id: i64, cover: &Cover) -> sqlx::Result<()> {
+pub(super) async fn save(
+    db: &mut SqliteConnection,
+    id: i64,
+    cover: &Cover,
+    edition: bool,
+) -> sqlx::Result<()> {
     sqlx::query!(
         "UPDATE albums SET
             file_values = json_set(file_values, '$.cover_source', ?2, '$.cover_ref', ?3,
                                    '$.cover_hash', ?4, '$.dominant_color', ?5),
-            cover_source = coalesce(json_extract(override_values, '$.cover_source'), ?2),
-            cover_ref = CASE WHEN json_extract(override_values, '$.cover_source') IS NULL
+            cover_source = CASE WHEN ?6 THEN ?2 ELSE coalesce(json_extract(override_values, '$.cover_source'), ?2) END,
+            cover_ref = CASE WHEN ?6 OR json_extract(override_values, '$.cover_source') IS NULL
                              THEN ?3 ELSE json_extract(override_values, '$.cover_ref') END,
-            cover_hash = CASE WHEN json_extract(override_values, '$.cover_source') IS NULL
+            cover_hash = CASE WHEN ?6 OR json_extract(override_values, '$.cover_source') IS NULL
                               THEN ?4 ELSE json_extract(override_values, '$.cover_hash') END,
-            dominant_color = CASE WHEN json_extract(override_values, '$.cover_source') IS NULL
+            dominant_color = CASE WHEN ?6 OR json_extract(override_values, '$.cover_source') IS NULL
                                   THEN ?5 ELSE json_extract(override_values, '$.dominant_color') END,
             updated_at = unixepoch()
          WHERE id = ?1
            AND (json_extract(file_values, '$.cover_source') IS NOT ?2
                 OR json_extract(file_values, '$.cover_ref') IS NOT ?3
                 OR json_extract(file_values, '$.cover_hash') IS NOT ?4
-                OR json_extract(file_values, '$.dominant_color') IS NOT ?5)",
+                OR json_extract(file_values, '$.dominant_color') IS NOT ?5
+                OR cover_source IS NOT CASE WHEN ?6 THEN ?2
+                    ELSE coalesce(json_extract(override_values, '$.cover_source'), ?2) END)",
         id,
         cover.source,
         cover.reference,
         cover.hash,
-        cover.color
+        cover.color,
+        edition
     )
     .execute(&mut *db)
     .await?;

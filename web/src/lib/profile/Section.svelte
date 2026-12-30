@@ -1,8 +1,13 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
+  import Icon from '../components/Icon.svelte';
+  import type { IconName } from '../components/icons';
+
   let {
     title,
+    icon,
+    tools,
     avatar,
     meta,
     spacious = false,
@@ -10,25 +15,31 @@
     children
   }: {
     title: string;
+    icon?: IconName;
+    tools?: Snippet;
     avatar?: Snippet;
     meta?: string;
     spacious?: boolean;
     element?: HTMLElement;
-    children: Snippet;
+    children?: Snippet;
   } = $props();
 
   const id = $props.id();
 </script>
 
 <section bind:this={element} aria-labelledby={id} class:spacious>
-  <div class="heading">
-    {@render avatar?.()}
-    <div>
-      <h2 {id}>{title}</h2>
-      {#if meta}<p>{meta}</p>{/if}
+  <div class="heading" class:withTools={!!tools}>
+    <div class="title" class:withIcon={!!icon}>
+      {#if icon}<Icon name={icon} />{/if}
+      {@render avatar?.()}
+      <div>
+        <h2 {id}>{title}</h2>
+        {#if meta}<p>{meta}</p>{/if}
+      </div>
     </div>
+    {@render tools?.()}
   </div>
-  {@render children()}
+  {@render children?.()}
 </section>
 
 <style>
@@ -46,10 +57,24 @@
   .spacious {
     gap: var(--space-5);
   }
-  .heading {
+  .heading,
+  .title {
     display: flex;
     gap: 14px;
     align-items: center;
+  }
+  .withTools {
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .withIcon {
+    gap: 10px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .withIcon :global(svg) {
+    flex: none;
+    color: var(--text-2);
   }
   p {
     margin: 2px 0 0;

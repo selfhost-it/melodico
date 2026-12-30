@@ -112,6 +112,26 @@ already has that access, run `sudo usermod -aG music melodico`, restart with
 `sudo systemctl restart melodico` and choose **Scan now** in **Settings → Library management**.
 The installer leaves library permissions unchanged.
 
+### Write access
+
+The unit uses `ProtectSystem=strict`. For [folder storage](../settings.md#data-storage), make
+sure the host mount allows writes and the service user has read, write and traversal rights
+on the selected root and relevant subfolders. In `sudo systemctl edit melodico`, allow just
+the desired directory. For example, for music at `/srv/music` add the following drop-in.
+
+```ini
+[Service]
+ReadWritePaths=-/srv/music
+```
+
+Use the actual library path. To enable writes for audiobooks, add a separate line with their
+path. Preserve any custom data directory exception. The leading `-` lets the service start
+if the library path is missing. In that case, mount the library and restart the service
+so systemd applies the write exception. Run `sudo systemctl restart melodico` after changing
+the unit or group membership. Choose **Check again** under
+**Settings → Configuration → Data storage**. A change to file permissions alone takes
+effect without restarting the service.
+
 ## Configure and update
 
 Edit `/etc/melodico/melodico.env` with `sudoedit`, then run

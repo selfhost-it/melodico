@@ -6,7 +6,8 @@ use axum::http::Method;
 use melodico_core::access::{Library, Permission};
 
 use super::{Route, route};
-use crate::auth::{contribute_in, require_in, require_library};
+use crate::auth::{Requirement, contribute_in, require_in, require_library};
+use crate::library::lyrics::replace::{confirm, preview};
 use crate::library::{
     albums, artists, deezer, download, folders, lyrics, now_playing, plays, stream, tracks,
     user_data, waveform,
@@ -17,13 +18,18 @@ use crate::{images, mixes, queue};
 pub(super) fn routes() -> Vec<Route> {
     use Method as M;
     let listen = require_library(Library::Music);
-    let change = contribute_in(Library::Music);
     let save = require_in(Permission::DownloadOriginals, Library::Music);
-    let edit = require_in(Permission::EditMetadata, Library::Music);
-    vec![
+    let edit = Requirement::AdminIn(Library::Music);
+    let mut routes = vec![
         route(M::GET, "/library/summary", listen, albums::summary),
         route(M::GET, "/albums", listen, albums::list),
         route(M::GET, "/albums/{id}", listen, albums::show),
+        route(
+            M::POST,
+            "/albums/{id}/opened",
+            listen,
+            crate::library::visit::opened,
+        ),
         // A download takes as long as the client needs: no API timeout.
         route(M::GET, "/albums/{id}/download", save, download::album).stream(),
         route(M::POST, "/albums/{id}/deezer/search", edit, deezer::search),
@@ -74,8 +80,12 @@ pub(super) fn routes() -> Vec<Route> {
         ),
         route(M::GET, "/tracks", listen, tracks::list),
         route(M::GET, "/tracks/count", listen, tracks::count),
-        route(M::GET, "/tracks/{id}/lyrics", listen, lyrics::show),
-        route(M::POST, "/tracks/{id}/lyrics", listen, lyrics::fetch),
+        route(
+            M::POST,
+            "/tracks/{id}/started",
+            listen,
+            crate::library::visit::started,
+        ),
         // The waveform may take longer than the usual 30 s, including time in the queue.
         route(M::GET, "/tracks/{id}/waveform", listen, waveform::show).stream(),
         // A track plays as long as the listener wants: no API timeout.
@@ -94,6 +104,17 @@ pub(super) fn routes() -> Vec<Route> {
             require_library(Library::Audiobooks),
             folders::audiobooks,
         ),
+    ];
+    routes.extend(lyrics_routes());
+    routes.extend(activity());
+    routes
+}
+
+fn activity() -> Vec<Route> {
+    use Method as M;
+    let listen = require_library(Library::Music);
+    let change = contribute_in(Library::Music);
+    vec![
         // Listening counts, for a listener too.
         route(M::POST, "/plays", listen, plays::record),
         route(M::PUT, "/me/now-playing", listen, now_playing::update),
@@ -112,5 +133,33 @@ pub(super) fn routes() -> Vec<Route> {
             change,
             user_data::enable,
         ),
+    ]
+}
+
+fn lyrics_routes() -> Vec<Route> {
+    use Method as M;
+    let listen = require_library(Library::Music);
+    let edit = Requirement::AdminIn(Library::Music);
+    vec![
+        route(
+            M::GET,
+            "/admin/lyrics/batch/counts",
+            edit,
+            lyrics::batch::counts,
+        ),
+        // An offline inventory can take longer than the ordinary API timeout on a network drive.
+        route(M::GET, "/admin/lyrics/batch", edit, lyrics::batch::summary).stream(),
+        route(M::POST, "/admin/lyrics/batch", edit, lyrics::batch::start),
+        route(
+            M::GET,
+            "/admin/lyrics/batch/status",
+            edit,
+            lyrics::batch::status,
+        ),
+        route(M::DELETE, "/admin/lyrics/batch", edit, lyrics::batch::stop),
+        route(M::GET, "/tracks/{id}/lyrics", listen, lyrics::show),
+        route(M::POST, "/tracks/{id}/lyrics", listen, lyrics::fetch),
+        route(M::POST, "/tracks/{id}/lyrics/preview", edit, preview),
+        route(M::POST, "/tracks/{id}/lyrics/confirm", edit, confirm),
     ]
 }

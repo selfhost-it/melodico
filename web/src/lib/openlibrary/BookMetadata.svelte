@@ -13,7 +13,7 @@
   import { m } from '../paraglide/messages';
   import { getLocale } from '../paraglide/runtime';
   import Compare from './Compare.svelte';
-  import { importBook, refreshRequest } from './import';
+  import { importBook, refreshRequest, undoBook } from './import';
   import Loading from './Loading.svelte';
   import type { Search, ImportRequest } from './openlibrary';
   import { onOpenBookMetadata } from './panel';
@@ -48,7 +48,9 @@
   }
 
   function failed(error: unknown, again?: () => void) {
-    if (error instanceof ApiError && error.status === 409) {
+    if (error instanceof ApiError && error.code === 'stale_import') {
+      toast(m.openlibrary_stale_import());
+    } else if (error instanceof ApiError && error.status === 409) {
       close();
       toast(m.openlibrary_disabled());
     } else if (error instanceof ApiError && error.status === 502) {
@@ -114,12 +116,17 @@
     retry = undefined;
     importing = true;
     try {
-      const message = await importBook(id, body);
-      if (call !== calls || !message) return;
+      const imported = await importBook(id, body);
+      if (call !== calls || !imported) return;
       // A new synopsis removes the search button before or after the dialog closes.
       returnFocus = plot;
       close();
-      toast(message);
+      const book = id;
+      toast(imported.message, 10000, {
+        label: m.undo(),
+        run: () =>
+          void undoBook(book, imported.revision).then(() => toast(m.openlibrary_undone()), failed)
+      });
     } catch (error) {
       if (call === calls)
         failed(error, () => {

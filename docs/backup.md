@@ -34,7 +34,24 @@ rsync…):
 | Files of melodico | `{data_dir}/deezer/`, `{data_dir}/openlibrary/`, `{data_dir}/playlists/covers/`, `{data_dir}/audiobooks/authors/`, `{data_dir}/radio/`, `{data_dir}/exports/` | Imported Deezer and Open Library data and images, playlist covers, author portraits, the radio catalog, the exports of the users |
 | The configuration | `melodico.toml` and the environment file, or the NixOS configuration | The settings that are not in the database, and the secrets |
 
-`{data_dir}/cache/` needs no backup: melodico builds it again. Back up your music and audiobooks separately. melodico only reads them.
+`{data_dir}/cache/` needs no backup: melodico builds it again. Back up your music and audiobooks separately,
+including any [companion files](settings.md#data-storage) in their folders.
+
+A portable folder can [rebuild a catalog](collection/guide.md#recover-a-collection)
+without restoring a snapshot. It carries the files actually present at the time
+of the copy. Include disc subfolders, `melodico.json`, cover images, `artist.jpg`,
+`.lrc` and `.txt` files. Keep any older `lyrics_dir` mirror in your backup as well.
+After returning a category to **Database**, later edits in that category stay
+on the server. To include them in a copy, review the export preview for
+conflicts. An export can leave an existing document unchanged even when no
+save is waiting. Check the actual values in the files before copying the
+folder. Keep a server backup for every correction that remains local.
+
+Keep a separate backup for every server using the collection. Accounts, playlists,
+ratings, listening history, progress, bookmarks, dismissed alerts and unpublished
+corrections belong to each installation. The files in a folder can reveal titles,
+credits, relative filenames, fingerprints and the text of songs. Share a copy
+only with people who should have that information.
 
 ## Restore
 
@@ -43,7 +60,7 @@ rsync…):
 The backup directory can be a symbolic link to another disk. Only readable, regular snapshot
 files are offered. Hard links are supported, but a symbolic link to a file is skipped.
 
-1. As an administrator, open **Settings → Library management → Backup**.
+1. As an administrator, open **Settings → Configuration → Backup and restore**.
 2. Under **Restore**, check the time of the latest server backup and the number of copies kept.
    Restore is unavailable until a snapshot exists. A JSON export cannot restore the database.
 3. Choose **Restore…** and check the time again. Press Escape or choose **Cancel** to leave the

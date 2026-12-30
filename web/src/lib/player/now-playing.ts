@@ -28,6 +28,7 @@ export type ReporterOptions = { fetch?: typeof fetch };
  */
 export class NowPlayingReporter {
   #last = 'stopped';
+  #started: number | undefined;
   #latest: Playback | null = null;
   #queue: Promise<unknown> = Promise.resolve();
   #timer: ReturnType<typeof setInterval> | undefined;
@@ -54,6 +55,18 @@ export class NowPlayingReporter {
   }
 
   #report(playback: Playback): void {
+    // Loading and buffering count as active for presence, but only the engine's
+    // playing transition means playback has actually started.
+    const id = playback.track?.id;
+    if (playback.state === 'playing' && id != null && id !== this.#started) {
+      this.#started = id;
+      void this.#fetch(`/api/tracks/${id}/started`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(SEND_TIMEOUT_MS)
+      }).catch(() => {});
+    } else if (playback.state === 'idle' || playback.state === 'error' || id !== this.#started) {
+      this.#started = undefined;
+    }
     const now = status(playback);
     const key = now === 'stopped' ? now : `${now} ${playback.track?.id}`;
     if (key === this.#last) return;

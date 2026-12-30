@@ -1,7 +1,7 @@
 # Open Library
 
-melodico is not affiliated with Open Library. Only users with the Audiobooks library and permission to
-edit metadata can search, compare, import or refresh metadata. Nothing runs in the background. An admin
+melodico is not affiliated with Open Library. Only admins with Audiobooks access
+can search, compare, import or refresh metadata. Nothing runs in the background. An admin
 can turn off Open Library under **Settings → AI and services → Metadata providers**. It is on by
 default. The switch saves immediately. Monitoring shows **Off** and the server stops sending requests
 to Open Library until an admin turns it back on.
@@ -142,11 +142,27 @@ edition link and preferred cover. Title, genre and other tags stay as scanned.
 
 Only added and replaced fields become overrides. Each import replaces the text overrides.
 An offered cover with `use_cover: false` clears the cover override. A successfully imported cover
-replaces it. Otherwise the existing image and its colors remain. Files on disk are never changed.
+replaces it. Otherwise the existing image and its colors remain. Audio files and embedded tags stay untouched.
+
+After an import or refresh, **Undo** removes fields that still belong to Open Library.
+It preserves manual corrections. A managed cover can be removed only when its saved
+hash still matches and the folder remains the selected cover destination. The server
+keeps personal pictures intact. The same operation is available offline to administrators
+with Audiobooks access through `DELETE /api/audiobooks/{id}/openlibrary/import`.
+Send a JSON body containing the `revision` returned by the import. Each successful import
+or refresh issues a new revision, even for the same selection. A superseded or already
+undone revision returns HTTP 409 and leaves the book and its artwork unchanged.
+Revisions remain private to the server and its client.
+
+The [audiobook document](collection/README.md#audiobook-fields) carries work and edition
+identifiers, bibliography, authors, narrators, chapter timings and an optional cover
+reference. Book details expose the catalogued identifiers, publishers, languages, ISBNs
+and genres under `publication`, even when the new server has never used Open Library.
+The provider cache, account and original import preferences stay on the original server.
 
 ## Book API
 
-Every route here requires a signed-in user with Audiobooks and `edit_metadata`. The three POSTs
+Every route here requires an admin with Audiobooks access. The three POSTs
 take JSON under `/api/audiobooks/{id}/openlibrary/`. The server validates the local book first.
 The comparison and import use the same normalized fields and cover choice.
 
@@ -154,7 +170,7 @@ The comparison and import use the same normalized fields and cover choice.
 | --- | --- | --- |
 | `search` | Optional `q`, `title`, `author` and `page` | `query`, `page`, `total`, `results` (BookWorkSummary array) |
 | `preview` | `work_id`, optional `edition_id`, `mode`, `editions_offset` | `work`, nullable `rating`, `editions` (total, offset, items), `mode`, `fields`, nullable `cover_id` |
-| `import` | `work_id`, `use_cover` (boolean), optional `edition_id`, `mode`, `refresh` | Canonical `work_id`, work `title`, `authors` (names), `cover` (new image applied), `cover_failed` (requested image unavailable), `linked` (number of newly linked authors) |
+| `import` | `work_id`, `use_cover` (boolean), optional `edition_id`, `mode`, `refresh` | Canonical `work_id`, work `title`, `authors` (names), `cover` (new image applied), `cover_failed` (requested image unavailable), `linked` (number of newly linked authors), `revision` (opaque import identifier) |
 
 - Search strings are trimmed and limited to 200 characters each. A nonempty q takes precedence.
   Otherwise title and author are separate fields. With an empty body object the defaults are the
@@ -181,8 +197,8 @@ The comparison and import use the same normalized fields and cover choice.
 
 ## Authors
 
-The following operations use the local author ID. Searching and linking require access to
-Audiobooks, the metadata editing permission and an enabled Open Library service.
+The following operations use the local author ID. Searching and linking require the Admin role,
+Audiobooks access and an enabled Open Library service.
 
 - `POST /api/audiobooks/authors/{id}/openlibrary/search` accepts `q` (up to 200 characters,
   defaulting to the display name) and `page` (1–50, default 1). The response contains
@@ -208,7 +224,7 @@ not update the photo. Link the author again to retry.
 
 ### In the web app
 
-With Open Library enabled, metadata editors can choose **Find author** on a card without
+With Open Library enabled, admins with Audiobooks access can choose **Find author** on a card without
 a photo, or **Search metadata** in the author menu or the empty biography. The search starts
 with the tag name. Edit the query to narrow the results or try just the surname. Compare
 names, dates, alternate names, work counts and top works. The search response contains no

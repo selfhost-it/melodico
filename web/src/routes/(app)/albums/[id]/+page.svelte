@@ -21,6 +21,13 @@
     queryFn: async () => (await api.GET('/api/albums/{id}', { params: { path: { id } } })).data!
   }));
 
+  // A mounted detail page, independent of previews and query prefetches.
+  $effect(() => {
+    if (Number.isSafeInteger(id) && id > 0) {
+      void api.POST('/api/albums/{id}/opened', { params: { path: { id } } }).catch(() => {});
+    }
+  });
+
   const me = meQuery();
   /**
    * "Solo da 4 stelle in su": the tracks rated 4 or 5 only. SvelteKit keeps this component from one

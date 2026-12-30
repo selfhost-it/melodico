@@ -302,6 +302,7 @@ every device (`melodico_core::prefs`, stored as JSON in `users.prefs`). The volu
 | `accent` | `#C6F432`, `#FF6A3D`, `#8C9BFF`, `#2FD3C6` (the colors of the design) | `#C6F432` |
 | `cover_size` | `small`, `medium`, `large` | `medium` |
 | `album_view` | `grid`, `list` | `grid` |
+| `album_favorites_first` | Show favorite albums first in both views | `false` |
 | `artist_view` | `grid`, `list`: the view of the Artists page | `grid` |
 | `book_view` | `grid`, `list`: the view of the Audiobooks page | `grid` |
 | `tracks_columns` | The visible columns of the tracks table, each at most once: `album`, `rating`, `plays`, `last_played`, `genre`, `year`, `added`, `duration`, `quality` | `album`, `rating`, `plays`, `duration`, `quality` |

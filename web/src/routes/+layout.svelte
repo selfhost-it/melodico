@@ -14,8 +14,12 @@
   // screen reader starts there. The first load leaves it at the top, where the skip link is.
   afterNavigate(({ type, from, to }) => {
     if (type === 'enter') return;
-    // A Tracks filter changes the URL while the keyboard stays on the control.
-    if (type === 'goto' && from?.route.id === '/(app)/tracks' && to?.route.id === from.route.id)
+    // An Albums or Tracks control changes the URL while the keyboard stays on the control.
+    if (
+      type === 'goto' &&
+      (from?.route.id === '/(app)/tracks' || from?.route.id === '/(app)/albums') &&
+      to?.route.id === from.route.id
+    )
       return;
     // Switching settings tabs keeps the keyboard on the tab.
     if (from?.route.id === to?.route.id && document.activeElement?.matches('[role="tab"]')) return;

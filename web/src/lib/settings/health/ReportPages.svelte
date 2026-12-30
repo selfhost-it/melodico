@@ -16,8 +16,8 @@
     totalLabel,
     children
   }: {
-    report: Report;
-    group?: number;
+    report: Report | 'issues';
+    group?: number | string;
     limit?: number;
     load: (cursor: string | undefined, signal: AbortSignal) => Promise<T>;
     totalLabel: (total: number, data: T) => string;
@@ -34,7 +34,7 @@
   const result = createQuery(() => {
     const cursor = cursors.at(-1);
     return {
-      queryKey: [...keys.health, report, group, cursor],
+      queryKey: [...(report === 'issues' ? keys.issues : keys.health), report, group, cursor],
       queryFn: ({ signal }) => load(cursor, signal),
       gcTime: 0
     };
@@ -43,7 +43,11 @@
   // A change in another tab can also make the trailing page empty.
   $effect(() => {
     const data = result.data;
-    if (history && data && (data.total !== history.total || !data.items.length)) {
+    if (
+      history &&
+      data &&
+      ((report !== 'issues' && data.total !== history.total) || !data.items.length)
+    ) {
       history = undefined;
     }
   });
@@ -64,37 +68,39 @@
   <PageState loading={result.isPending} error={result.isError} onretry={() => result.refetch()}>
     {#if result.data}
       {@const data = result.data}
-      <header>
-        <h3 aria-live="polite">
-          {totalLabel(data.total, data)}
+      {#if report !== 'issues' || cursors.length || data.next}
+        <header>
+          <h3 aria-live="polite">
+            {totalLabel(data.total, data)}
+            {#if cursors.length || data.next}
+              <span>
+                {m.health_page({
+                  page: formatNumber(cursors.length + 1),
+                  pages: formatNumber(Math.ceil(data.total / limit))
+                })}
+              </span>
+            {/if}
+          </h3>
           {#if cursors.length || data.next}
-            <span>
-              {m.health_page({
-                page: formatNumber(cursors.length + 1),
-                pages: formatNumber(Math.ceil(data.total / limit))
-              })}
-            </span>
+            <div class="paging">
+              <Button
+                variant="icon"
+                icon="chevron-left"
+                label={m.health_previous()}
+                disabled={!cursors.length || result.isFetching}
+                onclick={() => move(data.total)}
+              />
+              <Button
+                variant="icon"
+                icon="chevron-right"
+                label={m.health_next()}
+                disabled={!data.next || result.isFetching}
+                onclick={() => data.next && move(data.total, data.next)}
+              />
+            </div>
           {/if}
-        </h3>
-        {#if cursors.length || data.next}
-          <div class="paging">
-            <Button
-              variant="icon"
-              icon="chevron-left"
-              label={m.health_previous()}
-              disabled={!cursors.length || result.isFetching}
-              onclick={() => move(data.total)}
-            />
-            <Button
-              variant="icon"
-              icon="chevron-right"
-              label={m.health_next()}
-              disabled={!data.next || result.isFetching}
-              onclick={() => data.next && move(data.total, data.next)}
-            />
-          </div>
-        {/if}
-      </header>
+        </header>
+      {/if}
       {@render children(data)}
     {/if}
   </PageState>

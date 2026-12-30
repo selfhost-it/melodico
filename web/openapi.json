@@ -412,6 +412,264 @@
         }
       }
     },
+    "/api/admin/library/access": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Inspect permitted roots without creating a file or changing the last write test.",
+        "operationId": "admin_library_access",
+        "responses": {
+          "200": {
+            "description": "Root permissions and known access problems",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MediaAccess"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/library/access/{library}": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Test write access to one configured root without changing storage preferences.\nA recheck also probes known failed folders. No client-supplied path is accepted.",
+        "operationId": "admin_library_access_check",
+        "parameters": [
+          {
+            "name": "library",
+            "in": "path",
+            "description": "Configured library",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/MediaRoot"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Current access and probe outcome",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaAccess"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/library/albums/{id}/comparison": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_album_compare",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Review the current differences",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumComparison"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_album_resolve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlbumResolution"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Decision saved"
+          },
+          "409": {
+            "description": "Refresh comparison or retry"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/library/audiobooks/{id}/comparison": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_audiobook_compare",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Review audiobook differences",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumComparison"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_audiobook_resolve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlbumResolution"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Decision saved"
+          },
+          "409": {
+            "description": "Refresh comparison or retry"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/library/confirm-removal": {
       "post": {
         "tags": [
@@ -801,6 +1059,390 @@
                 }
               }
             }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/library/issues": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_sync_issues",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/IssueState"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Zero returns only counters. At most 100 results per page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Shared library notifications",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncIssues"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/library/issues/{id}": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_sync_decide",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Current notification",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Decision recorded"
+          },
+          "409": {
+            "description": "Refresh notifications before deciding"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/library/transfer": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_transfer_status",
+        "responses": {
+          "200": {
+            "description": "Last or current transfer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferReport"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_transfer_control",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferControl"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Stop requested or transfer resumed"
+          },
+          "409": {
+            "description": "Attempt no longer current"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/library/transfer/preview": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_transfer_preview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StorageChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Local files and additional bytes by category",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TransferEstimate"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/lyrics/batch": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Read the original tags, local files and saved results without contacting LRCLIB.",
+        "operationId": "lyrics_summary",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LyricsSummary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Music administrator required"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "lyrics_batch_start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LyricsBatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Music administrator and enabled lookup required"
+          },
+          "409": {
+            "description": "Summary changed or a search is running"
+          },
+          "422": {
+            "description": "Confirmation required"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "lyrics_batch_stop",
+        "responses": {
+          "202": {
+            "description": "Stop requested"
+          },
+          "404": {
+            "description": "No running search"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/lyrics/batch/counts": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "An estimate for Library health. Only an explicit preview reads files from disk.",
+        "operationId": "lyrics_counts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LyricsCounts"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Music administrator required"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/lyrics/batch/status": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "lyrics_batch_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LyricsBatchStatus"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Music administrator required"
           },
           "default": {
             "description": "An error: 4xx or 5xx, with its code",
@@ -1657,6 +2299,15 @@
             }
           },
           {
+            "name": "favorites_first",
+            "in": "query",
+            "description": "Group favorites before all other albums, keeping the sort within each group.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "min_rating",
             "in": "query",
             "description": "Only albums whose tracks the user rated this much on average, or more (1 to 5).",
@@ -2019,6 +2670,40 @@
             "content": {
               "application/zip": {}
             }
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/albums/{id}/opened": {
+      "post": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "album_opened",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Album access reported"
           },
           "default": {
             "description": "An error: 4xx or 5xx, with its code",
@@ -3395,6 +4080,51 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "audiobooks"
+        ],
+        "operationId": "openlibrary_undo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenLibraryUndoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Imported values removed"
+          },
+          "409": {
+            "description": "The selected import is no longer current"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/audiobooks/{id}/openlibrary/preview": {
@@ -4295,7 +5025,7 @@
         "tags": [
           "library"
         ],
-        "summary": "`GET /api/images/artist/{id}?size=…&v=…`: the picture of an artist, as for an album,\nbut `v` is the `image` of the artist: the Deezer id of the picture, which the archive never\nchanges. 404 while it has none (`image` is null); the web app shows its initials.",
+        "summary": "`GET /api/images/artist/{id}?size=…&v=…`: the picture of an artist, as for an album,\nusing the artist’s `image` value for `v`. Both archived and local portraits work offline.\nWithout a portrait the server returns 404 and the web app shows initials.",
         "operationId": "images_artist",
         "parameters": [
           {
@@ -7882,6 +8612,148 @@
         }
       }
     },
+    "/api/tracks/{id}/lyrics/confirm": {
+      "post": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "tracks_lyrics_confirm",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LyricsConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Lyrics"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Music administrator required"
+          },
+          "409": {
+            "description": "Lyrics or settings changed"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tracks/{id}/lyrics/preview": {
+      "post": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "tracks_lyrics_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LyricsPreview"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Music administrator required"
+          },
+          "404": {
+            "description": "No replacement lyrics"
+          },
+          "409": {
+            "description": "Lyrics or settings changed"
+          },
+          "503": {
+            "description": "Lookup unavailable"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tracks/{id}/started": {
+      "post": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "track_started",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Playback start reported"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tracks/{id}/stream": {
       "get": {
         "tags": [
@@ -8318,6 +9190,13 @@
             ],
             "description": "For example \"FLAC 24/96\", or \"mixed\" when the tracks differ: the web app translates it."
           },
+          "group_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With favorites first, the key for moving an album between groups after a heart\nchanges. Hex UTF-8 for text sorts, decimal for numbers. The id breaks ties."
+          },
           "id": {
             "type": "integer",
             "format": "int64"
@@ -8348,6 +9227,77 @@
               "null"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "AlbumChoice": {
+        "type": "string",
+        "enum": [
+          "database",
+          "file"
+        ]
+      },
+      "AlbumComparison": {
+        "type": "object",
+        "required": [
+          "revision",
+          "destination",
+          "differences"
+        ],
+        "properties": {
+          "destination": {
+            "$ref": "#/components/schemas/StorageDestination"
+          },
+          "differences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlbumDifference"
+            }
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MediaReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "issue": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revision": {
+            "type": "string"
+          }
+        }
+      },
+      "AlbumDecision": {
+        "type": "string",
+        "enum": [
+          "fields",
+          "database",
+          "file",
+          "recreate",
+          "keep_database",
+          "restore_tags"
+        ]
+      },
+      "AlbumDifference": {
+        "type": "object",
+        "required": [
+          "pointer",
+          "database",
+          "file"
+        ],
+        "properties": {
+          "database": {},
+          "file": {},
+          "pointer": {
+            "type": "string"
           }
         }
       },
@@ -8575,6 +9525,31 @@
           }
         }
       },
+      "AlbumResolution": {
+        "type": "object",
+        "required": [
+          "revision",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/AlbumDecision"
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AlbumChoice"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "AlbumSort": {
         "type": "string",
         "description": "The sorts of the grid.",
@@ -8717,6 +9692,7 @@
         "description": "The page of an artist, as a user sees it.",
         "required": [
           "artist",
+          "genres",
           "featured_count",
           "duration_ms",
           "radio",
@@ -8738,6 +9714,13 @@
           "artist": {
             "$ref": "#/components/schemas/ArtistCard"
           },
+          "biography": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Biography recovered from the main artist profile, when present."
+          },
           "collaborations": {
             "type": "array",
             "items": {
@@ -8757,6 +9740,13 @@
             "type": "integer",
             "format": "int64",
             "description": "The tracks on which the artist is a guest."
+          },
+          "genres": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ordered genres supplied by the artist profile."
           },
           "radio": {
             "type": "boolean",
@@ -9156,6 +10146,17 @@
                 "type": "null"
               }
             ]
+          },
+          "publication": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AudiobookPublication",
+                "description": "Public bibliographic details, also available after an offline rebuild."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -9421,6 +10422,53 @@
           }
         }
       },
+      "AudiobookPublication": {
+        "type": "object",
+        "required": [
+          "publishers",
+          "isbn",
+          "languages",
+          "genres"
+        ],
+        "properties": {
+          "edition_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "genres": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "isbn": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "publishers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "work_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "AudiobookRating": {
         "type": "object",
         "required": [
@@ -9486,6 +10534,34 @@
           "in_progress",
           "finished"
         ]
+      },
+      "AudiobookStorage": {
+        "type": "object",
+        "required": [
+          "metadata",
+          "covers"
+        ],
+        "properties": {
+          "covers": {
+            "$ref": "#/components/schemas/StorageDestination"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/StorageDestination"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AudiobookStorageChange": {
+        "type": "object",
+        "properties": {
+          "covers": {
+            "$ref": "#/components/schemas/StorageDestination"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/StorageDestination"
+          }
+        },
+        "additionalProperties": false
       },
       "AudiobookTitle": {
         "type": "object",
@@ -10084,6 +11160,28 @@
           },
           "hash": {
             "type": "string"
+          }
+        }
+      },
+      "CollectionSaves": {
+        "type": "object",
+        "required": [
+          "done",
+          "pending",
+          "conflicts"
+        ],
+        "properties": {
+          "conflicts": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "done": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pending": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -11213,6 +12311,29 @@
           }
         }
       },
+      "EditionStats": {
+        "type": "object",
+        "required": [
+          "tracks",
+          "discs",
+          "duration_ms"
+        ],
+        "properties": {
+          "discs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "duration_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "tracks": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
       "EntryKind": {
         "type": "string",
         "description": "What an entry of a folder is.",
@@ -11928,6 +13049,14 @@
           }
         }
       },
+      "IssueState": {
+        "type": "string",
+        "enum": [
+          "open",
+          "ignored",
+          "resolved"
+        ]
+      },
       "ItemKind": {
         "type": "string",
         "description": "What a rating or a favorite is about.",
@@ -12181,10 +13310,14 @@
           "lines",
           "synced",
           "mode",
-          "can_fetch"
+          "can_fetch",
+          "can_search"
         ],
         "properties": {
           "can_fetch": {
+            "type": "boolean"
+          },
+          "can_search": {
             "type": "boolean"
           },
           "lines": {
@@ -12211,6 +13344,166 @@
           },
           "synced": {
             "type": "boolean"
+          },
+          "timing_warning_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Absolute change in recording duration when it exceeds one second.",
+            "minimum": 0
+          }
+        }
+      },
+      "LyricsBatch": {
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "error",
+          "finished_at",
+          "counters"
+        ],
+        "properties": {
+          "counters": {
+            "$ref": "#/components/schemas/LyricsProgress"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finished_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "state": {
+            "type": "string"
+          }
+        }
+      },
+      "LyricsBatchRequest": {
+        "type": "object",
+        "required": [
+          "confirm"
+        ],
+        "properties": {
+          "confirm": {
+            "type": "boolean"
+          },
+          "resume": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "revision": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "LyricsBatchStatus": {
+        "type": "object",
+        "required": [
+          "job",
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "job": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LyricsBatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "LyricsConfirmation": {
+        "type": "object",
+        "required": [
+          "token",
+          "replace_without_backup"
+        ],
+        "properties": {
+          "replace_without_backup": {
+            "type": "boolean"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "LyricsCounts": {
+        "type": "object",
+        "required": [
+          "total",
+          "synced",
+          "plain",
+          "instrumental",
+          "missing",
+          "todo",
+          "recent",
+          "untagged",
+          "unavailable"
+        ],
+        "properties": {
+          "instrumental": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "missing": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "plain": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "recent": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "synced": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "todo": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unavailable": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unreadable audio or a filename shared by different recordings."
+          },
+          "untagged": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -12222,19 +13515,103 @@
           "automatic"
         ]
       },
+      "LyricsPreview": {
+        "type": "object",
+        "required": [
+          "token",
+          "lines",
+          "storage",
+          "replaces_file"
+        ],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Line"
+            }
+          },
+          "replaces_file": {
+            "type": "boolean"
+          },
+          "storage": {
+            "$ref": "#/components/schemas/StorageDestination"
+          },
+          "token": {
+            "type": "string"
+          }
+        }
+      },
+      "LyricsProgress": {
+        "type": "object",
+        "required": [
+          "total",
+          "done",
+          "synced",
+          "plain",
+          "instrumental",
+          "missing",
+          "unusable",
+          "kept",
+          "skipped",
+          "pending",
+          "retry_at"
+        ],
+        "properties": {
+          "done": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "instrumental": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kept": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "missing": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pending": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "plain": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "retry_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "skipped": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "synced": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unusable": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "LyricsSettings": {
         "type": "object",
-        "description": "LRCLIB retrieval is opt-in. Local lyrics remain available in every mode.",
+        "description": "New installations start with playback lookup. Local lyrics work in every mode.",
         "required": [
-          "mode",
-          "storage"
+          "mode"
         ],
         "properties": {
           "mode": {
             "$ref": "#/components/schemas/LyricsMode"
-          },
-          "storage": {
-            "$ref": "#/components/schemas/LyricsStorage"
           }
         },
         "additionalProperties": false
@@ -12257,13 +13634,28 @@
           "unavailable"
         ]
       },
-      "LyricsStorage": {
-        "type": "string",
-        "enum": [
-          "data",
-          "album",
-          "external"
-        ]
+      "LyricsSummary": {
+        "type": "object",
+        "required": [
+          "counts",
+          "enabled",
+          "storage",
+          "revision"
+        ],
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/LyricsCounts"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "storage": {
+            "$ref": "#/components/schemas/StorageDestination"
+          }
+        }
       },
       "MaxQuality": {
         "type": "string",
@@ -12339,6 +13731,244 @@
             "type": "string"
           }
         }
+      },
+      "MediaAccess": {
+        "type": "object",
+        "required": [
+          "preliminary",
+          "last_probe",
+          "partial",
+          "affected_works",
+          "problems"
+        ],
+        "properties": {
+          "affected_works": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "last_probe": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MediaProbe",
+                "description": "Last explicit check in this process, null until requested."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "partial": {
+            "type": "boolean",
+            "description": "The root allows writes but specific folders have known access problems."
+          },
+          "preliminary": {
+            "$ref": "#/components/schemas/MediaPreliminary",
+            "description": "Current effective access to the configured root only."
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MediaProblem"
+            }
+          },
+          "retried": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CollectionSaves"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "saves": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CollectionSaves"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "MediaCheck": {
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/MediaCheckAction"
+          }
+        },
+        "additionalProperties": false
+      },
+      "MediaCheckAction": {
+        "type": "string",
+        "enum": [
+          "select",
+          "recheck"
+        ]
+      },
+      "MediaPreliminary": {
+        "type": "object",
+        "description": "A snapshot of permissions on the root itself. Its timestamp is independent\nof the last explicit write test, which a refresh must leave untouched.",
+        "required": [
+          "root",
+          "access",
+          "reason",
+          "checked_at"
+        ],
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/MediaRootAccess"
+          },
+          "checked_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds at completion."
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MediaReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "root": {
+            "$ref": "#/components/schemas/MediaRoot"
+          }
+        }
+      },
+      "MediaProbe": {
+        "type": "object",
+        "required": [
+          "checked_at",
+          "writable",
+          "failure",
+          "folders_checked"
+        ],
+        "properties": {
+          "checked_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds at completion of the root probe."
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MediaProbeFailure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "folders_checked": {
+            "type": "integer",
+            "description": "Number of additional folders checked, excluding the root.",
+            "minimum": 0
+          },
+          "writable": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MediaProbeFailure": {
+        "type": "object",
+        "required": [
+          "stage",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/MediaReason"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/MediaProbeStage"
+          }
+        }
+      },
+      "MediaProbeStage": {
+        "type": "string",
+        "enum": [
+          "open_folder",
+          "create",
+          "write",
+          "remove"
+        ]
+      },
+      "MediaProblem": {
+        "type": "object",
+        "required": [
+          "work_id",
+          "folder",
+          "reason",
+          "stage"
+        ],
+        "properties": {
+          "folder": {
+            "type": "string",
+            "description": "Relative to the selected library root."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/MediaReason"
+          },
+          "stage": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MediaProbeStage",
+                "description": "Failed step of an explicit check, null for a reported save error."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "work_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Album or audiobook in this library."
+          }
+        }
+      },
+      "MediaReason": {
+        "type": "string",
+        "description": "Path-free reasons for access problems.",
+        "enum": [
+          "missing",
+          "not_directory",
+          "permission_denied",
+          "read_only_mount",
+          "out_of_space",
+          "timed_out",
+          "probe_unsupported",
+          "io"
+        ]
+      },
+      "MediaRoot": {
+        "type": "string",
+        "description": "Only these two configured roots can be checked.",
+        "enum": [
+          "music",
+          "audiobooks"
+        ]
+      },
+      "MediaRootAccess": {
+        "type": "string",
+        "enum": [
+          "unconfigured",
+          "unreachable",
+          "unreadable",
+          "read_only",
+          "appears_writable",
+          "inconclusive"
+        ]
       },
       "MissingPage": {
         "type": "object",
@@ -12574,6 +14204,41 @@
           }
         }
       },
+      "MusicStorage": {
+        "type": "object",
+        "required": [
+          "metadata",
+          "covers",
+          "lyrics"
+        ],
+        "properties": {
+          "covers": {
+            "$ref": "#/components/schemas/StorageDestination"
+          },
+          "lyrics": {
+            "$ref": "#/components/schemas/StorageDestination"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/StorageDestination"
+          }
+        },
+        "additionalProperties": false
+      },
+      "MusicStorageChange": {
+        "type": "object",
+        "properties": {
+          "covers": {
+            "$ref": "#/components/schemas/StorageDestination"
+          },
+          "lyrics": {
+            "$ref": "#/components/schemas/StorageDestination"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/StorageDestination"
+          }
+        },
+        "additionalProperties": false
+      },
       "Named": {
         "type": "object",
         "description": "An artist or a genre: its id and the name shown.",
@@ -12623,7 +14288,6 @@
               "description": "A permission that the role gives and an override of the user can add or take away.",
               "enum": [
                 "download_originals",
-                "edit_metadata",
                 "share_playlists",
                 "start_scan",
                 "app_access",
@@ -13031,6 +14695,7 @@
       "OpenLibraryImport": {
         "type": "object",
         "required": [
+          "revision",
           "work_id",
           "title",
           "authors",
@@ -13055,6 +14720,10 @@
           "linked": {
             "type": "integer",
             "minimum": 0
+          },
+          "revision": {
+            "type": "string",
+            "description": "Opaque identifier of this import, required to undo it."
           },
           "title": {
             "type": "string"
@@ -13233,6 +14902,17 @@
         },
         "additionalProperties": false
       },
+      "OpenLibraryUndoRequest": {
+        "type": "object",
+        "required": [
+          "revision"
+        ],
+        "properties": {
+          "revision": {
+            "type": "string"
+          }
+        }
+      },
       "Page_AlbumCard": {
         "type": "object",
         "description": "A page of a list.",
@@ -13304,6 +14984,13 @@
                     "null"
                   ],
                   "description": "For example \"FLAC 24/96\", or \"mixed\" when the tracks differ: the web app translates it."
+                },
+                "group_key": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "With favorites first, the key for moving an album between groups after a heart\nchanges. Hex UTF-8 for text sorts, decimal for numbers. The id breaks ties."
                 },
                 "id": {
                   "type": "integer",
@@ -13662,7 +15349,6 @@
         "description": "A permission that the role gives and an override of the user can add or take away.",
         "enum": [
           "download_originals",
-          "edit_metadata",
           "share_playlists",
           "start_scan",
           "app_access",
@@ -14163,6 +15849,10 @@
           "accent": {
             "$ref": "#/components/schemas/Accent",
             "default": "#C6F432"
+          },
+          "album_favorites_first": {
+            "type": "boolean",
+            "default": false
           },
           "album_view": {
             "$ref": "#/components/schemas/AlbumView",
@@ -14871,7 +16561,6 @@
                   "description": "A permission that the role gives and an override of the user can add or take away.",
                   "enum": [
                     "download_originals",
-                    "edit_metadata",
                     "share_playlists",
                     "start_scan",
                     "app_access",
@@ -15562,6 +17251,7 @@
           "deezer",
           "openlibrary",
           "lyrics",
+          "storage",
           "radio",
           "ai"
         ],
@@ -15587,13 +17277,16 @@
           },
           "radio": {
             "$ref": "#/components/schemas/RadioSettings"
+          },
+          "storage": {
+            "$ref": "#/components/schemas/StorageSettings"
           }
         },
         "additionalProperties": false
       },
       "SettingsChange": {
         "type": "object",
-        "description": "A change of the settings: each section given replaces its own, the others stay as they are.",
+        "description": "Each supplied section replaces its own. Storage changes only the supplied categories.",
         "properties": {
           "ai": {
             "oneOf": [
@@ -15625,6 +17318,10 @@
               }
             ]
           },
+          "export_existing": {
+            "type": "boolean",
+            "description": "Copy local data only for categories now moving from internal storage to a folder."
+          },
           "library": {
             "oneOf": [
               {
@@ -15636,14 +17333,7 @@
             ]
           },
           "lyrics": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/LyricsSettings"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/LyricsSettings"
           },
           "openlibrary": {
             "oneOf": [
@@ -15664,6 +17354,9 @@
                 "type": "null"
               }
             ]
+          },
+          "storage": {
+            "$ref": "#/components/schemas/StorageChange"
           }
         },
         "additionalProperties": false
@@ -15976,6 +17669,51 @@
         },
         "additionalProperties": false
       },
+      "StorageCategory": {
+        "type": "string",
+        "enum": [
+          "music_metadata",
+          "music_covers",
+          "music_lyrics",
+          "audiobook_metadata",
+          "audiobook_covers"
+        ]
+      },
+      "StorageChange": {
+        "type": "object",
+        "properties": {
+          "audiobooks": {
+            "$ref": "#/components/schemas/AudiobookStorageChange"
+          },
+          "music": {
+            "$ref": "#/components/schemas/MusicStorageChange"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StorageDestination": {
+        "type": "string",
+        "enum": [
+          "data",
+          "album"
+        ]
+      },
+      "StorageSettings": {
+        "type": "object",
+        "required": [
+          "music",
+          "audiobooks"
+        ],
+        "properties": {
+          "audiobooks": {
+            "$ref": "#/components/schemas/AudiobookStorage"
+          },
+          "music": {
+            "$ref": "#/components/schemas/MusicStorage"
+          }
+        },
+        "additionalProperties": false
+      },
       "StreamTest": {
         "type": "object",
         "description": "A stream that plays: its URL and its audio type.",
@@ -15989,6 +17727,165 @@
           },
           "url": {
             "type": "string"
+          }
+        }
+      },
+      "SyncAction": {
+        "type": "string",
+        "enum": [
+          "ignore",
+          "refresh",
+          "edition"
+        ]
+      },
+      "SyncDecision": {
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/SyncAction"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SyncIssue": {
+        "type": "object",
+        "required": [
+          "id",
+          "library",
+          "work_id",
+          "title",
+          "creator",
+          "folder",
+          "kind",
+          "category",
+          "detail",
+          "reason",
+          "pending",
+          "detected_at",
+          "ignored_at",
+          "resolved_at",
+          "before",
+          "after"
+        ],
+        "properties": {
+          "after": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EditionStats"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "before": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EditionStats"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "category": {
+            "type": "string"
+          },
+          "creator": {
+            "type": "string"
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "detected_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "folder": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "ignored_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "library": {
+            "$ref": "#/components/schemas/MediaRoot"
+          },
+          "pending": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MediaReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resolved_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          },
+          "work_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "SyncIssues": {
+        "type": "object",
+        "required": [
+          "open",
+          "ignored",
+          "resolved",
+          "items"
+        ],
+        "properties": {
+          "ignored": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncIssue"
+            }
+          },
+          "open": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "resolved": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -16155,6 +18052,168 @@
           "quality"
         ]
       },
+      "TransferAction": {
+        "type": "string",
+        "enum": [
+          "stop",
+          "resume"
+        ]
+      },
+      "TransferControl": {
+        "type": "object",
+        "required": [
+          "job_id",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/TransferAction"
+          },
+          "job_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TransferCounts": {
+        "type": "object",
+        "required": [
+          "available",
+          "matching",
+          "conflicts",
+          "denied",
+          "pending",
+          "missing",
+          "instrumental",
+          "bytes"
+        ],
+        "properties": {
+          "available": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Local copies that could be added, excluding existing files and suspended saves.",
+            "minimum": 0
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "conflicts": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "denied": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "instrumental": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Instrumental recordings need no lyric file.",
+            "minimum": 0
+          },
+          "matching": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "missing": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "pending": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "TransferEstimate": {
+        "type": "object",
+        "required": [
+          "category",
+          "counts"
+        ],
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/StorageCategory"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/TransferCounts"
+          }
+        }
+      },
+      "TransferReport": {
+        "type": "object",
+        "required": [
+          "last"
+        ],
+        "properties": {
+          "last": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TransferStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "TransferStatus": {
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "total",
+          "written",
+          "kept",
+          "failed",
+          "full",
+          "finished_at"
+        ],
+        "properties": {
+          "failed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "finished_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "full": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kept": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "state": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "written": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "UserEmail": {
         "type": "object",
         "description": "The body of a change of email.",
@@ -16294,7 +18353,6 @@
                   "description": "A permission that the role gives and an override of the user can add or take away.",
                   "enum": [
                     "download_originals",
-                    "edit_metadata",
                     "share_playlists",
                     "start_scan",
                     "app_access",

@@ -20,7 +20,7 @@ export type Target =
 
 /**
  * What the user may do beyond listening: a listener never changes anything (docs/permissions.md).
- * `metadata`: search Deezer for the metadata of an album (Deezer on, "Modificare i metadati").
+ * `metadata`: search Deezer for the metadata of an album (Deezer on, admin with Music access).
  */
 export type Can = { contribute: boolean; download: boolean; metadata: boolean };
 

@@ -26,11 +26,12 @@ const found: Found = {
 };
 
 describe('searchable', () => {
-  it('needs Deezer on and the permission to edit metadata', () => {
-    const editor = { permissions: ['edit_metadata'] };
+  it('needs Deezer and an admin with Music access', () => {
+    const editor: Parameters<typeof searchable>[0] = { role: 'admin', libraries: ['music'] };
     expect(searchable(editor, { deezer: true })).toBe(true);
     expect(searchable(editor, { deezer: false })).toBe(false);
-    expect(searchable({ permissions: [] }, { deezer: true })).toBe(false);
+    expect(searchable({ ...editor, role: 'user' }, { deezer: true })).toBe(false);
+    expect(searchable({ ...editor, libraries: ['audiobooks'] }, { deezer: true })).toBe(false);
     expect(searchable(undefined, { deezer: true })).toBe(false);
     expect(searchable(editor, undefined)).toBe(false);
   });

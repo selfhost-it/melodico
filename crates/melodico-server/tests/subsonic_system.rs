@@ -143,3 +143,21 @@ async fn get_user_of_someone_else_needs_an_admin() {
     assert_eq!(code(call(&app, "getUser", &user).await), 10);
     app.stop().await;
 }
+
+#[tokio::test]
+async fn cover_art_requires_an_admin_with_a_catalog_library_on_every_request() {
+    let app = TestApp::start().await;
+    let (id, key) = app_of(&app, "maria", "admin").await;
+    for (role, music, books, expected) in [
+        ("admin", true, false, true),
+        ("admin", false, true, true),
+        ("admin", false, false, false),
+        ("user", true, true, false),
+        ("listener", true, true, false),
+    ] {
+        sqlx::query(r#"UPDATE users SET role=?,lib_music=?,lib_audiobooks=?,perm_overrides='{"edit_metadata":true}' WHERE id=?"#)
+            .bind(role).bind(music).bind(books).bind(id).execute(app.db.write()).await.unwrap();
+        assert_eq!(roles(&app, &key, "maria").await["coverArtRole"], expected);
+    }
+    app.stop().await;
+}

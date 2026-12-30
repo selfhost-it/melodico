@@ -166,7 +166,6 @@ async fn transcoder(config: &Config) -> Option<Arc<Transcoder>> {
         }
     }
 }
-
 /// Logs the address that serves the app.
 fn log_listening(config: &Config, listener: &TcpListener) {
     let address = listener
@@ -237,7 +236,7 @@ async fn serve(config: &Config) -> ExitCode {
     };
     let events = Events::default();
     let restart = melodico_server::restore::Restart::default();
-    let Ok((jobs, setup)) = libraries::start(&db, &events, config, restart.clone())
+    let Ok((jobs, setup, lyrics)) = libraries::start(&db, &events, config, restart.clone(), lrclib)
         .await
         .inspect_err(|e| tracing::error!("{e}"))
     else {
@@ -269,13 +268,12 @@ async fn serve(config: &Config) -> ExitCode {
         data_dir: config.data_dir.clone(),
         restored_from,
         music_dir: config.music_dir.clone(),
-        lyrics_dir: config.lyrics_dir.clone(),
+        lyrics_dir: libraries::lyrics_dir(config),
         audiobooks_dir: config.audiobooks_dir.clone(),
         ffmpeg_path: config.ffmpeg_path.clone(),
         waveforms: Arc::default(),
-        lrclib,
-        lyrics_reads: Arc::new(tokio::sync::Semaphore::new(2)),
-        lyrics_fetch: Arc::default(),
+        media_access: Arc::default(),
+        lyrics,
         metrics: config.metrics.enabled.then_some(config.metrics.listen),
         images: images(config),
         collages: start_collages(config, &db, &events, &stopping),

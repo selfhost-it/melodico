@@ -6,9 +6,12 @@
   import { m } from '../../paraglide/messages';
   import Section from '../../profile/Section.svelte';
   import PageState from '../../shell/PageState.svelte';
-  import HealthStatus from './HealthStatus.svelte';
+  import type { AccessChecks } from '../storage/access.svelte';
+  import MissingLyrics from './MissingLyrics.svelte';
+  import ScanActions from './ScanActions.svelte';
   import { reportHref } from './reports';
 
+  let { access }: { access?: AccessChecks } = $props();
   const summary = createQuery(() => ({
     queryKey: [...keys.health, 'summary'],
     queryFn: async ({ signal }) => body(await api.GET('/api/admin/library/health', { signal })),
@@ -17,8 +20,8 @@
 </script>
 
 <div class="summary">
-  <Section title={m.health_title()}>
-    <HealthStatus />
+  <Section title={m.health_title()} icon="activity">
+    {#snippet tools()}<ScanActions />{/snippet}
     <PageState
       loading={summary.isPending}
       error={summary.isError}
@@ -57,6 +60,7 @@
         </div>
       {/if}
     </PageState>
+    {#if access}<MissingLyrics {access} />{/if}
   </Section>
 </div>
 

@@ -3,7 +3,7 @@
   import { permissionLabels } from './labels';
   import { permissions, withPermission, type Rights } from './rights';
 
-  /** Admins have all six permissions. Their switches stay on. */
+  /** Admins have all permissions. Their switches stay on. */
   let { value, onchange }: { value: Rights; onchange: (rights: Rights) => void } = $props();
 
   const admin = $derived(value.role === 'admin');

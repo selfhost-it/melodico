@@ -35,6 +35,7 @@ test('the rights of a user change from the keyboard, then "Salva"', async ({
   await expect(page.getByText('Ascolta, vota, crea playlist e preferiti.')).toBeVisible();
 
   const detail = page.getByRole('region', { name, exact: true });
+  await expect(detail.getByRole('switch', { name: 'Modificare i metadati' })).toHaveCount(0);
   const quality = detail.getByRole('region', { name: 'Qualità massima in streaming' });
   const status = detail.getByRole('status');
   await expect(status).toHaveText('');

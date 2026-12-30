@@ -16,6 +16,7 @@ export async function openServerSettings(page: Page) {
   await nav.getByRole('button', { name: /Amministratore/ }).click();
   await page.getByRole('menuitem', { name: 'Impostazioni del server' }).click();
   await expect(page).toHaveURL('/settings/library');
+  await page.getByRole('tab', { name: 'Configurazione' }).click();
 }
 
 export async function visit(page: Page, empty = false) {
@@ -32,7 +33,7 @@ export async function visit(page: Page, empty = false) {
     expect(route.request().postDataJSON()).toEqual({ file });
     await route.fulfill({ status: 202, json: { job_id: 48 } });
   });
-  await page.goto('/settings/library');
+  await page.goto('/settings/configuration');
   await expect(open(page)).toBeVisible({ timeout: 15_000 });
 }
 

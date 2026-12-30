@@ -49,6 +49,9 @@ pub struct AlbumQuery {
     /// Only the favorite albums of the user.
     #[serde(default)]
     pub favorites: bool,
+    /// Group favorites before all other albums, keeping the sort within each group.
+    #[serde(default)]
+    pub favorites_first: bool,
     /// Only albums whose tracks the user rated this much on average, or more (1 to 5).
     pub min_rating: Option<u8>,
     pub cursor: Option<String>,
@@ -82,6 +85,11 @@ pub struct AlbumCard {
     pub track_rating: Option<f64>,
     /// A favorite of the user.
     pub favorite: bool,
+    /// With favorites first, the key for moving an album between groups after a heart
+    /// changes. Hex UTF-8 for text sorts, decimal for numbers. The id breaks ties.
+    #[sqlx(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group_key: Option<String>,
 }
 
 /// The plays and the average track rating of the user, per album. Without statistics SQLite reads
@@ -128,6 +136,14 @@ impl AlbumSort {
 fn select(q: &mut QueryBuilder<Sqlite>, user: i64, query: &AlbumQuery, order: Order) {
     q.push(SELECT).push_bind(user).push(RATINGS).push_bind(user);
     q.push(COLUMNS).push_bind(user).push(KEY);
+    if query.favorites_first {
+        if order.key == KeyType::Text {
+            q.push("hex(").push(order.expr).push(")");
+        } else {
+            q.push("CAST(").push(order.expr).push(" AS TEXT)");
+        }
+        q.push(" AS group_key, ");
+    }
     q.push(order.expr).push(FROM);
     if let Some(genre) = query.genre {
         q.push(" AND EXISTS (SELECT 1 FROM album_genres AS g WHERE g.album_id = al.id AND g.genre_id = ")
@@ -156,22 +172,43 @@ fn select(q: &mut QueryBuilder<Sqlite>, user: i64, query: &AlbumQuery, order: Or
 /// A page of the albums of `query`, for `user`.
 pub async fn list(db: &Db, user: i64, query: &AlbumQuery) -> Result<Page<AlbumCard>, Error> {
     let order = query.sort.order(query.order);
-    let after = query
-        .cursor
-        .as_deref()
-        .map(|c| order.after(c))
-        .transpose()?;
     let mut q = QueryBuilder::new("");
     select(&mut q, user, query, order);
-    if let Some(after) = &after {
-        order.push_after(&mut q, "al.id", after);
+    // Keep the group in the cursor itself. Looking up the last row's current favorite
+    // would skip or duplicate whole groups if the user changed it in the meantime.
+    if let Some(cursor) = &query.cursor {
+        if query.favorites_first {
+            if let Some(mark) = cursor.strip_prefix("f.") {
+                q.push(" AND (NOT favorite OR (favorite");
+                order.push_after(&mut q, "al.id", &order.after(mark)?);
+                q.push("))");
+            } else if let Some(mark) = cursor.strip_prefix("r.") {
+                q.push(" AND NOT favorite");
+                order.push_after(&mut q, "al.id", &order.after(mark)?);
+            } else {
+                return Err(Error::Invalid("expected a grouped album cursor"));
+            }
+        } else {
+            order.push_after(&mut q, "al.id", &order.after(cursor)?);
+        }
     }
-    // The count and the page at the same time, each on a read connection of its own.
-    let (total, page) = tokio::try_join!(
-        page::total(db, |q| select(q, user, query, order)),
-        order.page::<AlbumCard>(db, q, "al.id", page::limit(query.limit), 0),
-    )?;
-    let mut page = Page { total, ..page };
+    let limit = page::limit(query.limit);
+    if query.favorites_first {
+        q.push(" ORDER BY favorite DESC, ");
+        order.push_terms(&mut q, "al.id", limit);
+    } else {
+        order.push_sort(&mut q, "al.id", limit);
+    }
+    let (total, rows) =
+        tokio::try_join!(page::total(db, |q| select(q, user, query, order)), async {
+            q.build().fetch_all(db.read()).await.map_err(Error::from)
+        },)?;
+    let mut page = order.collect::<AlbumCard>(&rows, limit, total)?;
+    if query.favorites_first
+        && let (Some(next), Some(last)) = (&mut page.next, page.items.last())
+    {
+        next.insert_str(0, if last.favorite { "f." } else { "r." });
+    }
     for album in &mut page.items {
         album.ambient_color = album.dominant_color.as_deref().and_then(color::ambient_hex);
     }

@@ -139,6 +139,7 @@ pub fn table() -> Vec<Route> {
             images::artist,
         ),
     ];
+    table.extend(admin_user_routes());
     table.extend(admin_routes());
     table.extend(health::routes());
     table.extend(radio_routes());
@@ -147,8 +148,8 @@ pub fn table() -> Vec<Route> {
     table
 }
 
-/// The routes of the users, the settings, the backups and the export, for admins.
-fn admin_routes() -> Vec<Route> {
+/// User and device management for admins.
+fn admin_user_routes() -> Vec<Route> {
     use Method as M;
     use Requirement::Admin;
     vec![
@@ -189,8 +190,54 @@ fn admin_routes() -> Vec<Route> {
             Admin,
             devices::revoke_key_of_user,
         ),
+    ]
+}
+
+/// Settings, library, backup and export routes for admins.
+fn admin_routes() -> Vec<Route> {
+    use Method as M;
+    use Requirement::Admin;
+    vec![
         route(M::GET, "/admin/settings", Admin, settings::get),
+        route(M::GET, "/admin/library/issues", Admin, admin::issues::list),
+        route(
+            M::POST,
+            "/admin/library/issues/{id}",
+            Admin,
+            admin::issues::change,
+        ),
         route(M::PUT, "/admin/settings", Admin, settings::put),
+        route(
+            M::POST,
+            "/admin/library/transfer/preview",
+            Admin,
+            settings::preview::count,
+        )
+        .stream(),
+        route(
+            M::GET,
+            "/admin/library/access",
+            Admin,
+            admin::library_access::list,
+        ),
+        route(
+            M::POST,
+            "/admin/library/access/{library}",
+            Admin,
+            admin::library_access::check,
+        ),
+        route(
+            M::GET,
+            "/admin/library/albums/{id}/comparison",
+            Requirement::AdminIn(melodico_core::access::Library::Music),
+            admin::resolution::compare,
+        ),
+        route(
+            M::POST,
+            "/admin/library/albums/{id}/comparison",
+            Requirement::AdminIn(melodico_core::access::Library::Music),
+            admin::resolution::apply,
+        ),
         route(M::GET, "/admin/connections", Admin, connections::list),
         route(M::GET, "/admin/ai", Admin, ai::admin::get),
         route(

@@ -1,4 +1,4 @@
-import type { Query, QueryClient } from '@tanstack/svelte-query';
+import type { Query, QueryClient, QueryKey } from '@tanstack/svelte-query';
 import type { components } from './schema';
 import type { TracksQuery } from '../tracks/filters';
 import { cancelInitialBooks, invalidations, keys, type UserDataChange } from './queries';
@@ -52,6 +52,21 @@ export function scheduleTracks(client: QueryClient, change?: UserDataChange): Pr
 // profile refresh does not schedule a library refresh when it finishes.
 const checking = new WeakMap<QueryClient, symbol>();
 
+function issueData({ queryKey: key }: Query) {
+  return key[0] === keys.issues[0] && key[1] === keys.issues[1];
+}
+
+// Counters and details can be older than a change if their first read is still pending.
+// A job also refreshes counters, unless we are still checking this account's access.
+export function invalidateEvent(client: QueryClient, queryKey: QueryKey) {
+  if (queryKey !== keys.jobs && queryKey !== keys.issues)
+    return client.invalidateQueries({ queryKey });
+  if (checking.has(client))
+    return client.invalidateQueries({ queryKey, predicate: (query) => !issueData(query) });
+  cancelInitialBooks(client, keys.issues);
+  return client.invalidateQueries({ queryKey });
+}
+
 export function bookReadsAllowed(client: QueryClient) {
   const me = client.getQueryState<components['schemas']['Me']>(keys.me);
   return (
@@ -68,6 +83,15 @@ export function refreshHealth(client: QueryClient) {
   return client.invalidateQueries({ queryKey: keys.health });
 }
 
+// Only restart a first local read. The nested import key belongs to a pending POST.
+export function cancelInitialLyrics(client: QueryClient) {
+  void client.cancelQueries({
+    queryKey: [...keys.library, 'lyrics'],
+    predicate: (query) =>
+      query.queryKey.length === keys.library.length + 2 && query.state.data === undefined
+  });
+}
+
 /** One refresh for nearby events and the echo of a local edit. Other resources keep their policy. */
 export function refreshLibrary(client: QueryClient, change?: UserDataChange) {
   if (!change) {
@@ -79,11 +103,7 @@ export function refreshLibrary(client: QueryClient, change?: UserDataChange) {
     cancelInitialBooks(client, keys.playlists);
     // A scan may replace the audio while the first calculation is still running.
     cancelInitialBooks(client, [...keys.library, 'waveform']);
-    // Only restart a first local read. The nested import key belongs to a pending POST.
-    void client.cancelQueries({
-      queryKey: [...keys.library, 'lyrics'],
-      predicate: (query) => query.queryKey[3] !== 'import' && query.state.data === undefined
-    });
+    cancelInitialLyrics(client);
   }
   // A second event can arrive before /me. Resync will reconcile all book views on grant.
   const readBooks = bookReadsAllowed(client);
@@ -100,7 +120,7 @@ export function refreshLibrary(client: QueryClient, change?: UserDataChange) {
       if (!readBooks && queryKey === keys.audiobooks) return;
       if (!readBooks && queryKey === keys.library)
         return client.invalidateQueries({ queryKey, predicate: (query) => !bookData(query) });
-      return client.invalidateQueries({ queryKey });
+      return invalidateEvent(client, queryKey);
     })
   );
 }
@@ -137,6 +157,7 @@ export function resync(client: QueryClient, rightsChanged: boolean, resumeHealth
   const music = { predicate: trackData };
   const books = { predicate: bookData };
   const health = { predicate: (query: Query) => query.queryKey[0] === keys.health[0] };
+  const issues = { predicate: issueData };
   const cache = client.getQueryCache();
   const clear = (filters: typeof music, keepDetail = false) => {
     for (const query of cache.findAll(filters)) {
@@ -151,12 +172,17 @@ export function resync(client: QueryClient, rightsChanged: boolean, resumeHealth
   void client.cancelQueries(books);
   // Even a reconnect could have missed an admin demotion. Hide paths until /me resolves.
   clear(health);
+  clear(issues);
   if (rightsChanged) clear(music, true);
   const user = cache.find<components['schemas']['Me']>({ queryKey: keys.me });
   const previous = user?.state.data?.id;
   void client.invalidateQueries({
     predicate: (query) =>
-      query !== user && !trackData(query) && !bookData(query) && !health.predicate(query)
+      query !== user &&
+      !trackData(query) &&
+      !bookData(query) &&
+      !health.predicate(query) &&
+      !issueData(query)
   });
   // Check each library independently. A lost stream could have missed a revocation.
   const invalidated = client.invalidateQueries({ queryKey: keys.me });
@@ -180,6 +206,8 @@ export function resync(client: QueryClient, rightsChanged: boolean, resumeHealth
     if (!readBooks || accountChanged) clear(books);
     if (readBooks) void client.invalidateQueries(books, { cancelRefetch: false });
     const readMusic = !user || libraries.includes('music');
+    if (!accountChanged && user?.state.status === 'success' && user.state.data?.role === 'admin')
+      void invalidateEvent(client, keys.issues);
     if (readMusic && user?.state.data?.role === 'admin') {
       resumeHealth?.();
       void refreshHealth(client);

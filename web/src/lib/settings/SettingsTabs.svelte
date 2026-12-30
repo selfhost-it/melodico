@@ -4,6 +4,8 @@
   import type { Snippet } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import { m } from '../paraglide/messages';
+  import { countLabel, issueCounts } from './storage/issues';
+  import { meQuery } from '../shell/session';
   import { settingsHref, tabs, type Tab } from './tabs';
 
   let {
@@ -18,15 +20,19 @@
     children: Snippet;
   } = $props();
 
+  const me = meQuery();
+  const issues = issueCounts(() => me.data);
   const labels = $derived({
     preferences: m.profile_preferences(),
     library: m.settings_manage_library(),
+    configuration: m.settings_configuration(),
     users: m.page_users(),
     services: m.settings_services()
   });
   const icons = {
     preferences: 'user',
     library: 'server',
+    configuration: 'sliders',
     users: 'users',
     services: 'sparkles'
   } as const;
@@ -63,7 +69,10 @@
     {#each tabs as item (item)}
       <Tabs.Trigger value={item} data-tab={item}>
         <Icon name={icons[item]} size={18} />{labels[item]}
-        {#if item === 'users' && count !== undefined}
+        {#if item === 'library' && issues.data?.open}
+          <span class="count problems" aria-hidden="true">{issues.data.open}</span>
+          <span class="visually-hidden">{countLabel(issues.data.open)}</span>
+        {:else if item === 'users' && count !== undefined}
           <span class="count">{count}</span>
         {:else if item === 'services' && warning}
           <span class="warning"><span class="visually-hidden">{m.settings_attention()}</span></span>
@@ -130,6 +139,10 @@
     color: var(--text-3);
     font-size: var(--font-size-sm);
     border-radius: var(--radius-full);
+  }
+  .problems {
+    color: var(--danger-text);
+    background: var(--danger-bg);
   }
   .warning {
     width: 8px;

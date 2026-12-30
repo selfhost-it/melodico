@@ -4,6 +4,13 @@ The image service resizes the images of the library and keeps them in a cache on
 code is in `crates/melodico-media/src/images.rs` and `crates/melodico-server/src/images.rs`. The cover of
 each album is chosen by the scan: [scan.md](scan.md), "Covers".
 
+A new server needs only the album folder to recover a [published cover](deezer.md#saving-the-selected-cover-beside-the-music).
+The scanner computes the hash and dominant color from the local image. The first web or
+Subsonic request builds the requested size in the local cache, without a provider lookup.
+A changed image gets a new hash at the next scan even if no audio changed.
+After a database restore without the Deezer archive, web and Subsonic can serve the
+album's `cover.jpg` when its hash matches the selected image in the database.
+
 ## Endpoint
 
 `GET /api/images/album/{id}?size=<size>&v=<hash>`, for a user with the Music library:
@@ -21,21 +28,23 @@ each album is chosen by the scan: [scan.md](scan.md), "Covers".
   (its SHA-256 differs from `cover_hash`). Already cached sizes can still be served under the old
   hash. The next scan of the folder selects the cover again.
 
-`GET /api/images/artist/{id}?size=<size>&v=<image>` serves the picture of an artist the same way:
-`deezer/artists/<image_ref>.jpg` in the [Deezer archive](deezer.md#local-archive), whose SHA-256 is the
-hash of the `ETag` and of the cache. `v` is the `image` of the artist in the
-[library API](library-api.md#artists), its `image_ref`: the archive never changes a saved picture, so
-with it the response is immutable and the browser asks again for none. 404 while the artist has none
-(`image` null): the web app shows the initials of the name.
+`GET /api/images/artist/{id}?size=<size>&v=<image>` serves the main artist picture.
+Use the opaque `image` from the [library API](library-api.md#artists) for immutable responses.
+A numeric reference selects `deezer/artists/<image_ref>.jpg` in the
+[Deezer archive](deezer.md#local-archive). A local reference selects a matching
+`artist.jpg` from a main album of this artist. An identical copy can also replace a
+missing archive file when the selected hash is known. The server verifies local bytes
+against their SHA-256 before resizing. Both REST and Subsonic work offline. A missing
+picture yields 404 and the web app shows the artist's initials.
 
 `GET /api/deezer/albums/{id}/cover?size=<size>` serves the cover of an album that a Deezer search found
-([deezer.md](deezer.md#search)) the same way, for users with `edit_metadata`: `covers/<id>.jpg`
+([deezer.md](deezer.md#search)) the same way, for admins with Music access: `covers/<id>.jpg`
 of the Deezer archive, downloaded once and then read from the disk, always immutable. 404 for an album
 that no search read (the route never asks Deezer for an album) or that has no cover.
 `GET /api/deezer/artists/{id}/picture?size=<size>` does the same for the picture of an artist that a
 Deezer search found ("Cerca artista", [deezer.md](deezer.md#artist-pictures)): `artists/<id>.jpg`.
 `GET /api/openlibrary/covers/{id}?size=<size>` retrieves an [Open Library](openlibrary.md) result cover
-for users with Audiobooks and `edit_metadata`. It serves immutable WebP from the local archive,
+for admins with Audiobooks access. It serves immutable WebP from the local archive,
 downloading the original once. Missing covers return 404.
 
 The same service serves JPEG images to the apps: the covers and the pictures of the artists of
@@ -69,7 +78,7 @@ Open Library, and removing one leaves the archive intact.
   much memory. A scan takes at most 3 of them, so a request never waits behind a scan alone.
 - At most 4 images that the cache lacks are made at once, each from the load of its source to its file in
   the cache; the other requests wait without a source in memory. An image in the cache never waits. The
-  hash of an artist picture or of an image of a Deezer search is computed before, in pieces of 64 KiB.
+  hash of an archived artist picture or of an image of a Deezer search is computed before, in pieces of 64 KiB.
 
 ## Dominant color
 

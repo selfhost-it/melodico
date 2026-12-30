@@ -180,12 +180,14 @@ impl TestApp {
         let audiobooks_dir = launch
             .audiobooks
             .then(|| data_dir.path().join("audiobooks"));
-        let (jobs, stopping) = launch::jobs(
+        let (jobs, stopping, lyrics) = launch::jobs(
             &db,
             &events,
             data_dir.path(),
             &music_dir,
             audiobooks_dir.as_deref(),
+            launch.lyrics_dir.as_deref(),
+            launch.lrclib,
         )
         .await;
         let limits = Limits::default();
@@ -208,13 +210,12 @@ impl TestApp {
             jobs: jobs.clone(),
             data_dir: data_dir.path().to_path_buf(),
             music_dir: Some(data_dir.path().join("music")),
+            media_access: Arc::default(),
             lyrics_dir: launch.lyrics_dir,
             audiobooks_dir,
             ffmpeg_path: "ffmpeg".into(),
             waveforms: Arc::default(),
-            lrclib: Arc::new(melodico_providers::lrclib::Lrclib::at(launch.lrclib).unwrap()),
-            lyrics_reads: Arc::new(tokio::sync::Semaphore::new(2)),
-            lyrics_fetch: Arc::default(),
+            lyrics,
             metrics: None,
             images: Arc::new(Images::new(data_dir.path(), 1 << 20)),
             collages: Collages::start(

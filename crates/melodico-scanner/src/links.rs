@@ -14,6 +14,10 @@ use crate::credits::{Credits, norm};
 pub struct Ids(HashMap<String, i64>);
 
 impl Ids {
+    pub(crate) fn bind_artist(&mut self, name: &str, id: i64) {
+        self.0.insert(norm(name), id);
+    }
+
     /// Forgets the ids of deleted rows.
     pub fn forget(&mut self, ids: &BTreeSet<i64>) {
         self.0.retain(|_, id| !ids.contains(id));
@@ -93,6 +97,28 @@ pub async fn set_artists(
     credits: &Credits,
     touched: &mut BTreeSet<i64>,
 ) -> sqlx::Result<()> {
+    set_credits(
+        db,
+        ids,
+        track,
+        new,
+        credits.main.as_slice(),
+        &credits.guests,
+        touched,
+    )
+    .await
+}
+
+/// A portable document may carry several primary artists, followed by separate guest credits.
+pub(crate) async fn set_credits(
+    db: &mut SqliteConnection,
+    ids: &mut Ids,
+    track: i64,
+    new: bool,
+    primary: &[String],
+    featured: &[String],
+    touched: &mut BTreeSet<i64>,
+) -> sqlx::Result<()> {
     if !new {
         let old = sqlx::query_scalar!(
             "DELETE FROM track_artists WHERE track_id = ? RETURNING artist_id",
@@ -102,8 +128,8 @@ pub async fn set_artists(
         .await?;
         touched.extend(old);
     }
-    let main = credits.main.iter().map(|name| (name, "primary"));
-    let guests = credits.guests.iter().map(|name| (name, "featured"));
+    let main = primary.iter().map(|name| (name, "primary"));
+    let guests = featured.iter().map(|name| (name, "featured"));
     for (position, (name, role)) in (0_i64..).zip(main.chain(guests)) {
         let id = artist(db, ids, name).await?;
         sqlx::query!(

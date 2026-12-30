@@ -62,7 +62,7 @@ in
   # that are set. Evaluation and a grep, no VM.
   module-folders =
     let
-      toml =
+      service =
         folders:
         let
           inherit
@@ -77,11 +77,52 @@ in
             config
             ;
         in
-        # ExecStart is "<melodico> --config <melodico.toml> serve".
-        pkgs.lib.elemAt (pkgs.lib.splitString " " config.systemd.services.melodico.serviceConfig.ExecStart) 2;
+        config.systemd.services.melodico.serviceConfig;
+      # ExecStart is "<melodico> --config <melodico.toml> serve".
+      toml = folders: pkgs.lib.elemAt (pkgs.lib.splitString " " (service folders).ExecStart) 2;
       music = "/srv/music";
       audiobooks = "/srv/audiobooks";
+      folders = {
+        musicDir = music;
+        audiobooksDir = audiobooks;
+      };
+      defaults = service folders;
+      selected = folders // {
+        dataDir = "/srv/data";
+        writableLibraries = [ "music" ];
+      };
+      writeMusic = service selected;
+      writeBooks = service (folders // { writableLibraries = [ "audiobooks" ]; });
+      rejected =
+        options:
+        !(builtins.tryEval (builtins.deepSeq (service (selected // options)).ReadWritePaths true)).success;
     in
+    assert
+      defaults.ReadOnlyPaths == [
+        "-${music}"
+        "-${audiobooks}"
+      ];
+    assert defaults.ReadWritePaths == [ ];
+    assert writeMusic.ProtectSystem == "strict";
+    assert writeMusic.ReadOnlyPaths == [ "-${audiobooks}" ];
+    assert
+      writeMusic.ReadWritePaths == [
+        "/srv/data"
+        "-${music}"
+      ];
+    assert writeBooks.ReadOnlyPaths == [ "-${music}" ];
+    assert writeBooks.ReadWritePaths == [ "-${audiobooks}" ];
+    assert
+      (service (selected // { musicDir = "/srv/My Music%a"; })).ReadWritePaths == [
+        "/srv/data"
+        (builtins.toJSON "-/srv/My Music%%a")
+      ];
+    assert rejected { writableLibraries = [ "unknown" ]; };
+    assert rejected { musicDir = null; };
+    assert rejected { musicDir = "/"; };
+    assert rejected { musicDir = "/srv/../"; };
+    assert rejected { musicDir = "/srv/data/downloads"; };
+    assert rejected { musicDir = "/srv/audiobooks"; };
     pkgs.runCommand "module-folders" { } ''
       check() {
         keys=$(grep -o '^[a-z_]*_dir' "$1" | sort | tr '\n' ' ')
@@ -89,12 +130,7 @@ in
       }
       check ${toml { musicDir = music; }} "data_dir music_dir "
       check ${toml { audiobooksDir = audiobooks; }} "audiobooks_dir data_dir "
-      check ${
-        toml {
-          musicDir = music;
-          audiobooksDir = audiobooks;
-        }
-      } "audiobooks_dir data_dir music_dir "
+      check ${toml folders} "audiobooks_dir data_dir music_dir "
       touch $out
     '';
 }

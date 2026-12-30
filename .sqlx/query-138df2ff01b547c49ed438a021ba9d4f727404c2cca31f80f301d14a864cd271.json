@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT a.id AS \"id!\", f.path, d.album_id AS \"known?: i64\", d.stamp AS \"stamp?\"\n           FROM albums a JOIN folders f ON a.folder_id = f.id\n           LEFT JOIN album_documents d INDEXED BY album_stamps ON a.id = d.album_id\n           WHERE a.track_count > 0 AND a.id IN (\n             SELECT al.id FROM json_each(?1) p CROSS JOIN folders dir ON dir.path = p.value\n             CROSS JOIN albums al ON al.folder_id = dir.id\n             UNION ALL\n             SELECT album_id FROM album_documents WHERE ?2 IS NULL\n             UNION ALL\n             SELECT al.id FROM json_each(?2) p CROSS JOIN folders dir\n             CROSS JOIN albums al ON al.folder_id = dir.id\n             CROSS JOIN album_documents doc ON doc.album_id = al.id\n             WHERE dir.path = p.value OR (dir.path >= p.value || '/' AND dir.path < p.value || '0')\n             UNION ALL\n             SELECT album_id FROM album_documents WHERE album_id IN (SELECT value FROM json_each(?3))\n           )",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "path",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "folders",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "known?: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "album_documents",
+            "name": "album_id"
+          }
+        }
+      },
+      {
+        "name": "stamp?",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "album_documents",
+            "name": "stamp"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "138df2ff01b547c49ed438a021ba9d4f727404c2cca31f80f301d14a864cd271"
+}

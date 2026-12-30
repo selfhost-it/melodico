@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { Switch } from 'bits-ui';
 
   /** An on/off setting with its label and an optional description. */
@@ -6,8 +7,15 @@
     checked = $bindable(false),
     label,
     description,
+    note,
     disabled = false
-  }: { checked?: boolean; label: string; description?: string; disabled?: boolean } = $props();
+  }: {
+    checked?: boolean;
+    label: string;
+    description?: string;
+    note?: Snippet;
+    disabled?: boolean;
+  } = $props();
 
   const id = $props.id();
 </script>
@@ -16,6 +24,7 @@
   <span class="text">
     <label for={id}>{label}</label>
     {#if description}<span id="{id}-description" class="description">{description}</span>{/if}
+    {#if note}<span class="description">{@render note()}</span>{/if}
   </span>
   <Switch.Root
     {id}

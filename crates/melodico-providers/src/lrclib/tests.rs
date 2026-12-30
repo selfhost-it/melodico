@@ -68,3 +68,22 @@ async fn redirects_oversize_and_invalid_json_are_not_misses() {
         assert!(client(&server).lookup("A", "B", None, 1).await.is_err());
     }
 }
+
+#[tokio::test]
+async fn service_unavailable_with_http_date_defers_the_whole_client() {
+    let server = MockServer::start().await;
+    let date = httpdate::fmt_http_date(SystemTime::now() + Duration::from_secs(90));
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(503).insert_header("Retry-After", date.as_str()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let api = client(&server);
+    for title in ["first", "second"] {
+        let Err(Unavailable::Retry(until)) = api.lookup("test", title, None, 1).await else {
+            panic!("expected Retry-After");
+        };
+        assert_eq!(api.ready_at().await, until);
+        assert!(until > Instant::now() + Duration::from_secs(60));
+    }
+}

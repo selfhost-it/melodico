@@ -192,14 +192,24 @@ async fn deezer_unreachable_is_a_502_and_bad_input_is_refused() {
 }
 
 #[tokio::test]
-async fn a_user_without_the_permission_cannot_search() {
-    let server = MockServer::start().await;
+async fn a_legacy_editor_cannot_search_after_demotion() {
+    let server = deezer().await;
     let app = TestApp::start_deezer(server.uri().parse().unwrap()).await;
     load(&app.db).await;
-    let (_, user) = app.user("bruno", "user").await;
+    let (id, user) = app.user("bruno", "admin").await;
+    sqlx::query(
+        r#"UPDATE users SET role='user', perm_overrides='{"edit_metadata":true}' WHERE id=?"#,
+    )
+    .bind(id)
+    .execute(app.db.write())
+    .await
+    .unwrap();
     let (status, body) = search(&app, &user, 1, json!({})).await;
     assert_eq!(
         (status, body["error"]["code"].as_str()),
-        (403, Some("forbidden_permission"))
+        (403, Some("forbidden"))
     );
+    assert!(server.received_requests().await.unwrap().is_empty());
+    assert!(!app.data_dir().join("deezer/covers/2.jpg").exists());
+    app.stop().await;
 }

@@ -10,7 +10,7 @@ test('Back restores the scroll position and Tab keeps controls below the pinned 
 }) => {
   await signIn(page);
   await page.setViewportSize({ width: 1024, height: 620 });
-  await page.goto('/settings/library');
+  await page.goto('/settings/configuration');
   const backup = page.getByRole('region', { name: 'Backup' });
   await expect(backup).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 600));

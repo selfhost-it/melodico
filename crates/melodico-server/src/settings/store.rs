@@ -36,6 +36,15 @@ pub(super) async fn load(db: &Db) -> Result<Settings, ApiError> {
         // Only a value written by hand makes the catalog daily: the page shows the default day.
         Schedule::Daily(_) => Weekday::Sunday,
     };
+    let mut tx = db.read().begin().await.map_err(ApiError::internal)?;
+    let mode = melodico_core::settings::value_on(&mut tx, super::LYRICS_MODE)
+        .await
+        .map(super::mode)
+        .map_err(ApiError::internal)?;
+    let storage = melodico_core::settings::storage::load(&mut tx)
+        .await
+        .map_err(ApiError::internal)?;
+    tx.commit().await.map_err(ApiError::internal)?;
     Ok(Settings {
         library: Library {
             scan_time: when(db, SCAN).await.0,
@@ -52,7 +61,8 @@ pub(super) async fn load(db: &Db) -> Result<Settings, ApiError> {
         openlibrary: OpenLibrary {
             enabled: openlibrary::enabled(db).await,
         },
-        lyrics: super::lyrics(db).await?,
+        lyrics: super::LyricsSettings { mode },
+        storage,
         radio: Radio {
             weekday: day_of(radio_day),
             time: radio_time,
@@ -112,7 +122,7 @@ pub(super) fn values(change: &Change) -> Result<Vec<(&'static str, String)>, Str
         values.push((openlibrary::ENABLED_KEY, provider.enabled.to_string()));
     }
     if let Some(lyrics) = &change.lyrics {
-        values.push((super::LYRICS, json!(lyrics).to_string()));
+        values.push((super::LYRICS_MODE, json!(lyrics.mode).to_string()));
     }
     if let Some(radio) = &change.radio {
         let time = valid_time(&radio.time, "radio.time")?;

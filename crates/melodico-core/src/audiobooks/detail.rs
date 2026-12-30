@@ -53,7 +53,33 @@ pub async fn detail(db: &Db, user: i64, id: i64) -> Result<AudiobookDetail, Erro
          JOIN audiobooks b ON b.id=i.book_id
          LEFT JOIN book_editions e ON e.id=i.edition_id WHERE i.book_id=?"
     ).bind(id).fetch_optional(&mut *tx).await?;
+    let publication = sqlx::query_scalar::<_, sqlx::types::Json<serde_json::Value>>(
+        "SELECT json_extract(state,'$.visible.audiobook') FROM book_documents WHERE book_id=?",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .map(|fields| {
+        let text = |key: &str| fields[key]["value"].as_str().map(str::to_owned);
+        let names = |key: &str| {
+            fields[key]["value"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        };
+        super::model::AudiobookPublication {
+            work_id: text("openLibraryWork"),
+            edition_id: text("openLibraryEdition"),
+            publishers: names("publishers"),
+            isbn: names("isbn"),
+            languages: names("languages"),
+            genres: names("genres"),
+        }
+    });
     Ok(AudiobookDetail {
+        publication,
         import,
         book,
         folder,

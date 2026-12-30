@@ -12,6 +12,18 @@ pub(super) fn routes() -> Vec<Route> {
     vec![
         route(
             Method::GET,
+            "/admin/library/transfer",
+            music,
+            crate::admin::transfer::status,
+        ),
+        route(
+            Method::POST,
+            "/admin/library/transfer",
+            music,
+            crate::admin::transfer::control,
+        ),
+        route(
+            Method::GET,
             "/admin/library/health/incomplete",
             music,
             crate::admin::incomplete::page,

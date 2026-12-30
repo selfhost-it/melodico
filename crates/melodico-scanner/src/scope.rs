@@ -56,6 +56,40 @@ impl Scope {
     pub fn is_full(&self) -> bool {
         *self == Scope::Full
     }
+
+    /// Resolve watcher paths once through the folder index. A disc or a
+    /// single sidecar can also refer to its enclosing album, but never to
+    /// unrelated albums below that parent. None means the entire library.
+    pub(crate) async fn album_ids(
+        &self,
+        db: &melodico_core::db::Db,
+        include_parent: impl Fn(&str) -> bool,
+    ) -> sqlx::Result<Option<String>> {
+        let (Self::Partial(paths), Some(folders)) = (self, self.folders_json()) else {
+            return Ok(None);
+        };
+        let parents: Vec<_> = paths
+            .iter()
+            .filter(|p| include_parent(p))
+            .map(|p| crate::write::dir_of(p))
+            .collect();
+        let parents = sqlx::types::Json(parents);
+        sqlx::query_scalar!(
+            r#"SELECT json_group_array(id) AS "ids!: String" FROM (
+                SELECT a.id FROM json_each(?) p CROSS JOIN folders d
+                CROSS JOIN albums a ON a.folder_id=d.id
+                WHERE d.path=p.value OR (d.path>=p.value||'/' AND d.path<p.value||'0')
+                UNION
+                SELECT a.id FROM json_each(?) p CROSS JOIN folders d ON d.path=p.value
+                CROSS JOIN albums a ON a.folder_id=d.id
+            )"#,
+            folders,
+            parents
+        )
+        .fetch_one(db.read())
+        .await
+        .map(Some)
+    }
 }
 
 #[cfg(test)]

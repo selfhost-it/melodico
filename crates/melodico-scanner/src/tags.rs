@@ -35,6 +35,9 @@ const VALUES_MAX: usize = 64;
 /// artists and genres are split later.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Tags {
+    /// Index only the type of embedded lyrics, never the text itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub embedded_lyrics: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     /// The values of `ARTISTS`, else those of `ARTIST`: the main artist first.
@@ -44,6 +47,12 @@ pub struct Tags {
     pub album_artists: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub album: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub barcode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub isrc: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub track: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -177,7 +186,7 @@ fn read_file(path: &Path) -> Result<Read, (Category, String)> {
         })
         .map_err(|e| (classify(&e), e.to_string()))?;
     let tag = file.primary_tag().or_else(|| file.first_tag());
-    let tags = tag.map_or_default(normalize);
+    let mut tags = tag.map_or_default(normalize);
     let mut audio = audio(file.file_type(), file.properties());
     if audio.duration_ms <= 0 || audio.sample_rate.is_none() || audio.channels.is_none() {
         match probe(path) {
@@ -188,6 +197,13 @@ fn read_file(path: &Path) -> Result<Read, (Category, String)> {
     if audio.duration_ms <= 0 {
         return Err((Category::Format, "no duration".to_owned()));
     }
+    tags.embedded_lyrics = crate::lyrics::from_tags(file).first().map(|line| {
+        if line.start.is_some() {
+            "synced"
+        } else {
+            "plain"
+        }
+    });
     let title = tags.title.clone().unwrap_or_else(|| title_from_name(path));
     Ok(Read { tags, audio, title })
 }
@@ -221,10 +237,14 @@ fn normalize(tag: &Tag) -> Tags {
     let compilation =
         text(ItemKey::FlagCompilation).is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
     Tags {
+        embedded_lyrics: None,
         title: text(ItemKey::TrackTitle),
         artists,
         album_artists: texts(ItemKey::AlbumArtist),
         album: text(ItemKey::AlbumTitle),
+        label: text(ItemKey::Label).or_else(|| text(ItemKey::Publisher)),
+        barcode: text(ItemKey::Barcode),
+        isrc: text(ItemKey::Isrc),
         track,
         track_total,
         disc,

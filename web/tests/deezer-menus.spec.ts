@@ -15,7 +15,7 @@ async function open(
   page: Page,
   browserName: string,
   view: 'grid' | 'list',
-  role: 'admin' | 'listener' = 'admin'
+  role: 'admin' | 'user' | 'listener' = 'admin'
 ): Promise<Album> {
   await newUser(page, `deezer-menus-${browserName}`, role);
   const answer = await page.request.get('/api/albums?limit=1&sort=added');
@@ -164,6 +164,7 @@ test.describe('on a phone', () => {
 
 for (const [who, role, on] of [
   ['with Deezer off', 'admin', false],
+  ['for a user', 'user', true],
   ['for a listener', 'listener', true]
 ] as const) {
   test(`${who} the menu of an album has no "Cerca metadati"`, async ({ page, browserName }) => {

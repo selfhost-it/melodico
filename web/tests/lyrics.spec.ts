@@ -35,11 +35,34 @@ test('a local file reaches the player without an online import', async ({ page, 
   await tab(page).click();
   const full = panel(page);
   await expect(full.getByText('From the file next to the track')).toBeVisible();
+  await expect(full.getByText(/Online lyrics search is off/)).toHaveCount(0);
   const second = full.getByRole('button', { name: 'Second marker' });
   await second.click();
   await expect(second).toHaveAttribute('aria-current', 'true');
   expect(calls).toEqual(['GET']);
 });
+
+for (const [status, message] of [
+  ['instrumental', 'Instrumental track'],
+  ['missing', 'LRCLIB has no lyrics for this track']
+]) {
+  test(
+    'a cached ' + status + ' result takes precedence over disabled lookups',
+    async ({ page, browserName }) => {
+      const ids = await listener(page, 'lyrics-cached', browserName);
+      await saveQueue(page, ids);
+      await page.route(endpoint, (route) =>
+        route.fulfill({ json: { ...empty, source: 'lrclib', status } })
+      );
+      await page.goto('/albums');
+      await open(page);
+      await tab(page).click();
+      await expect(panel(page).getByText(message)).toBeVisible();
+      await expect(panel(page).getByText(/Online lyrics search is off/)).toHaveCount(0);
+      await checkA11y(page);
+    }
+  );
+}
 
 test('a real play triggers automatic import once even with the music panel closed', async ({
   page,
@@ -183,6 +206,7 @@ test('an unreadable local file retries offline', async ({ page, browserName }) =
   await open(page);
   await tab(page).click();
   await expect(panel(page).getByText('Could not load lyrics')).toBeVisible();
+  await expect(panel(page).getByText(/Online lyrics search is off/)).toHaveCount(0);
   await panel(page).getByRole('button', { name: 'Try again' }).click();
   await expect(panel(page).getByText('Line 0', { exact: true })).toBeVisible();
   expect(calls).toEqual(['GET', 'GET']);
@@ -211,8 +235,10 @@ test('manual import only on request, retry and negative cache', async ({ page, b
   expect(calls).toEqual(['GET']);
   await search.click();
   await expect(panel(page).getByText('LRCLIB is not responding')).toBeVisible();
+  await expect(panel(page).getByText(/Online lyrics search is off/)).toHaveCount(0);
   await panel(page).getByRole('button', { name: 'Try again' }).click();
   await expect(panel(page).getByText('LRCLIB has no lyrics for this track')).toBeVisible();
+  await expect(panel(page).getByText(/Online lyrics search is off/)).toHaveCount(0);
   await expect(search).toHaveCount(0);
   expect(calls).toEqual(['GET', 'POST', 'POST']);
   await checkA11y(page);
@@ -220,6 +246,7 @@ test('manual import only on request, retry and negative cache', async ({ page, b
 
 test.describe('compact panel', () => {
   test.use({ locale: 'it-IT', viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+
   test('plain lyrics stay readable and remember the scroll position for this track', async ({
     page,
     browserName

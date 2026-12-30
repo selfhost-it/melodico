@@ -173,6 +173,7 @@ async fn an_admin_changes_the_rights_and_they_apply_at_once() {
     // The number 320 is a wrong value too, not broken JSON.
     for body in [
         json!({ "role": "owner" }),
+        json!({ "overrides": { "edit_metadata": true } }),
         json!({ "color": "red" }),
         json!({ "max_quality": 320 }),
     ] {

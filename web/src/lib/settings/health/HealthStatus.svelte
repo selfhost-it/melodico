@@ -5,8 +5,17 @@
   import { lastScan, scanWarnings, warningReason } from '../../shell/scan';
   import { scanQuery } from '../../shell/session';
 
+  let { summary = false }: { summary?: boolean } = $props();
   const scan = scanQuery();
-  const stopped = $derived(scanWarnings(scan.data).find((item) => item.library === 'music'));
+  // A later probe can retire an alert, but only another full scan replaces the result.
+  const history = $derived(summary ? scanWarnings(scan.data, false) : []);
+  const warnings = $derived(
+    scanWarnings(scan.data).filter((item) =>
+      summary
+        ? !history.some((old) => old.library === item.library && old.jobId === item.jobId)
+        : item.library === 'music'
+    )
+  );
 </script>
 
 <div class="status">
@@ -14,10 +23,20 @@
     <span role="alert">{m.health_status_unavailable()}</span>
     <Button variant="ghost" icon="refresh" onclick={() => scan.refetch()}>{m.state_retry()}</Button>
   {:else if scan.data}
-    <p>{lastScan(scan.data)}</p>
-    {#if stopped}
-      <p class="warning">{warningReason(stopped)}. {m.health_protected()}</p>
-    {/if}
+    <p>
+      {lastScan(scan.data)}{#each history as warning (warning.library)}
+        <br /><span>{warningReason(warning)}</span>
+      {/each}
+    </p>
+    {#each warnings as warning (warning.library)}
+      <p class="warning">
+        <span>
+          {summary
+            ? m.health_active_warning({ reason: warningReason(warning) })
+            : warningReason(warning)}
+        </span>{#if warning.library === 'music'}. {m.health_protected()}{/if}
+      </p>
+    {/each}
     {#if scan.data.running || live.jobs.scan}
       <p>{scan.data.running?.partial ? m.health_partial_running() : m.scan_running()}</p>
     {:else if scan.data.last?.partial}

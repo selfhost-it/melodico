@@ -155,8 +155,14 @@ impl Order {
     /// Adds the sort, ties by `id`, and the limit of a page of `limit` items: one more, to tell
     /// whether a next page exists.
     pub fn push_sort(self, q: &mut QueryBuilder<Sqlite>, id: &'static str, limit: u16) {
+        q.push(" ORDER BY ");
+        self.push_terms(q, id, limit);
+    }
+
+    /// The sort and limit, also used after a leading grouping column on Albums.
+    pub(super) fn push_terms(self, q: &mut QueryBuilder<Sqlite>, id: &'static str, limit: u16) {
         let dir = if self.desc { " DESC" } else { " ASC" };
-        q.push(" ORDER BY ").push(self.expr).push(dir);
+        q.push(self.expr).push(dir);
         q.push(", ").push(id).push(dir);
         q.push(" LIMIT ").push_bind(i64::from(limit) + 1);
     }

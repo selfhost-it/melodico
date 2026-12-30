@@ -15,17 +15,35 @@ export function refreshRequest(previous: NonNullable<AudiobookDetail['import']>)
   };
 }
 
+export async function undoBook(id: number, revision: string) {
+  await api.DELETE('/api/audiobooks/{id}/openlibrary/import', {
+    params: { path: { id } },
+    body: { revision }
+  });
+  refreshBooks();
+}
+
+function refreshBooks() {
+  cancelInitialBooks(queryClient);
+  for (const queryKey of invalidations['library.changed'])
+    void queryClient.invalidateQueries({ queryKey });
+}
+
 export async function importBook(id: number, body: ImportRequest) {
   const { data } = await api.POST('/api/audiobooks/{id}/openlibrary/import', {
     params: { path: { id } },
     body
   });
-  // The library prefix includes the catalogue and every book detail.
-  cancelInitialBooks(queryClient);
-  for (const queryKey of invalidations['library.changed'])
-    void queryClient.invalidateQueries({ queryKey });
+  refreshBooks();
 
   if (!data) return;
+  return { revision: data.revision, message: message(data, body) };
+}
+
+function message(
+  data: { cover_failed: boolean; cover: boolean; title: string },
+  body: ImportRequest
+) {
   if (data.cover_failed) return m.openlibrary_cover_failed();
   if (body.refresh) return m.openlibrary_refreshed();
   return data.cover

@@ -1,0 +1,63 @@
+{
+  "format": "melodico",
+  "schemaVersion": 2,
+  "type": "album",
+  "album": {
+    "title": {
+      "value": "Voci di città",
+      "source": "tags"
+    },
+    "compilation": {
+      "value": true,
+      "source": "tags"
+    }
+  },
+  "tracks": [
+    {
+      "path": "01.flac",
+      "fingerprint": "12345:00000000000000000000000000000001",
+      "disc": {
+        "value": 1,
+        "source": "tags"
+      },
+      "number": {
+        "value": 1,
+        "source": "tags"
+      },
+      "title": {
+        "value": "Finestra",
+        "source": "tags"
+      },
+      "durationMs": 185000,
+      "artists": {
+        "value": [
+          "Carta blu"
+        ],
+        "source": "tags"
+      }
+    },
+    {
+      "path": "02.flac",
+      "fingerprint": "12345:00000000000000000000000000000002",
+      "disc": {
+        "value": 1,
+        "source": "tags"
+      },
+      "number": {
+        "value": 2,
+        "source": "tags"
+      },
+      "title": {
+        "value": "Północ",
+        "source": "tags"
+      },
+      "durationMs": 185000,
+      "artists": {
+        "value": [
+          "Złoty las"
+        ],
+        "source": "tags"
+      }
+    }
+  ]
+}

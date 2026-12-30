@@ -6,6 +6,7 @@
   import { DropdownMenu } from 'bits-ui';
   import Icon from '../components/Icon.svelte';
   import { m } from '../paraglide/messages';
+  import { countLabel, issueCounts } from '../settings/storage/issues';
   import { settingsRoute } from '../settings/tabs';
   import { scanView, serverLine } from './scan';
   import { scanQuery, signOut, type Me } from './session';
@@ -17,11 +18,19 @@
   const initial = $derived(me.display_name.trim().charAt(0).toUpperCase() || '?');
   const statusId = $props.id();
   const scan = scanQuery();
+  const issues = issueCounts(() => me);
+  const pending = $derived(me.role === 'admin' ? (issues.data?.open ?? 0) : 0);
   const tab = $derived(
     page.route.id === '/(app)/settings/[...section]'
       ? settingsRoute(page.params.section ?? '', me.role === 'admin').tab
       : undefined
   );
+
+  function openLibrary() {
+    const link = resolve('/(app)/settings/[...section]', { section: 'library' });
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- link resolves the settings section before appending the anchor
+    return goto(pending ? link + '#sync-problems' : link);
+  }
 
   function openPreferences() {
     return goto(resolve('/(app)/settings/[...section]', { section: 'preferences' }));
@@ -30,9 +39,18 @@
 
 <DropdownMenu.Root>
   <DropdownMenu.Trigger class="user-button" title={collapsed ? me.display_name : undefined}>
-    <span class="avatar" aria-hidden="true">{initial}</span>
+    <span class="avatar" aria-hidden="true">
+      {initial}
+      {#if collapsed && pending}<span class="dot"></span>{/if}
+    </span>
     <span class={collapsed ? 'visually-hidden' : 'who'}>
-      <span class="name">{me.display_name}</span>
+      <span class="account-name">
+        <span class="name">{me.display_name}</span>
+        {#if pending}
+          {#if !collapsed}<span class="dot" aria-hidden="true"></span>{/if}
+          <span class="visually-hidden">{m.sync_dot()}</span>
+        {/if}
+      </span>
       <span class="role">{roles[me.role]()}</span>
     </span>
     {#if !collapsed}<Icon name="chevrons-up-down" size={16} />{/if}
@@ -74,9 +92,14 @@
           <DropdownMenu.Item
             class="menu-item"
             aria-current={tab && tab !== 'preferences' ? 'page' : undefined}
-            onSelect={() => goto(resolve('/(app)/settings/[...section]', { section: 'library' }))}
+            onSelect={openLibrary}
           >
-            <Icon name="settings" size={18} />{m.nav_server_settings()}
+            <Icon name="settings" size={18} />
+            <span class="server-item">
+              {m.nav_server_settings()}
+              {#if pending}<small>{countLabel(pending)}</small>{/if}
+            </span>
+            {#if pending}<span class="dot" aria-hidden="true"></span>{/if}
           </DropdownMenu.Item>
         </DropdownMenu.Group>
       {/if}
@@ -161,7 +184,40 @@
     background: var(--danger);
   }
 
+  .account-name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .dot {
+    display: block;
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--danger);
+  }
+  .avatar .dot {
+    position: absolute;
+    right: 0;
+    top: 0;
+    box-shadow: 0 0 0 2px var(--surface-sidebar);
+  }
+  .server-item {
+    flex: 1;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  small {
+    display: block;
+    font-size: var(--font-size-sm);
+    font-weight: 400;
+    color: var(--text-muted);
+  }
   .avatar {
+    position: relative;
     display: grid;
     flex: 0 0 36px;
     height: 36px;

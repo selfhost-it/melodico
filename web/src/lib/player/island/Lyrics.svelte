@@ -1,17 +1,37 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { untrack } from 'svelte';
   import Icon from '../../components/Icon.svelte';
   import { m } from '../../paraglide/messages';
+  import { meQuery } from '../../shell/session';
   import type { Player } from '../player.svelte';
   import { localLyrics, type LyricImports } from './lyrics-query.svelte';
+  import LyricsReview from './LyricsReview.svelte';
   import TimedLyrics from './TimedLyrics.svelte';
 
-  let { id, player, lyrics }: { id: number; player: Player; lyrics: LyricImports } = $props();
+  let {
+    id,
+    player,
+    lyrics,
+    onclose
+  }: {
+    id: number;
+    player: Player;
+    lyrics: LyricImports;
+    onclose: () => void;
+  } = $props();
 
   // Mounted only while the tab is visible and keyed by the track.
+  const me = meQuery();
   const read = localLyrics(untrack(() => id));
   const data = $derived(read.data);
-  const remoteError = $derived(lyrics.failed || data?.status === 'unavailable');
+  // A settings change can disable lookups on this same track after an earlier import failed.
+  const remoteError = $derived(
+    (lyrics.failed && data?.mode !== 'off') || data?.status === 'unavailable'
+  );
+  const disabled = $derived(
+    data?.status === 'missing' && data.mode === 'off' && !data.source && read.fetchStatus === 'idle'
+  );
   const source = $derived({
     embedded: m.lyrics_embedded(),
     album: m.lyrics_album(),
@@ -67,6 +87,9 @@
       {@render attribution()}
     </div>
   {/if}
+  {#if me.data?.role === 'admin' && (data.can_search || data.timing_warning_ms)}
+    <LyricsReview {id} search={data.can_search} warning={!!data.timing_warning_ms} />
+  {/if}
 {:else if data?.status === 'instrumental'}
   <div class="state"><Icon name="track" size={28} />{m.lyrics_instrumental()}</div>
 {:else if lyrics.busy || read.isPending}
@@ -86,6 +109,23 @@
   <div class="state">
     {m.lyrics_error()}
     <button type="button" class="btn" onclick={() => read.refetch()}>{m.state_retry()}</button>
+  </div>
+{:else if disabled}
+  <div class="state disabled">
+    {m.lyrics_disabled()}
+    {#if me.data?.role === 'admin'}
+      <small>{m.lyrics_disabled_admin()}</small>
+      <!-- A fragment link within Services does not trigger afterNavigate. -->
+      <a
+        class="btn"
+        href="{resolve('/(app)/settings/[...section]', { section: 'services' })}#lyrics"
+        onclick={onclose}
+      >
+        {m.lyrics_settings()}
+      </a>
+    {:else}
+      <small>{m.lyrics_disabled_listener()}</small>
+    {/if}
   </div>
 {:else}
   <div class="state">
@@ -158,7 +198,16 @@
     font: 600 15px var(--font-ui);
   }
 
-  .state button {
+  .state.disabled {
+    gap: 8px;
+  }
+
+  .state small {
+    color: var(--text-muted);
+    font: 400 13px/1.35 var(--font-ui);
+  }
+
+  .state .btn {
     border: 1px solid var(--white-30);
     border-radius: 999px;
     background: rgba(11, 11, 15, 0.25);

@@ -256,7 +256,7 @@ async fn an_album_that_deezer_does_not_have_is_a_404() {
 }
 
 #[tokio::test]
-async fn deezer_unreachable_is_a_502_and_a_user_without_the_permission_is_refused() {
+async fn deezer_unreachable_is_a_502_and_a_non_admin_is_refused() {
     let server = MockServer::start().await;
     Mock::given(path("/album/2"))
         .respond_with(ResponseTemplate::new(503))
@@ -274,6 +274,6 @@ async fn deezer_unreachable_is_a_502_and_a_user_without_the_permission_is_refuse
     let (status, body) = preview(&app, &user, 1, json!({"deezer_album_id": 2})).await;
     assert_eq!(
         (status, body["error"]["code"].as_str()),
-        (403, Some("forbidden_permission"))
+        (403, Some("forbidden"))
     );
 }

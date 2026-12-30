@@ -27,6 +27,16 @@ pub type JobFuture = Pin<Box<dyn Future<Output = Result<(), String>> + Send>>;
 /// The work of a kind of job.
 pub type JobFn = Arc<dyn Fn(Job) -> JobFuture + Send + Sync>;
 
+/// Initialize durable work in the transaction that registers its job.
+/// Refusing the request rolls back both the job and its configuration.
+pub type Prepare = Box<
+    dyn for<'a> FnOnce(
+            &'a mut sqlx::SqliteConnection,
+            i64,
+        ) -> Pin<Box<dyn Future<Output = sqlx::Result<bool>> + Send + 'a>>
+        + Send,
+>;
+
 /// The jobs. Clones share them.
 #[derive(Clone)]
 pub struct Jobs(Arc<Inner>);
@@ -142,6 +152,16 @@ impl Jobs {
         trigger: Trigger,
         params: Value,
     ) -> Result<i64, StartError> {
+        self.start_prepared(kind, trigger, params, None).await
+    }
+
+    pub async fn start_prepared(
+        &self,
+        kind: &str,
+        trigger: Trigger,
+        params: Value,
+        prepare: Option<Prepare>,
+    ) -> Result<i64, StartError> {
         let Some((&kind, work)) = self.0.kinds.get_key_value(kind) else {
             return Err(StartError::Unknown);
         };
@@ -157,15 +177,23 @@ impl Jobs {
             return Err(StartError::AlreadyRunning(job.id));
         }
         let trigger = trigger.to_string();
+        let fail = |e: sqlx::Error| StartError::Db(e.to_string());
+        let mut tx = self.0.db.begin_write().await.map_err(fail)?;
         let id = sqlx::query_scalar!(
             "INSERT INTO jobs (kind, state, started_at, triggered_by)
              VALUES (?, 'running', unixepoch(), ?) RETURNING id",
             kind,
             trigger
         )
-        .fetch_one(self.0.db.write())
+        .fetch_one(&mut *tx)
         .await
-        .map_err(|e| StartError::Db(e.to_string()))?;
+        .map_err(fail)?;
+        if let Some(prepare) = prepare
+            && !prepare(&mut tx, id).await.map_err(fail)?
+        {
+            return Err(StartError::Unknown);
+        }
+        tx.commit().await.map_err(fail)?;
         let cancel = CancellationToken::new();
         running.insert(
             kind,
@@ -203,9 +231,15 @@ impl Jobs {
 
     /// Asks the running job of `kind` to stop. False if none is running.
     pub async fn cancel(&self, kind: &str) -> bool {
+        self.cancel_if(kind, None).await
+    }
+
+    /// Reject a stale stop request instead of cancelling a newer attempt.
+    pub async fn cancel_if(&self, kind: &str, id: Option<i64>) -> bool {
         let running = self.0.running.lock().await;
         running
             .get(kind)
+            .filter(|job| id.is_none_or(|id| id == job.id))
             .inspect(|job| job.cancel.cancel())
             .is_some()
     }

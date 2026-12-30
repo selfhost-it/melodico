@@ -5,6 +5,7 @@ use super::{
     preview::select,
 };
 use crate::{AppState, auth::CurrentUser, error::ApiError};
+use axum::http::StatusCode;
 use axum::{
     Json,
     extract::{Path, State},
@@ -17,7 +18,7 @@ use melodico_core::{
     events::Audience,
 };
 use melodico_providers::openlibrary::Fetch;
-use melodico_scanner::credits;
+use melodico_scanner::{book_sync, credits};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -36,6 +37,8 @@ pub(crate) struct ImportRequest {
 #[derive(Serialize, ToSchema)]
 #[schema(as=OpenLibraryImport)]
 pub(crate) struct Imported {
+    /// Opaque identifier of this import, required to undo it.
+    revision: String,
     work_id: String,
     title: String,
     authors: Vec<String>,
@@ -96,7 +99,14 @@ pub(crate) async fn import(
         cover,
         norm: credits::norm,
     };
-    let applied = import::apply(&state.db, &plan).await?;
+    let (applied, revision) = book_sync::apply(
+        &state.db,
+        state.audiobooks_dir.as_deref(),
+        &state.data_dir,
+        &plan,
+    )
+    .await?
+    .ok_or_else(denied)?;
     let cover_failed = matches!(plan.cover, CoverChoice::Unavailable);
     state.events.publish(
         "library.changed",
@@ -104,6 +114,7 @@ pub(crate) async fn import(
         &serde_json::json!({"audiobooks":[id]}),
     );
     Ok(Json(Imported {
+        revision,
         work_id: selected.work.id,
         title: selected.work.title,
         authors: authors.into_iter().map(|(a, _)| a.name).collect(),
@@ -111,4 +122,57 @@ pub(crate) async fn import(
         cover_failed,
         linked: applied.linked,
     }))
+}
+
+fn denied() -> ApiError {
+    ApiError::new(
+        StatusCode::FORBIDDEN,
+        "forbidden",
+        "Audiobook administration is required",
+    )
+}
+
+#[derive(Deserialize, ToSchema)]
+#[schema(as=OpenLibraryUndoRequest)]
+pub(crate) struct UndoRequest {
+    revision: String,
+}
+
+#[utoipa::path(delete,path="/api/audiobooks/{id}/openlibrary/import",operation_id="openlibrary_undo",
+    tag="audiobooks",params(("id"=i64,Path)),
+    request_body=UndoRequest,
+    responses((status=204,description="Imported values removed"),
+              (status=409,description="The selected import is no longer current")))]
+pub(crate) async fn undo(
+    State(state): State<AppState>,
+    viewer: CurrentUser,
+    Path(id): Path<i64>,
+    Json(req): Json<UndoRequest>,
+) -> Result<StatusCode, ApiError> {
+    match book_sync::undo(
+        &state.db,
+        state.audiobooks_dir.as_deref(),
+        &state.data_dir,
+        id,
+        viewer.user_id,
+        &req.revision,
+    )
+    .await?
+    {
+        book_sync::Undo::Forbidden => return Err(denied()),
+        book_sync::Undo::Stale => {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "stale_import",
+                "The selected import is no longer current",
+            ));
+        }
+        book_sync::Undo::Done => {}
+    }
+    state.events.publish(
+        "library.changed",
+        Audience::All,
+        &serde_json::json!({"audiobooks":[id]}),
+    );
+    Ok(StatusCode::NO_CONTENT)
 }

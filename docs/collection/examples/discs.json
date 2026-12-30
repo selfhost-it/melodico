@@ -1,0 +1,71 @@
+{
+  "format": "melodico",
+  "schemaVersion": 2,
+  "type": "album",
+  "album": {
+    "title": {
+      "value": "Deux marées",
+      "source": "tags"
+    },
+    "totalDiscs": {
+      "value": 2,
+      "source": "tags"
+    },
+    "musicBrainzRelease": {
+      "value": "00000000-0000-4000-8000-000000000001",
+      "source": "tags"
+    },
+    "musicBrainzReleaseGroup": {
+      "value": "00000000-0000-4000-8000-000000000002",
+      "source": "tags"
+    }
+  },
+  "tracks": [
+    {
+      "path": "CD1/01.flac",
+      "fingerprint": "12345:0000000000000000000000000000000b",
+      "disc": {
+        "value": 1,
+        "source": "tags"
+      },
+      "number": {
+        "value": 1,
+        "source": "tags"
+      },
+      "title": {
+        "value": "Basse mer",
+        "source": "tags"
+      },
+      "durationMs": 185000,
+      "artists": {
+        "value": [
+          "Paper Coast"
+        ],
+        "source": "tags"
+      }
+    },
+    {
+      "path": "CD2/01.flac",
+      "fingerprint": "12345:00000000000000000000000000000015",
+      "disc": {
+        "value": 2,
+        "source": "tags"
+      },
+      "number": {
+        "value": 1,
+        "source": "tags"
+      },
+      "title": {
+        "value": "Pleine mer",
+        "source": "tags"
+      },
+      "durationMs": 185000,
+      "artists": {
+        "value": [
+          "Paper Coast"
+        ],
+        "source": "tags"
+      }
+    }
+  ]
+}

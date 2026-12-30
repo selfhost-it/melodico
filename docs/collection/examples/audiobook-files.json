@@ -1,0 +1,70 @@
+{
+  "format": "melodico",
+  "schemaVersion": 1,
+  "type": "audiobook",
+  "audiobook": {
+    "title": {
+      "value": "Isola di tè",
+      "source": "manual"
+    },
+    "authors": {
+      "value": [
+        "A. Faro",
+        "J. Bay"
+      ],
+      "source": "tags"
+    },
+    "narrators": {
+      "value": [
+        "N. Luce"
+      ],
+      "source": "tags"
+    },
+    "genres": {
+      "value": [
+        "Fiction"
+      ],
+      "source": "tags"
+    },
+    "updatedAt": "2026-03-04T15:40:00Z"
+  },
+  "files": [
+    {
+      "path": "A.mp3",
+      "fingerprint": "20000:00000000000000000000000000000014",
+      "durationMs": 20000,
+      "chapters": [
+        {
+          "title": {
+            "value": "Partenza",
+            "source": "tags"
+          },
+          "startMs": 0,
+          "endMs": 20000,
+          "fileOffsetMs": 0
+        }
+      ]
+    },
+    {
+      "path": "B.mp3",
+      "fingerprint": "30000:0000000000000000000000000000001e",
+      "durationMs": 30000,
+      "chapters": [
+        {
+          "title": {
+            "value": "Ritorno",
+            "source": "tags"
+          },
+          "startMs": 20000,
+          "endMs": 50000,
+          "fileOffsetMs": 0
+        }
+      ]
+    }
+  ],
+  "cover": {
+    "path": "cover.jpg",
+    "updatedAt": "2026-03-06T10:00:00Z",
+    "source": "manual"
+  }
+}

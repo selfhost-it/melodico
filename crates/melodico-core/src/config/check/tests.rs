@@ -108,21 +108,35 @@ fn lyrics_mirror_is_separate_even_with_links_or_uncreated_directories() {
     let data = root.join("data");
     let mut setup = config(&data, &music, &books);
     setup.lyrics_dir = Some(mirror.clone());
-    assert!(setup.check_dirs().is_err(), "missing directory");
+    assert!(setup.legacy_lyrics_dir().is_err(), "missing directory");
+    setup
+        .check_dirs()
+        .expect("a missing legacy mirror allows startup");
+    assert!(!mirror.exists());
     fs::create_dir(&mirror).unwrap();
     fs::create_dir(&music).unwrap();
     std::os::unix::fs::symlink(&mirror, &books).unwrap();
-    assert!(setup.check_dirs().unwrap_err().contains("audiobooks_dir"));
+    assert!(
+        setup
+            .legacy_lyrics_dir()
+            .unwrap_err()
+            .contains("audiobooks_dir")
+    );
     setup.audiobooks_dir = None;
     setup.data_dir = books.join("uncreated");
-    assert!(setup.check_dirs().unwrap_err().contains("data_dir"));
+    assert!(setup.legacy_lyrics_dir().unwrap_err().contains("data_dir"));
     assert!(!setup.data_dir.exists());
     setup.data_dir = data;
     for bad in [&books, &music, &root] {
         setup.lyrics_dir = Some(bad.clone());
-        assert!(setup.check_dirs().unwrap_err().contains("lyrics_dir"));
+        assert!(
+            setup
+                .legacy_lyrics_dir()
+                .unwrap_err()
+                .contains("lyrics_dir")
+        );
     }
     setup.lyrics_dir = Some(mirror.clone());
-    setup.check_dirs().unwrap();
+    assert_eq!(setup.legacy_lyrics_dir().unwrap(), Some(mirror.as_path()));
     assert_eq!(fs::read_dir(mirror).unwrap().count(), 0);
 }

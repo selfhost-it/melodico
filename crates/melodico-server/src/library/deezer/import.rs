@@ -14,6 +14,7 @@ use melodico_providers::deezer::models::{Album, Track};
 use melodico_scanner::covers::{self, Cover};
 use melodico_scanner::credits::{credits, norm};
 use melodico_scanner::imports::{self, Import};
+use melodico_scanner::{artists, portable, sync};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -82,8 +83,7 @@ pub(crate) async fn import(
     Json(request): Json<ImportRequest>,
 ) -> Result<Json<Imported>, ApiError> {
     let mut album = albums::album(&state.db, user.user_id, id).await?;
-    // The import first takes back an earlier one: its fields start from the values of the files.
-    albums::from_files(&state.db, &mut album).await?;
+    super::preview::before_import(&state.db, &mut album).await?;
     let files = albums::files(&state.db, id).await?;
     let (deezer, tracks) = state
         .deezer
@@ -118,10 +118,11 @@ pub(crate) async fn import(
         rows.iter()
             .any(|row| row.field == name && row.outcome == Outcome::Kept)
     };
-    let artist = if kept(Name::Artist) {
-        None
+    let (artist, picture) = if kept(Name::Artist) {
+        (None, None)
     } else {
-        Some(artist(&state, &deezer).await)
+        let (artist, picture) = artist(&state, &deezer).await;
+        (Some(artist), picture)
     };
     let cover = if request.use_cover {
         cover(&state, &deezer).await
@@ -148,11 +149,7 @@ pub(crate) async fn import(
         cover,
         tracks: matched,
     };
-    let mut tx = state.db.begin_write().await.map_err(ApiError::internal)?;
-    imports::apply(&mut tx, &import)
-        .await
-        .map_err(ApiError::internal)?;
-    tx.commit().await.map_err(ApiError::internal)?;
+    save(&state, &import, picture.as_deref()).await?;
     changed_event(&state, id);
     Ok(Json(Imported {
         deezer_album_id: deezer.id,
@@ -160,6 +157,42 @@ pub(crate) async fn import(
         cover: import.cover.is_some(),
         tracks: import.tracks.len(),
     }))
+}
+
+async fn save(state: &AppState, import: &Import, picture: Option<&str>) -> Result<(), ApiError> {
+    let id = import.album_id;
+    let _guard = sync::lock(id).await;
+    let mut tx = state.db.begin_write().await.map_err(ApiError::internal)?;
+    let before = portable::current(&mut tx, id)
+        .await
+        .map_err(ApiError::internal)?;
+    ensure_editable(&before)?;
+    imports::apply(&mut tx, import)
+        .await
+        .map_err(ApiError::internal)?;
+    let stamp = jiff::Timestamp::now().to_string();
+    sync::imported(&mut tx, id, before, &stamp, Some(import))
+        .await
+        .map_err(ApiError::internal)?;
+    let main = artists::main_artist(&mut tx, id)
+        .await
+        .map_err(ApiError::internal)?;
+    if let (Some(artist), Some(provider), Some(hash)) = (main, import.artist.as_ref(), picture) {
+        artists::portraits::select(&mut tx, artist, provider.deezer_id, hash, &stamp, Some(id))
+            .await
+            .map_err(ApiError::internal)?;
+    }
+    tx.commit().await.map_err(ApiError::internal)?;
+    flush(state, id).await?;
+    if let Some(artist) = main {
+        artists::background(
+            &state.db,
+            state.music_dir.as_deref(),
+            Some(&state.data_dir),
+            Some(artist),
+        );
+    }
+    Ok(())
 }
 
 /// `POST /api/albums/{id}/deezer/restore`: "Ripristina dai file". The album `id` and its tracks
@@ -179,13 +212,59 @@ pub(crate) async fn restore(
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
     albums::album(&state.db, user.user_id, id).await?;
+    let _guard = sync::lock(id).await;
     let mut tx = state.db.begin_write().await.map_err(ApiError::internal)?;
+    let before = portable::current(&mut tx, id)
+        .await
+        .map_err(ApiError::internal)?;
+    ensure_editable(&before)?;
     imports::restore(&mut tx, id)
         .await
         .map_err(ApiError::internal)?;
+    sync::imported(
+        &mut tx,
+        id,
+        before,
+        &jiff::Timestamp::now().to_string(),
+        None,
+    )
+    .await
+    .map_err(ApiError::internal)?;
     tx.commit().await.map_err(ApiError::internal)?;
+    flush(&state, id).await?;
     changed_event(&state, id);
     Ok(StatusCode::NO_CONTENT)
+}
+
+fn ensure_editable(before: &portable::State) -> Result<(), ApiError> {
+    if !before.conflicts.is_empty()
+        || matches!(
+            before.issue.as_deref(),
+            Some("changed" | "missing" | "edition" | "ambiguous")
+        )
+    {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "metadata_conflict",
+            "Resolve the existing album conflict first.".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+async fn flush(state: &AppState, id: i64) -> Result<(), ApiError> {
+    if let Some(root) = &state.music_dir {
+        covers::portable::flush(&state.db, root, id, &state.data_dir)
+            .await
+            .map_err(ApiError::internal)?;
+        melodico_scanner::artists::portraits::flush(&state.db, root, id, &state.data_dir)
+            .await
+            .map_err(ApiError::internal)?;
+        sync::flush(&state.db, root, id)
+            .await
+            .map_err(ApiError::internal)?;
+    }
+    Ok(())
 }
 
 fn changed_event(state: &AppState, album: i64) {
@@ -272,20 +351,27 @@ fn track_of(id: i64, track: &Track, method: String) -> imports::Track {
 
 /// The artist of the Deezer `album`, with its picture saved in the archive when Deezer has one. The
 /// picture is an extra: a failure to read it is logged.
-async fn artist(state: &AppState, album: &Album) -> imports::Artist {
+async fn artist(state: &AppState, album: &Album) -> (imports::Artist, Option<String>) {
     let picture = match state.deezer.artist(album.artist.id).await {
-        Ok(artist) => state.deezer.picture(&artist).await.map(|p| p.is_some()),
+        Ok(artist) => state.deezer.picture(&artist).await,
         Err(e) => Err(e),
     };
-    let picture = picture.unwrap_or_else(|e| {
-        tracing::warn!(error = %e, "Deezer import: the picture of the artist cannot be read");
-        false
-    });
-    imports::Artist {
-        name: album.artist.name.trim().to_owned(),
-        deezer_id: i64::try_from(album.artist.id).unwrap_or(i64::MAX),
-        picture,
-    }
+    let hash = match picture {
+        Ok(Some(path)) => crate::images::hash_file(path).await.ok(),
+        Ok(None) => None,
+        Err(e) => {
+            tracing::warn!(error = %e, "Deezer import: the picture of the artist cannot be read");
+            None
+        }
+    };
+    (
+        imports::Artist {
+            name: album.artist.name.trim().to_owned(),
+            deezer_id: i64::try_from(album.artist.id).unwrap_or(i64::MAX),
+            picture: hash.is_some(),
+        },
+        hash,
+    )
 }
 
 /// The cover of the Deezer `album` from the archive, with its hash and dominant color; none when

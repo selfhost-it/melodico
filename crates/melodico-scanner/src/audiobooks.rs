@@ -5,7 +5,9 @@ mod cache;
 mod chapters;
 mod identity;
 mod metadata;
+pub(crate) mod portable;
 mod store;
+pub(crate) use store::project_timeline;
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -18,7 +20,7 @@ use melodico_core::db::Db;
 use melodico_core::events::{Audience, Events};
 use melodico_core::jobs::Job;
 
-use crate::{Scope, changes::is_under, covers, guard, walk, write};
+use crate::{Scope, changes::is_under, covers, guard, portable::Document, walk, write};
 use cache::Cache;
 use metadata::{File, Metadata};
 
@@ -27,6 +29,7 @@ struct Book {
     files: Vec<File>,
     meta: Metadata,
     cover: covers::Cover,
+    portable_chapters: bool,
 }
 
 struct Catalog {
@@ -120,10 +123,92 @@ fn read(
                 files,
                 meta,
                 cover,
+                portable_chapters: false,
             });
         }
     }
     catalog
+}
+
+fn preferred_cover(root: &Path, book: &mut Book, path: &str) {
+    if book
+        .cover
+        .reference
+        .as_deref()
+        .and_then(|p| p.rsplit('/').next())
+        != Some(path)
+    {
+        book.cover = covers::choose_from(
+            root,
+            &book.folder,
+            Some(&book.files[0].path),
+            Some(path),
+            false,
+        )
+        .0;
+    }
+}
+
+async fn documents(
+    db: &Db,
+    mut catalog: Catalog,
+    dir: Arc<Path>,
+    matches: &[identity::Match<'_>],
+) -> Result<(Catalog, Vec<Document>), String> {
+    let ids = matches
+        .iter()
+        .map(|m| m.previous.map(|old| old.id))
+        .collect::<Vec<_>>();
+    let root = dir.clone();
+    let (mut catalog, documents, failed) = tokio::task::spawn_blocking(move || {
+        let mut failed = BTreeMap::new();
+        let documents = catalog
+            .books
+            .iter_mut()
+            .enumerate()
+            .map(|(index, book)| {
+                let doc = crate::book_sync::read(&root, Path::new(&book.folder));
+                if let Document::Valid { value, .. } = &doc {
+                    if let Some(path) = value["cover"]["path"].as_str() {
+                        preferred_cover(&root, book, path);
+                    }
+                } else if let Some(id) = ids[index] {
+                    failed.insert(id, index);
+                }
+                doc
+            })
+            .collect::<Vec<_>>();
+        (catalog, documents, failed)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    if failed.is_empty() {
+        return Ok((catalog, documents));
+    }
+    // A rejected or removed document cannot revoke a previously valid image.
+    // Re-open it through the regular bounded, no-link lookup before taking the writer.
+    let known = sqlx::query_as::<_, (i64, String)>(
+        "SELECT book_id, json_extract(state,'$.file.cover.path') AS preferred
+         FROM book_documents WHERE book_id IN (SELECT value FROM json_each(?))
+         AND preferred IS NOT NULL",
+    )
+    .bind(sqlx::types::Json(
+        failed.keys().copied().collect::<Vec<_>>(),
+    ))
+    .fetch_all(db.read())
+    .await
+    .map_err(|e| e.to_string())?;
+    if known.is_empty() {
+        return Ok((catalog, documents));
+    }
+    tokio::task::spawn_blocking(move || {
+        for (id, path) in known {
+            preferred_cover(&dir, &mut catalog.books[failed[&id]], &path);
+        }
+        (catalog, documents)
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 pub(super) async fn scan(
@@ -137,6 +222,7 @@ pub(super) async fn scan(
 ) -> Result<(), String> {
     let approved = guard::Root::Audiobooks.approved(db, job).await?;
     let start = Instant::now();
+    let media = root.clone();
     let root = root.clone();
     let ffprobe = ffprobe.clone();
     let stop = job.token();
@@ -154,15 +240,20 @@ pub(super) async fn scan(
         return Ok(());
     }
     let read_us = start.elapsed().as_micros();
-    let mut tx = db.begin_write().await.map_err(|error| error.to_string())?;
-    let writer = Instant::now();
-    let before = change_count(&mut tx).await;
-    let old = store::read(&mut tx)
-        .await
-        .map_err(|error| error.to_string())?;
+    let _guard = crate::book_sync::GATE.lock().await;
+    // The gate stabilizes recording identities while we match moved books and
+    // verify their preferred images, leaving the database writer available.
+    let old = {
+        let mut reader = db.read().acquire().await.map_err(|e| e.to_string())?;
+        store::read(&mut reader).await.map_err(|e| e.to_string())?
+    };
     let matching = Instant::now();
     let plan = identity::plan(&old, &catalog, scope);
     let match_us = matching.elapsed().as_micros();
+    let (catalog, documents) = documents(db, catalog, media.clone(), &plan.matches).await?;
+    let mut tx = db.begin_write().await.map_err(|error| error.to_string())?;
+    let writer = Instant::now();
+    let before = change_count(&mut tx).await;
     let confirmed = allow_confirmation
         && guard::take_confirmation_for(&mut tx, guard::CONFIRM_AUDIOBOOK_REMOVAL)
             .await
@@ -193,19 +284,34 @@ pub(super) async fn scan(
             .await
             .map_err(|error| error.to_string())?;
     }
-    for (matched, book) in plan.matches.into_iter().zip(&catalog.books) {
+    let now = crate::book_sync::now(&mut tx)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut queue = vec![];
+    for ((matched, book), doc) in plan.matches.into_iter().zip(catalog.books).zip(documents) {
         if job.is_cancelled() {
             return Ok(());
         }
-        store::save(&mut tx, matched, book)
+        portable::save(&mut tx, matched, book, doc, &now, &mut queue)
             .await
             .map_err(|error| error.to_string())?;
     }
     if job.is_cancelled() {
         return Ok(());
     }
+    if scope.is_full() {
+        crate::sync::issues::expire_resolved(&mut tx, "audiobooks")
+            .await
+            .map_err(|error| error.to_string())?;
+    }
     let changes = change_count(&mut tx).await - before;
     tx.commit().await.map_err(|error| error.to_string())?;
+    for id in queue {
+        let _settings = db.transfer_gate.lock().await;
+        crate::book_sync::flush(db, &media, id)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
     tracing::debug!(%read_us, %match_us, writer_us = %writer.elapsed().as_micros(), changes, "audiobook scan");
     Ok(())
 }

@@ -92,7 +92,7 @@ pub async fn plan(
     let total = changes.new.len();
     let new = fingerprints(&root, changes.new, issues.clone()).await?;
     let failed = total - new.len();
-    let pairs: HashMap<usize, usize> = pair(&root, &new, &missing).await?.into_iter().collect();
+    let pairs: HashMap<usize, usize> = pair(db, &root, &new, &missing).await?.into_iter().collect();
 
     let mut moved_to = Vec::new();
     let mut found_again = HashSet::new();
@@ -150,38 +150,61 @@ pub(crate) async fn fingerprints(
 
 /// Pairs of (new file, missing track) by fingerprint (rule 3), then by tags (rule 4).
 async fn pair(
+    db: &Db,
     root: &Path,
     new: &[(Found, String)],
     missing: &[identity::Missing],
 ) -> Result<Vec<(usize, usize)>, ScanError> {
     let prints: Vec<&str> = new.iter().map(|(_, print)| print.as_str()).collect();
     let mut pairs = identity::by_fingerprint(&prints, missing);
-    let taken: HashSet<usize> = pairs.iter().map(|(_, m)| *m).collect();
-    let paired: HashSet<usize> = pairs.iter().map(|(n, _)| *n).collect();
-    let left = (0..missing.len()).any(|m| missing[m].now && !taken.contains(&m));
-    if !left {
+    // A tie on fingerprints cannot be broken by weaker evidence from tags.
+    let old_prints: HashSet<_> = missing.iter().map(|m| m.fingerprint.as_str()).collect();
+    let new_prints: HashSet<_> = prints.iter().copied().collect();
+    let taken: HashSet<_> = missing
+        .iter()
+        .enumerate()
+        .filter_map(|(i, m)| new_prints.contains(m.fingerprint.as_str()).then_some(i))
+        .collect();
+    let recent = (0..missing.len()).any(|m| missing[m].now && !taken.contains(&m));
+    let retained: HashSet<_> = missing
+        .iter()
+        .enumerate()
+        .filter(|(i, m)| !m.now && !taken.contains(i) && m.probe.has_position())
+        .map(|(_, m)| m.probe.directory.as_str())
+        .collect();
+    let files: Vec<(usize, PathBuf)> = (0..new.len())
+        .filter(|n| !old_prints.contains(prints[*n]))
+        .filter(|n| recent || retained.contains(folders::album_dir(dir_of(&new[*n].0.path))))
+        .map(|n| (n, PathBuf::from(&new[n].0.path)))
+        .collect();
+    if files.is_empty() {
         return Ok(pairs);
     }
-    let files: Vec<(usize, PathBuf)> = (0..new.len())
-        .filter(|n| !paired.contains(n))
-        .map(|n| (n, root.join(&new[n].0.path)))
-        .collect();
+    let root = root.to_path_buf();
     let probes = blocking(move || {
         files
             .into_par_iter()
             .filter_map(|(n, path)| {
-                let read = tags::read(&path).ok()?;
+                let read = tags::read(&root.join(&path)).ok()?;
+                let dir = path.parent()?.to_str()?;
                 let probe = Probe {
                     duration_ms: read.audio.duration_ms,
                     artist: read.tags.artists.first().cloned(),
                     codec: read.audio.codec.to_owned(),
                     title: read.title,
+                    directory: folders::album_dir(dir).to_owned(),
+                    album: read.tags.album,
+                    number: read.tags.track,
+                    disc: read.tags.disc.or_else(|| folders::disc_of(dir)),
+                    release: read.tags.musicbrainz.release,
                 };
                 Some((n, probe))
             })
             .collect::<Vec<_>>()
     })
     .await?;
-    pairs.extend(identity::by_tags(&probes, missing, &taken));
+    let mut tagged = identity::by_tags(&probes, missing, &taken);
+    identity::exclude_existing(db, &probes, missing, &mut tagged).await?;
+    pairs.extend(tagged);
     Ok(pairs)
 }

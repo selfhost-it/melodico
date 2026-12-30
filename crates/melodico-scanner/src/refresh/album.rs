@@ -104,7 +104,7 @@ pub async fn refresh(
             year = coalesce(json_extract(override_values, '$.year'), ?),
             format_summary = ?,
             album_artist_id = coalesce(json_extract(override_values, '$.album_artist_id'), ?),
-            is_compilation = ?,
+            is_compilation = coalesce(json_extract(override_values, '$.compilation'), ?),
             genre_primary_id = coalesce(json_extract(override_values, '$.genre_primary_id'), ?),
             updated_at = unixepoch()
          WHERE id = ?",

@@ -1,5 +1,5 @@
 //! What the apps show beside an artist or an album: `getArtistInfo`, `getArtistInfo2`,
-//! `getAlbumInfo` and `getAlbumInfo2`. melodico has no biography or notes yet: the text is empty,
+//! `getAlbumInfo` and `getAlbumInfo2`. Biographies come from the local catalog,
 //! the images are those of `getCoverArt`, and similar artists share the most genres.
 
 use axum::http::HeaderMap;
@@ -48,7 +48,7 @@ fn not_found(id: Id) -> Error {
     Error::new(Code::NotFound, format!("{id} not found"))
 }
 
-/// `getArtistInfo`, or `getArtistInfo2` with `id3`: no biography, the image of the artist if it
+/// `getArtistInfo`, or `getArtistInfo2` with `id3`: biography, the image of the artist if it
 /// has one, and up to `count` (20) similar artists.
 pub(super) async fn artist(
     state: &AppState,
@@ -67,7 +67,8 @@ pub(super) async fn artist(
     let ids = catalog::similar_artists(&state.db, artist, count).await?;
     let similar = catalog::artists(&state.db, user, &ids).await?;
     let similar: Vec<Value> = similar.iter().map(items::artist).collect();
-    let mut info = json!({ "biography": "", "similarArtist": similar });
+    let (biography, _) = melodico_core::library::artists::profile(&state.db, artist).await?;
+    let mut info = json!({ "biography": biography.unwrap_or_default(), "similarArtist": similar });
     if artist_found.image {
         for (key, url) in image_urls(&base(state, headers), params, id) {
             info[key] = url.into();

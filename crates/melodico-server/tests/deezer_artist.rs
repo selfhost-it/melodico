@@ -90,7 +90,7 @@ async fn an_artist_takes_the_picture_chosen_on_deezer() {
 }
 
 #[tokio::test]
-async fn an_artist_without_a_picture_or_a_user_without_the_permission_is_refused() {
+async fn an_artist_without_a_picture_or_a_non_admin_is_refused() {
     let server = deezer(0).await;
     let app = TestApp::start_deezer(server.uri().parse().unwrap()).await;
     load(&app.db).await;
@@ -119,7 +119,7 @@ async fn an_artist_without_a_picture_or_a_user_without_the_permission_is_refused
         let (status, body) = send(request, &json!({"deezer_artist_id": 3})).await;
         assert_eq!(
             (status, body["error"]["code"].as_str()),
-            (403, Some("forbidden_permission"))
+            (403, Some("forbidden"))
         );
     }
 }

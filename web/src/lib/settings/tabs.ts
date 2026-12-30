@@ -1,6 +1,6 @@
 import { resolve } from '$app/paths';
 
-export const tabs = ['preferences', 'library', 'users', 'services'] as const;
+export const tabs = ['preferences', 'library', 'configuration', 'services', 'users'] as const;
 export type Tab = (typeof tabs)[number];
 
 /** The catch-all parameter is decoded by the router. Only Library has subpages. */
@@ -11,7 +11,7 @@ export function settingsRoute(
 ): { tab: Tab; health?: boolean; redirect?: string } {
   if (!section || section === 'preferences') return { tab: 'preferences' };
   const tab = section.startsWith('library/') ? 'library' : section;
-  if (tab !== 'library' && tab !== 'users' && tab !== 'services') {
+  if (tab !== 'library' && tab !== 'configuration' && tab !== 'users' && tab !== 'services') {
     return { tab: 'preferences', redirect: settingsHref('') };
   }
   if (!admin) return { tab: 'preferences', redirect: settingsHref('preferences') };

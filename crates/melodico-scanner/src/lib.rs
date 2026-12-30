@@ -1,7 +1,9 @@
 //! Library scanner of melodico: walks the music folder, reads tags and keeps the identity of
 //! files. See docs/scan.md.
 
+pub mod artists;
 mod audiobooks;
+pub mod book_sync;
 pub mod changes;
 pub mod cleanup;
 pub mod covers;
@@ -17,12 +19,16 @@ pub mod job;
 pub mod links;
 pub mod lyrics;
 mod plan;
+pub mod portable;
 pub mod progress;
+pub mod publish;
 mod refresh;
 mod scan;
 pub mod scope;
 pub mod summary;
+pub mod sync;
 pub mod tags;
+pub mod transfer;
 pub mod walk;
 pub mod watch;
 pub mod write;

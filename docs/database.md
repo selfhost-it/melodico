@@ -98,12 +98,20 @@ Migration `0003_library` holds the music library:
 | --- | --- |
 | `folders` | Folders of `music_dir`: `path` relative to it (unique), `parent_id`, `mtime` |
 | `albums` | One per folder (`folder_id` unique): titles, main artist, dates, genre, track aggregates, cover |
-| `artists` | One per normalized name (`name_norm` unique); the scan keeps its counts and deletes it when orphan. `image_ref`: the Deezer artist id of its picture in the Deezer archive (`deezer/artists/{image_ref}.jpg`), null without a picture |
+| `artists` | The normalized lookup key is unique. Portable identities distinguish namesakes. The scan updates counts and removes orphan artists. `image_ref` holds a Deezer artist ID, `local-<sha256>` for a local picture or null |
 | `tracks` | One per file: `path` (unique), size, `fingerprint`, tags, audio format, `missing_since` |
 | `track_artists` | Artists of a track: `role` `primary` or `featured`, `position`, `name` as the track spells it |
 | `genres` | One per normalized name (`name_norm` unique) |
 | `track_genres` | Genres of a track, `position` 0 the main one, `name` the spelling of the track |
 | `album_genres` | Derived by the scan from `track_genres`: `is_primary` marks the album genre |
+
+Migration `0060_album_documents` adds one private row per album with a portable document,
+a local edit or an unresolved read error. The row contains the original validated document,
+current tag values, database fallbacks, newer local corrections and the effective document.
+The scanner records the exact input digest, local track associations, field conflicts and
+read errors here so they survive a restart. Only the effective document is portable.
+Deleting an album removes its row. [Album scanning](scan.md#portable-album-metadata)
+rebuilds the ordinary library and search indexes from the resolved fields.
 
 Migration `0011_library_rules` adds what the library rules of the scan need
 ([scan.md](scan.md)): the spelling of each artist and genre link (`track_artists.name`, `track_genres.name`), and the
@@ -217,7 +225,34 @@ cache. User data exports omit it.
 Migration `0054_track_lyrics` stores one [LRCLIB result](lyrics.md) per track. The fingerprint
 must match the current recording. A JSON body contains lines. With a null body, `retry_at`
 is the expiry time of a miss in Unix seconds or null for an instrumental recording.
-Deleting a track cascades to its entry. Local tags and files are read on demand.
+Deleting a track cascades to its entry.
+
+Migration `0061_lyrics_storage` lets the scanner save a copy of local lyrics alongside
+their source, UTC update time, original track duration and relative audio path. Reads
+still check local tags and files. A recording change can retain lyrics for the same
+song and flag a timing mismatch. Instrumental markers and misses stay tied to the
+recording. The pending flag and failure details survive a restart. A confirmed edit
+can store the original file digest to detect later local changes. Unconfirmed previews
+stay in memory and are excluded from backups.
+
+The `lyrics_references` index stores album-relative paths and recording IDs from the
+current album document. It contains no lyrics or listener data. A document update
+refreshes this index in the same transaction. The `lyrics_ambiguous` view checks it
+along with local selections and audio filenames before a scan, read or write can
+associate a transcript by filename. The `exclusive_lyrics` view checks explicit
+references separately so a track with a reserved name can still read its own text.
+
+Migration `0067_collection_scan_indexes` adds a partial index of album IDs for documents
+that mention lyrics. This includes instrumental recordings without a text file.
+A watcher event selects the affected albums through the folder index. A full
+scan can enumerate these IDs and compare file stamps without reading each
+document body. Separate partial indexes locate music and audiobook folder
+errors for explicit access checks.
+
+When melodico creates the database, it sets playback lookup and database storage for
+lyrics. A database with migrations already applied keeps its previous behavior even
+before the first account is created. A missing setting on an upgraded server continues
+to mean local-only lookup.
 
 ## Play queue
 
@@ -347,3 +382,19 @@ data was retrieved. Import time and importing user belong to the audiobook link.
 an old row, or moves its imports, editions and work credits to an existing canonical row before
 removing the duplicate. Author rows preserve previous photos and the first bibliography page when a
 book import supplies neither. All these writes share a transaction with the audiobook update.
+
+### Artist profiles and their copies
+
+`artist_profiles` pairs each artist with a portable UUID. A shared profile stores
+only the public fields of the main artist. The image reference and revision
+belong to the portrait separately. `artist_updates` records work queued by a
+confirmed change in the transaction that chose it. Only albums with this artist
+as their main credit participate. `artist_copies` keeps per-album observations
+and the hash of a picture this server actually wrote. Moving an album keeps
+this history as long as the scanner recognizes the album.
+
+Each changed observation queues its artist in `artist_refresh` in the same
+transaction as the file stamp. The scanner compares the profile and portrait
+copies after both passes and removes the request in the transaction that
+records the result. If the process stops between those steps, the next scan
+can complete the comparison even when every file is unchanged.

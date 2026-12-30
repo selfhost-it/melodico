@@ -1,16 +1,67 @@
 //! Local-first song lyrics. Only a POST may contact the configured service.
-use crate::AppState;
+pub(crate) mod batch;
+pub(crate) mod replace;
 use crate::error::ApiError;
-use crate::settings::{self, LyricsMode, LyricsStorage};
+use crate::settings::{self, LyricsMode};
+use crate::{AppState, auth::CurrentUser};
 use axum::Json;
 use axum::extract::{Path, Query, State};
+use melodico_core::db::Db;
 use melodico_core::library::{
     Error,
     lyrics::{self, ResultKind, Source},
 };
+use melodico_core::settings::storage::Destination;
+use melodico_providers::lrclib::Lrclib;
+use melodico_providers::lrclib::Record;
 use melodico_scanner::lyrics::{self as files, Line};
+use replace::Previews;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
+use tokio::sync::{Mutex, Semaphore};
+
+/// Jobs and player requests share the same local read budget, fetch lock
+/// and rate-limited provider, without retaining a reference to the jobs.
+#[derive(Clone)]
+pub struct LyricsService {
+    db: Db,
+    music_dir: Option<PathBuf>,
+    lyrics_dir: Option<PathBuf>,
+    pub reads: Arc<Semaphore>,
+    fetch: Arc<Mutex<Previews>>,
+    plans: Arc<batch::BatchPlans>,
+    lrclib: Arc<Lrclib>,
+}
+
+impl LyricsService {
+    pub async fn new(
+        db: &Db,
+        music_dir: Option<PathBuf>,
+        lyrics_dir: Option<PathBuf>,
+        lrclib: Arc<Lrclib>,
+    ) -> Result<Self, String> {
+        if let Some(deadline) = lyrics::batch::retry_at(db)
+            .await
+            .map_err(|e| e.to_string())?
+        {
+            let now = jiff::Timestamp::now().as_millisecond();
+            if let Ok(ms) = u64::try_from(deadline.saturating_sub(now)) {
+                lrclib
+                    .restore_delay(std::time::Duration::from_millis(ms))
+                    .await;
+            }
+        }
+        Ok(Self {
+            db: db.clone(),
+            music_dir,
+            lyrics_dir,
+            reads: Arc::new(Semaphore::new(2)),
+            fetch: Arc::default(),
+            plans: Arc::default(),
+            lrclib,
+        })
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -39,9 +90,25 @@ pub(crate) struct Lyrics {
     pub synced: bool,
     mode: LyricsMode,
     can_fetch: bool,
+    can_search: bool,
+    /// Absolute change in recording duration when it exceeds one second.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timing_warning_ms: Option<u64>,
+    #[serde(skip)]
+    revision: Option<String>,
+    #[serde(skip)]
+    recording: Option<String>,
 }
 
 impl Lyrics {
+    fn for_user(mut self, user: CurrentUser) -> Self {
+        if !user.is_admin() {
+            self.can_search = false;
+            self.timing_warning_ms = None;
+        }
+        self
+    }
+
     fn empty(mode: LyricsMode) -> Self {
         Self {
             status: LyricsStatus::Missing,
@@ -50,6 +117,10 @@ impl Lyrics {
             synced: false,
             mode,
             can_fetch: false,
+            can_search: false,
+            timing_warning_ms: None,
+            revision: None,
+            recording: None,
         }
     }
 
@@ -78,6 +149,7 @@ fn local(
             return Ok(result);
         }
     };
+    let audio = file.metadata().ok();
     let embedded = files::embedded(file);
     if !embedded.is_empty() {
         result.set(LyricsSource::Embedded, embedded);
@@ -87,41 +159,69 @@ fn local(
         .body
         .as_deref()
         .and_then(|s| serde_json::from_str::<Vec<Line>>(s).ok());
-    let sidecar = files::read_sidecar(root, path)
-        .map(|lines| (LyricsSource::Album, lines))
+    let preferred = item.preferred_path.as_deref().map(std::path::Path::new);
+    let sidecar = preferred
+        .and_then(|selected| files::explicit(root, path, selected))
+        .map(|file| (LyricsSource::Album, file))
         .or_else(|| {
-            mirror
-                .and_then(|m| files::read_mirror(m, path))
-                .map(|l| (LyricsSource::External, l))
+            if item.ambiguous {
+                return None;
+            }
+            files::sidecar(root, path)
+                .map(|file| (LyricsSource::Album, file))
+                .or_else(|| {
+                    mirror
+                        .and_then(|m| files::mirror_sidecar(m, path))
+                        .map(|file| (LyricsSource::External, file))
+                })
+        })
+        .and_then(|(origin, file)| {
+            let unchanged = file.matches_baseline(item.baseline.as_deref());
+            result.revision = Some(file.revision);
+            (!unchanged).then_some((origin, file.lines))
         });
+    let saved_source = match item.origin.as_deref() {
+        Some("album") => LyricsSource::Album,
+        Some("external") => LyricsSource::External,
+        _ => LyricsSource::Lrclib,
+    };
     if let Some((source, lines)) = sidecar {
         // A manually edited copy is now a local source.
         let origin = if cached.as_ref() == Some(&lines) {
-            LyricsSource::Lrclib
+            saved_source
         } else {
             source
         };
         result.set(origin, lines);
     } else if let Some(lines) = cached {
-        result.set(LyricsSource::Lrclib, lines);
+        result.set(saved_source, lines);
     } else if item.instrumental {
-        result.source = Some(LyricsSource::Lrclib);
+        result.source = Some(saved_source);
         result.status = LyricsStatus::Instrumental;
     } else {
         if item.waiting {
             result.source = Some(LyricsSource::Lrclib);
         }
-        result.can_fetch = mode != LyricsMode::Off
-            && !item.waiting
-            && item.artist.as_ref().is_some_and(|s| !s.trim().is_empty())
-            && item.title.as_ref().is_some_and(|s| !s.trim().is_empty());
+        result.can_fetch =
+            mode != LyricsMode::Off && !item.waiting && !item.ambiguous && item.searchable();
     }
+    if result.can_fetch {
+        result.recording = audio.and_then(|file| batch::signature(item, &file));
+    }
+    result.can_search = !item.ambiguous
+        && mode != LyricsMode::Off
+        && item.searchable()
+        && result.status == LyricsStatus::Found;
+    result.timing_warning_ms = item
+        .recorded_ms
+        .map(|ms| ms.abs_diff(item.duration_ms))
+        .filter(|delta| result.synced && *delta > 1000);
     Ok(result)
 }
 
-async fn read(state: &AppState, id: i64, mode: LyricsMode) -> Result<(Source, Lyrics), Error> {
+async fn read(state: &LyricsService, id: i64, mode: LyricsMode) -> Result<(Source, Lyrics), Error> {
     let permit = state
-        .lyrics_reads
+        .reads
         .clone()
         .acquire_owned()
         .await
@@ -140,7 +240,7 @@ async fn read(state: &AppState, id: i64, mode: LyricsMode) -> Result<(Source, Ly
 
 /// Also used by `OpenSubsonic`. Reading is always offline.
 pub(crate) async fn offline(state: &AppState, id: i64, mode: LyricsMode) -> Result<Lyrics, Error> {
-    Ok(read(state, id, mode).await?.1)
+    Ok(read(&state.lyrics, id, mode).await?.1)
 }
 
 #[utoipa::path(
@@ -150,11 +250,12 @@ pub(crate) async fn offline(state: &AppState, id: i64, mode: LyricsMode) -> Resu
         (status = 404, description = "Missing track"))
 )]
 pub(crate) async fn show(
+    user: CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<Json<Lyrics>, ApiError> {
-    let mode = settings::lyrics(&state.db).await?.mode;
-    Ok(Json(offline(&state, id, mode).await?))
+    let mode = settings::lyrics_mode(&state.db).await?;
+    Ok(Json(offline(&state, id, mode).await?.for_user(user)))
 }
 
 #[derive(Deserialize, utoipa::IntoParams)]
@@ -179,21 +280,23 @@ pub(crate) enum Trigger {
         (status = 404, description = "Missing track"))
 )]
 pub(crate) async fn fetch(
+    user: CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Query(request): Query<Fetch>,
 ) -> Result<Json<Lyrics>, ApiError> {
     // Check the cache inside the lock. Simultaneous listeners issue one upstream request.
-    let _guard = state.lyrics_fetch.lock().await;
+    let _guard = state.lyrics.fetch.lock().await;
     let options = settings::lyrics(&state.db).await?;
-    let (item, mut result) = read(&state, id, options.mode).await?;
+    let (item, mut result) = read(&state.lyrics, id, options.mode).await?;
     if !result.can_fetch || (request.trigger.is_some() && options.mode != LyricsMode::Automatic) {
-        return Ok(Json(result));
+        return Ok(Json(result.for_user(user)));
     }
     let (Some(artist), Some(title)) = (&item.artist, &item.title) else {
-        return Ok(Json(result));
+        return Ok(Json(result.for_user(user)));
     };
     let remote = state
+        .lyrics
         .lrclib
         .lookup(
             artist,
@@ -202,20 +305,22 @@ pub(crate) async fn fetch(
             (item.duration_ms + 500) / 1000,
         )
         .await;
+    let _album = melodico_scanner::sync::lock(item.album_id).await;
     let latest = settings::lyrics(&state.db).await?;
-    let (current, now) = read(&state, id, latest.mode).await?;
+    let (current, now) = read(&state.lyrics, id, latest.mode).await?;
     if latest != options
         || !now.can_fetch
         || item.fingerprint != current.fingerprint
         || item.path != current.path
+        || item.album_id != current.album_id
     {
-        return Ok(Json(now));
+        return Ok(Json(now.for_user(user)));
     }
     let encoded;
     let kind = match remote {
         Err(_) => {
             result.status = LyricsStatus::Unavailable;
-            return Ok(Json(result));
+            return Ok(Json(result.for_user(user)));
         }
         Ok(None) => {
             result.source = Some(LyricsSource::Lrclib);
@@ -227,51 +332,34 @@ pub(crate) async fn fetch(
             ResultKind::Instrumental
         }
         Ok(Some(record)) => {
-            let lines = [record.synced_lyrics, record.plain_lyrics]
-                .iter()
-                .flatten()
-                .map(|s| files::parse(s))
-                .find(|lines| !lines.is_empty());
-            let Some(lines) = lines else {
+            let Some(lines) = provider_lines(record) else {
                 result.status = LyricsStatus::Unavailable;
-                return Ok(Json(result));
+                return Ok(Json(result.for_user(user)));
             };
             result.set(LyricsSource::Lrclib, lines);
             encoded = serde_json::to_string(&result.lines).map_err(ApiError::internal)?;
             ResultKind::Found(&encoded)
         }
     };
-    if !lyrics::store(&state.db, id, &item, kind).await? {
+    let folder =
+        options.storage == Destination::Album && (user.is_admin() || request.trigger.is_some());
+    if !lyrics::store(&state.db, id, &item, kind, folder, None).await? {
         return Err(Error::NotFound.into());
     }
     result.can_fetch = false;
-    if result.status == LyricsStatus::Found {
-        save_copy(
-            &state,
-            options.storage,
-            PathBuf::from(item.path),
-            &result.lines,
-        )
-        .await;
+    result.can_search = result.status == LyricsStatus::Found;
+    if folder && let Some(root) = state.music_dir.as_deref() {
+        files::flush(&state.db, root, id)
+            .await
+            .map_err(ApiError::internal)?;
     }
-    Ok(Json(result))
+    Ok(Json(result.for_user(user)))
 }
 
-/// The database is the fallback even on a read-only mount or a full sidecar volume.
-async fn save_copy(state: &AppState, storage: LyricsStorage, path: PathBuf, lines: &[Line]) {
-    let destination = match storage {
-        LyricsStorage::Album => state.music_dir.clone(),
-        LyricsStorage::External => state.lyrics_dir.clone(),
-        LyricsStorage::Data => return,
-    };
-    if let Some(root) = destination {
-        let lines = lines.to_vec();
-        let write =
-            move || files::write_sidecar(&root, &path, &lines, storage == LyricsStorage::External);
-        if !matches!(tokio::task::spawn_blocking(write).await, Ok(Ok(()))) {
-            tracing::warn!(
-                "could not save lyrics beside the track or in the mirror; kept the cached copy"
-            );
-        }
-    }
+fn provider_lines(record: Record) -> Option<Vec<Line>> {
+    [record.synced_lyrics, record.plain_lyrics]
+        .iter()
+        .flatten()
+        .map(|s| files::parse(s))
+        .find(|lines| !lines.is_empty())
 }

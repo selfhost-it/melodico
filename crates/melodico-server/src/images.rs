@@ -62,6 +62,7 @@ pub(crate) async fn album(
         .await
         .map_err(ApiError::internal)?;
     let Some(Saved {
+        folder,
         source,
         reference: Some(reference),
         hash: Some(hash),
@@ -70,7 +71,7 @@ pub(crate) async fn album(
         return Err(no_cover());
     };
     let immutable = params.v.as_deref() == Some(hash.as_str());
-    let load = loader(&state, source, reference, hash.clone());
+    let load = loader(&state, folder, source, reference, hash.clone());
     respond(&state, &hash, size, immutable, &headers, load).await
 }
 
@@ -112,8 +113,8 @@ pub(crate) async fn playlist(
 }
 
 /// `GET /api/images/artist/{id}?size=…&v=…`: the picture of an artist, as for an album,
-/// but `v` is the `image` of the artist: the Deezer id of the picture, which the archive never
-/// changes. 404 while it has none (`image` is null); the web app shows its initials.
+/// using the artist’s `image` value for `v`. Both archived and local portraits work offline.
+/// Without a portrait the server returns 404 and the web app shows initials.
 #[utoipa::path(
     get,
     path = "/api/images/artist/{id}",
@@ -139,37 +140,61 @@ pub(crate) async fn artist(
     let picture = artist_picture(&state, id)
         .await
         .map_err(ApiError::internal)?;
-    let Some((reference, hash, path)) = picture else {
+    let Some((reference, hash, load)) = picture else {
         return Err(no_cover());
     };
     let immutable = params.v.as_deref() == Some(reference.as_str());
-    respond(&state, &hash, size, immutable, &headers, move || {
-        std::fs::read(path)
-    })
-    .await
+    respond(&state, &hash, size, immutable, &headers, load).await
 }
 
-/// The picture of the artist `id`, if it has one: its reference (`artists.image_ref`), its hash and
-/// its file, `deezer/artists/{image_ref}.jpg` in the Deezer archive, never downloaded. The apps
-/// (`crate::subsonic`) share it.
-pub(crate) async fn artist_picture(
-    state: &AppState,
-    id: i64,
-) -> Result<Option<(String, String, PathBuf)>, String> {
-    let image = artists::image_ref(&state.db, id)
+type Picture = (
+    String,
+    String,
+    Box<dyn FnOnce() -> io::Result<Vec<u8>> + Send>,
+);
+
+/// Shared by the REST and Subsonic endpoints. Local pictures never contact a provider.
+pub(crate) async fn artist_picture(state: &AppState, id: i64) -> Result<Option<Picture>, String> {
+    use melodico_scanner::artists::portraits;
+    let Some(image) = artists::image_ref(&state.db, id)
         .await
-        .map_err(|e| format!("{e:?}"))?;
-    // The Deezer artist id: digits only, so the path stays in its folder.
-    let Some(image) = image.filter(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit()))
+        .map_err(|e| format!("{e:?}"))?
     else {
         return Ok(None);
     };
-    let path = state.data_dir.join(format!("deezer/artists/{image}.jpg"));
-    match hash_file(path.clone()).await {
-        Ok(hash) => Ok(Some((image, hash, path))),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("{}: {e}", path.display())),
+    let hash = if let Some(hash) = image.strip_prefix("local-") {
+        hash.to_owned()
+    } else if !image.is_empty() && image.bytes().all(|b| b.is_ascii_digit()) {
+        let path = state.data_dir.join(format!("deezer/artists/{image}.jpg"));
+        match hash_file(path.clone()).await {
+            Ok(hash) => return Ok(Some((image, hash, Box::new(move || std::fs::read(path))))),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        }
+        let Some(hash) = portraits::archive_hash(&state.db, id, &image)
+            .await
+            .map_err(|e| e.to_string())?
+        else {
+            return Ok(None);
+        };
+        hash
+    } else {
+        return Ok(None);
+    };
+    let Some(root) = state.music_dir.clone() else {
+        return Ok(None);
+    };
+    let folders = portraits::locations(&state.db, id, &hash)
+        .await
+        .map_err(|e| e.to_string())?;
+    if folders.is_empty() {
+        return Ok(None);
     }
+    Ok(Some((
+        image,
+        hash.clone(),
+        Box::new(move || portraits::local(&root, &folders, &hash)),
+    )))
 }
 
 /// [`covers::hash_file`] off the async threads. The image itself is read only in its turn, by the
@@ -313,12 +338,28 @@ pub(crate) fn cover_path(data_dir: &std::path::Path, reference: &str) -> Option<
 /// image service, which keys it on `hash`. The web app and the apps (`crate::subsonic`) share it.
 pub(crate) fn loader(
     state: &AppState,
+    folder: String,
     source: String,
     reference: String,
     hash: String,
 ) -> impl FnOnce() -> io::Result<Vec<u8>> + Send + 'static {
     let (music_dir, data_dir) = (state.music_dir.clone(), state.data_dir.clone());
-    move || read_cover(music_dir.as_deref(), &data_dir, &source, &reference, &hash)
+    move || {
+        let read =
+            |kind: &str, path: &str| read_cover(music_dir.as_deref(), &data_dir, kind, path, &hash);
+        let original = read(&source, &reference);
+        if original.is_err() && source == "deezer" {
+            // A database restore can retain the import without its archive.
+            // Never cache different personal art under the selected image's hash.
+            let local = if folder.is_empty() {
+                "cover.jpg".to_owned()
+            } else {
+                format!("{folder}/cover.jpg")
+            };
+            return read("folder", &local);
+        }
+        original
+    }
 }
 
 /// The cover of an album of `source`, `reference` and `hash` (`albums.cover_source`, `cover_ref`,

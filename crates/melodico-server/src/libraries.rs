@@ -10,8 +10,16 @@ pub async fn start(
     events: &Events,
     config: &Config,
     restart: melodico_server::restore::Restart,
-) -> Result<(Jobs, melodico_server::setup::Setup), String> {
-    let kinds = melodico_server::job_kinds_with_audiobooks(
+    lrclib: std::sync::Arc<melodico_providers::lrclib::Lrclib>,
+) -> Result<
+    (
+        Jobs,
+        melodico_server::setup::Setup,
+        melodico_server::LyricsService,
+    ),
+    String,
+> {
+    let mut kinds = melodico_server::job_kinds_with_audiobooks(
         db,
         events,
         &config.data_dir,
@@ -23,9 +31,20 @@ pub async fn start(
         config.radio_browser.servers.clone(),
         restart,
     );
+    if let (Some(root), Some(mirror)) = (&config.music_dir, lyrics_dir(config)) {
+        melodico_scanner::lyrics::include_legacy(&mut kinds, db, root, &mirror);
+    }
+    let lyrics = melodico_server::LyricsService::new(
+        db,
+        config.music_dir.clone(),
+        lyrics_dir(config),
+        lrclib,
+    )
+    .await?;
+    kinds.push(lyrics.job());
     let jobs = Jobs::new(db.clone(), events.clone(), kinds).await?;
     let setup = melodico_server::setup::first_start(db, config.initial_admin.as_ref()).await?;
-    Ok((jobs, setup))
+    Ok((jobs, setup, lyrics))
 }
 
 pub fn watch(config: &Config, db: &Db, jobs: &Jobs, stopping: &CancellationToken) -> Status {
@@ -48,4 +67,15 @@ pub fn watch(config: &Config, db: &Db, jobs: &Jobs, stopping: &CancellationToken
         ));
     }
     status
+}
+
+/// A legacy mirror is optional, even when it used to be the selected destination.
+pub fn lyrics_dir(config: &Config) -> Option<std::path::PathBuf> {
+    match config.legacy_lyrics_dir() {
+        Ok(dir) => dir.map(Into::into),
+        Err(error) => {
+            tracing::warn!("{error}. Ignoring the legacy lyrics folder");
+            None
+        }
+    }
 }

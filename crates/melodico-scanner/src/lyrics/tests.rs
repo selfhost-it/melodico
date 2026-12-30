@@ -73,7 +73,7 @@ fn interludes_and_plain_paragraphs_survive_saving() {
         let rows = parse(body);
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[1].value, "");
-        write_sidecar(dir.path(), Path::new(name), &rows, false).unwrap();
+        write_sidecar(dir.path(), Path::new(name), &rows).unwrap();
         assert_eq!(read_sidecar(dir.path(), Path::new(name)), Some(rows));
     }
     assert_eq!(parse("[00:00]\n[00:01]"), []);
@@ -89,13 +89,14 @@ fn expansion_size_and_line_count_are_bounded() {
 }
 
 #[test]
-fn external_files_keep_the_album_structure_and_round_trip_milliseconds() {
+fn sidecars_require_an_existing_folder_and_round_trip_milliseconds() {
     let root = tempdir().unwrap();
     let track = Path::new("Album/CD 2/02. élève.flac");
     let lines = parse("[01:02.345]X\n[02:03.056]Y");
-    assert!(write_sidecar(root.path(), track, &lines, false).is_err());
+    assert!(write_sidecar(root.path(), track, &lines).is_err());
     assert!(!root.path().join("Album").exists());
-    write_sidecar(root.path(), track, &lines, true).unwrap();
+    fs::create_dir_all(root.path().join("Album/CD 2")).unwrap();
+    write_sidecar(root.path(), track, &lines).unwrap();
     assert_eq!(
         fs::read_to_string(root.path().join(track).with_extension("lrc")).unwrap(),
         "[01:02.345]X\n[02:03.056]Y\n"
@@ -110,16 +111,14 @@ fn local_files_are_never_overwritten_and_lrc_wins_when_valid() {
     let track = Path::new("test.wav");
     let plain = parse("Plain");
     let timed = parse("[00:01]Timed");
-    write_sidecar(root, track, &plain, false).unwrap();
+    write_sidecar(root, track, &plain).unwrap();
     assert_eq!(
         fs::read_to_string(root.join("test.txt")).unwrap(),
         "Plain\n"
     );
     for candidate in [&plain, &timed] {
         assert_eq!(
-            write_sidecar(root, track, candidate, false)
-                .unwrap_err()
-                .kind(),
+            write_sidecar(root, track, candidate).unwrap_err().kind(),
             ErrorKind::AlreadyExists
         );
     }
@@ -139,8 +138,8 @@ fn concurrent_writers_publish_one_complete_file_and_no_temporary_files() {
     let first = parse("First");
     let second = parse("Second");
     std::thread::scope(|scope| {
-        let a = scope.spawn(|| write_sidecar(&music, track, &first, false));
-        let b = scope.spawn(|| write_sidecar(&music, track, &second, false));
+        let a = scope.spawn(|| write_sidecar(&music, track, &first));
+        let b = scope.spawn(|| write_sidecar(&music, track, &second));
         let written = a.join().unwrap();
         let other = b.join().unwrap();
         let (expected, failed) = if written.is_ok() {
@@ -174,7 +173,7 @@ fn reject_paths_outside_the_root_and_links_in_any_component() {
     ] {
         assert!(open_audio(root, path).is_err());
         assert_eq!(read_sidecar(root, path), None);
-        assert!(write_sidecar(root, path, &parse("local"), true).is_err());
+        assert!(write_sidecar(root, path, &parse("local")).is_err());
     }
     assert!(!root.join("first").exists());
     assert!(!other.path().join("track.txt").exists());
@@ -203,6 +202,9 @@ fn embedded_lrc_is_not_cut_off_at_the_catalog_tag_limit() {
     tag.save_to_path(&path, WriteOptions::default()).unwrap();
     let audio = open_audio(dir.path(), Path::new("test.flac")).unwrap();
     assert_eq!(embedded(audio), [row(Some(2120), &value)]);
+    let tags = crate::tags::read(&path).unwrap().tags;
+    assert_eq!(tags.embedded_lyrics, Some("synced"));
+    assert!(!serde_json::to_string(&tags).unwrap().contains(&value));
 }
 
 #[test]

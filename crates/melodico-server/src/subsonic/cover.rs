@@ -99,6 +99,7 @@ fn size(asked: Option<u32>) -> u32 {
 /// The cover that the scan chose for an album, if any.
 fn cover(state: &AppState, saved: Option<Saved>) -> Option<Source> {
     let Some(Saved {
+        folder,
         source,
         reference: Some(reference),
         hash: Some(hash),
@@ -106,7 +107,7 @@ fn cover(state: &AppState, saved: Option<Saved>) -> Option<Source> {
     else {
         return None;
     };
-    let load = Box::new(loader(state, source, reference, hash.clone()));
+    let load = Box::new(loader(state, folder, source, reference, hash.clone()));
     Some(Source { hash, load })
 }
 
@@ -114,10 +115,7 @@ fn cover(state: &AppState, saved: Option<Saved>) -> Option<Source> {
 /// say): the one of the web app, [`artist_picture`].
 async fn picture(state: &AppState, id: i64) -> Result<Option<Source>, Error> {
     let picture = artist_picture(state, id).await.map_err(Error::internal)?;
-    Ok(picture.map(|(_, hash, path)| Source {
-        hash,
-        load: Box::new(move || std::fs::read(path)),
-    }))
+    Ok(picture.map(|(_, hash, load)| Source { hash, load }))
 }
 
 /// The cover of the playlist `id` that `user` sees, if it has one: its collage or the image

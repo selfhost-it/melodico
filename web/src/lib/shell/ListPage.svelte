@@ -16,6 +16,7 @@
   let {
     title,
     facts,
+    leadControl,
     filter,
     onclear,
     controls,
@@ -24,8 +25,9 @@
   }: {
     title: string;
     facts: string;
+    leadControl?: Snippet;
     filter?: { label: string; name: string; count: number; clear: string };
-    onclear: () => void;
+    onclear?: () => void;
     controls: Snippet;
     intro: Snippet;
     children: Snippet;
@@ -49,6 +51,14 @@
     }
   });
 
+  /** A new sort or filter starts below the compact bar, even when its rows are cached. */
+  export function showFirst() {
+    if (compact && head && scroller) {
+      scroller.scrollTop +=
+        head.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top - covered;
+    }
+  }
+
   // The column outlives the page: the next one starts at its top.
   $effect(() => scroller?.scrollTo(0, 0));
 
@@ -67,11 +77,13 @@
 </script>
 
 <div class="list-page" bind:this={root} style:--bar="{covered}px">
-  <div class="bar" class:compact bind:offsetHeight={bar}>
+  <div class="bar" class:with-control={!!leadControl} class:compact bind:offsetHeight={bar}>
     <div class="lead">
       <Page {title} />
       <p class="facts">{facts}</p>
-      {#if compact && filter}
+      {#if leadControl}
+        {@render leadControl()}
+      {:else if compact && filter}
         <span class="genre">
           <span class="label">{filter.label}</span>
           <span class="name">{filter.name}</span>
@@ -120,6 +132,45 @@
       background 0.3s ease,
       border-color 0.3s ease,
       box-shadow 0.3s ease;
+  }
+
+  .bar.with-control {
+    column-gap: 10px;
+  }
+  .with-control .lead {
+    flex-basis: 256px;
+    /* Reserve the same space in both header states. Even with the sidebar
+       open, the genre must have room for a short name and a four-digit count. */
+    min-width: min(100%, 316px);
+  }
+  @media (min-width: 1101px) and (max-width: 1160px) {
+    .with-control .lead {
+      min-width: 290px;
+      gap: 4px;
+    }
+    .with-control .controls {
+      gap: 6px;
+    }
+    .with-control :global(.album-sort),
+    .with-control :global(.genre-choice) {
+      padding-inline: 8px;
+      gap: 5px;
+    }
+  }
+  @media (max-width: 1100px) {
+    .with-control .facts {
+      display: none;
+    }
+  }
+  @media (max-width: 800px) {
+    .with-control .lead {
+      flex-basis: 100%;
+    }
+    .with-control .controls {
+      width: 100%;
+      flex-wrap: nowrap;
+      justify-content: flex-end;
+    }
   }
 
   .bar.compact {

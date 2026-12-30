@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE albums SET override_values = json_patch(json_remove(override_values,\n                  '$.title','$.sort_title','$.year','$.label','$.release_date','$.album_artist_id',\n                  '$.genre_primary_id','$.genres','$.compilation'), ?),\n               label = ?, release_date = ?, deezer_album_id = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "97899ef1848c8cbd943fafe4fa154228d3f7934dc8bf4855fd50f16da51d1037"
+}

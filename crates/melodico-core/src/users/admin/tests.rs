@@ -244,3 +244,40 @@ async fn the_libraries_count_their_tracks_and_stations() {
     let found = counts(&db).await.unwrap();
     assert_eq!((found.tracks, found.stations), (1, 1));
 }
+
+#[tokio::test]
+async fn a_restored_metadata_override_cannot_grant_access_to_an_active_session() {
+    async fn check(db: &Db, id: i64, expected: &Rights) {
+        assert_eq!(&rights(db, id).await.unwrap(), expected);
+        assert_eq!(&list(db).await.unwrap()[0].rights, expected);
+        let active = sessions::active(db, "existing", 1_001)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(active.access, expected.access());
+    }
+
+    let (dir, db) = temp_db().await;
+    let id = user(&db, "giulia", "user").await;
+    session(&db, id, "existing").await;
+    let mut expected = listener();
+    expected.role = Role::User;
+    set_rights(&db, id, &expected).await.unwrap();
+    sql(&db, r#"UPDATE users SET perm_overrides = '{"edit_metadata":true,"use_ai":true,"app_access":false}'"#).await;
+
+    check(&db, id, &expected).await;
+    db.close().await;
+    let file = dir.path().join("melodico.db");
+    let name = "melodico-20261217-0400.db";
+    std::fs::copy(&file, dir.path().join(format!("restore-{name}"))).unwrap();
+    let db = Db::open(dir.path()).await.unwrap();
+    check(&db, id, &expected).await;
+    set_rights(&db, id, &listener()).await.unwrap();
+    db.close().await;
+    assert_eq!(
+        crate::backup::restore::apply_pending(dir.path()).as_deref(),
+        Some(name)
+    );
+    let db = Db::open(dir.path()).await.unwrap();
+    check(&db, id, &expected).await;
+}

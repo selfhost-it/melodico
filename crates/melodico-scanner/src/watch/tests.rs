@@ -34,6 +34,11 @@ fn a_change_scans_its_album_folder() {
     assert_eq!(folder("A/CD1/01.flac").as_deref(), Some("A"));
     assert_eq!(folder("B/CD2").as_deref(), Some("B"));
     assert_eq!(folder("C/cover.jpg").as_deref(), Some("C"));
+    // A removed document still belongs to the album. Never queue temporary writes.
+    assert_eq!(folder("C/melodico.json").as_deref(), Some("C"));
+    assert_eq!(folder("C/.melodico-123.tmp"), None);
+    assert_eq!(folder("C/melodico.json.tmp"), None);
+    assert_eq!(folder("C/melodico.json.123.tmp"), None);
     // A removed folder.
     assert_eq!(folder("D/E").as_deref(), Some("D/E"));
     assert_eq!(folder("01.mp3").as_deref(), Some(""));
@@ -74,4 +79,60 @@ async fn a_failed_watch_is_retried_on_the_same_folder_only_until_it_works() {
     assert_eq!(status.get(), State::Running);
     assert!(watcher.watches.is_some());
     assert!(!watcher.look().await.unwrap(), "keep the healthy watches");
+}
+
+#[test]
+fn explicit_access_checks_do_not_queue_music_or_audiobook_scans() {
+    let area = tempfile::tempdir().unwrap();
+    let root = area.path();
+    for dir in [root.to_owned(), root.join("album")] {
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(".melodico-access-0123456789abcdef.tmp");
+        fs::write(&file, b"ok").unwrap();
+        assert_eq!(folder_of(root, &file), None);
+        assert_eq!(super::audiobook_folder_of(root, &file), None);
+        fs::remove_file(&file).unwrap();
+        assert_eq!(folder_of(root, &file), None);
+        assert_eq!(super::audiobook_folder_of(root, &file), None);
+    }
+}
+
+#[test]
+fn anonymous_probe_writes_do_not_trigger_scans_or_hide_real_changes() {
+    let path = Path::new("Album/#123");
+    let write = Event::new(EventKind::Modify(ModifyKind::Data(
+        notify::event::DataChange::Any,
+    )));
+    assert!(super::anonymous_write(&write, path));
+    assert!(!super::anonymous_write(
+        &write,
+        Path::new("Album/#123.flac")
+    ));
+    let remove = Event::new(EventKind::Remove(RemoveKind::Folder));
+    assert!(!super::anonymous_write(&remove, path));
+}
+
+#[test]
+fn book_artwork_changes_and_deletions_scan_the_containing_folder() {
+    let area = tempfile::tempdir().unwrap();
+    let root = area.path();
+    let folder = root.join("Book");
+    fs::create_dir(&folder).unwrap();
+    for name in ["custom.jpg", "custom.JPEG", "custom.webp", "second.png"] {
+        let path = folder.join(name);
+        fs::write(&path, b"image").unwrap();
+        assert_eq!(
+            super::audiobook_folder_of(root, &path).as_deref(),
+            Some("Book")
+        );
+        fs::remove_file(&path).unwrap();
+        assert_eq!(
+            super::audiobook_folder_of(root, &path).as_deref(),
+            Some("Book")
+        );
+    }
+    assert_eq!(
+        super::audiobook_folder_of(root, &folder.join(".melodico-stage/custom.jpg")),
+        None
+    );
 }

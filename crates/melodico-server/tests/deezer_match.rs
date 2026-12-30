@@ -86,7 +86,7 @@ async fn each_file_gets_a_track_of_deezer_once() {
 }
 
 #[tokio::test]
-async fn an_album_missing_here_or_on_deezer_is_a_404_and_the_permission_is_needed() {
+async fn an_album_missing_here_or_on_deezer_is_a_404_and_an_admin_is_needed() {
     let server = MockServer::start().await;
     Mock::given(path("/album/9"))
         .respond_with(ResponseTemplate::new(200).set_body_json(
@@ -113,6 +113,6 @@ async fn an_album_missing_here_or_on_deezer_is_a_404_and_the_permission_is_neede
     let (status, body) = matching(&app, &user, 1, json!({"deezer_album_id": 2})).await;
     assert_eq!(
         (status, body["error"]["code"].as_str()),
-        (403, Some("forbidden_permission"))
+        (403, Some("forbidden"))
     );
 }

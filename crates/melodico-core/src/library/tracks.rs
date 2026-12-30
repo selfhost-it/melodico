@@ -93,10 +93,14 @@ const COLUMNS: &str = "SELECT t.id, coalesce(t.disc_no, 1) AS disc, t.track_no A
            t.album_id, al.title AS album, al.cover_hash, coalesce(t.year, al.year) AS year, t.added_at,
            t.duration_ms, t.file_size, t.codec, t.bitrate, t.sample_rate, t.bit_depth,
            t.is_lossless AS lossless, t.is_hires AS hires, r.rating,
-           json_extract(t.file_tags, '$.replay_gain.track_gain') AS track_gain,
-           json_extract(t.file_tags, '$.replay_gain.track_peak') AS track_peak,
-           json_extract(t.file_tags, '$.replay_gain.album_gain') AS album_gain,
-           json_extract(t.file_tags, '$.replay_gain.album_peak') AS album_peak,
+           coalesce(json_extract(t.override_values, '$.replay_gain.track_gain'),
+                    json_extract(t.file_tags, '$.replay_gain.track_gain')) AS track_gain,
+           coalesce(json_extract(t.override_values, '$.replay_gain.track_peak'),
+                    json_extract(t.file_tags, '$.replay_gain.track_peak')) AS track_peak,
+           coalesce(json_extract(t.override_values, '$.replay_gain.album_gain'),
+                    json_extract(t.file_tags, '$.replay_gain.album_gain')) AS album_gain,
+           coalesce(json_extract(t.override_values, '$.replay_gain.album_peak'),
+                    json_extract(t.file_tags, '$.replay_gain.album_peak')) AS album_peak,
            f.ref_id IS NOT NULL AS favorite, d.track_id IS NOT NULL AS disabled,
            coalesce(s.play_count, 0) AS plays, s.last_played_at, ";
 // The main artist and the genre of the album are for the sorts: SQLite leaves out a LEFT JOIN on a

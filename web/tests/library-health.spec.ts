@@ -238,3 +238,50 @@ test.describe('health after a lost event stream', () => {
     await expect(next).toBeDisabled();
   });
 });
+
+test('the last full scan keeps its reasons after recovery and a different partial refusal', async ({
+  page
+}) => {
+  await signIn(page);
+  await trackEvents(page);
+  const last_full = {
+    id: 7,
+    state: 'failed',
+    partial: false,
+    finished_at: since,
+    music_refusal: { reason: 'missing', known: 80, missing: 0 },
+    audiobooks_refusal: { reason: 'empty', known: 2, missing: 2 }
+  };
+  const last = {
+    id: 9,
+    state: 'failed',
+    partial: true,
+    finished_at: since + 120,
+    music_refusal: { reason: 'too_many_missing', known: 80, missing: 24 }
+  };
+  let recovered = false;
+  await page.route('**/api/library/scan', (route) =>
+    route.fulfill({
+      json: {
+        last_full,
+        last: recovered ? last : last_full,
+        music_checked: 8,
+        audiobooks_checked: 8
+      }
+    })
+  );
+  await page.goto('/settings/library');
+  const health = page.getByRole('region', { name: 'Library health' });
+  const full = health.getByText(/^Last full scan stopped/);
+  await expect(full).toContainText('Music · Folder unavailable');
+  await expect(full).toContainText('Audiobooks · No audio files in the folder');
+  await expect(health.getByText(/Active warning/)).toHaveCount(0);
+  recovered = true;
+  await emit(page, { name: 'job.finished', data: { id: last.id, kind: 'scan', state: 'failed' } });
+  await expect(
+    health.getByText('Active warning · Music · More than a quarter of the files are missing')
+  ).toBeVisible();
+  await expect(full).toContainText('Music · Folder unavailable');
+  await expect(full).toContainText('Audiobooks · No audio files in the folder');
+  await checkA11y(page);
+});

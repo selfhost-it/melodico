@@ -1,0 +1,310 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "melodico audiobook v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "melodico"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "type": {
+      "const": "audiobook"
+    },
+    "audiobook": {
+      "$ref": "#/$defs/audiobook"
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/file"
+      },
+      "minItems": 1,
+      "maxItems": 10000
+    },
+    "cover": {
+      "$ref": "#/$defs/cover"
+    }
+  },
+  "required": [
+    "format",
+    "schemaVersion",
+    "type",
+    "audiobook"
+  ],
+  "$defs": {
+    "timestamp": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 35,
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "source": {
+      "enum": [
+        "tags",
+        "manual",
+        "openlibrary"
+      ]
+    },
+    "filename": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "pattern": "^(?![a-zA-Z][a-zA-Z0-9+.-]*:)(?!\\.{1,2}$)[^/\\\\\\x00-\\x1f]+$"
+    },
+    "milliseconds": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "text": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      },
+      "required": [
+        "value",
+        "source"
+      ]
+    },
+    "names": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "maxItems": 256
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      },
+      "required": [
+        "value",
+        "source"
+      ]
+    },
+    "year": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9999
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      },
+      "required": [
+        "value",
+        "source"
+      ]
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100000
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      },
+      "required": [
+        "value",
+        "source"
+      ]
+    },
+    "index": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "number",
+          "minimum": 0
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      },
+      "required": [
+        "value",
+        "source"
+      ]
+    },
+    "work": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "string",
+          "pattern": "^OL[0-9]{1,18}W$"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      },
+      "required": [
+        "value",
+        "source"
+      ]
+    },
+    "edition": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "string",
+          "pattern": "^OL[0-9]{1,18}M$"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      },
+      "required": [
+        "value",
+        "source"
+      ]
+    },
+    "audiobook": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "$ref": "#/$defs/text"
+        },
+        "authors": {
+          "$ref": "#/$defs/names"
+        },
+        "narrators": {
+          "$ref": "#/$defs/names"
+        },
+        "series": {
+          "$ref": "#/$defs/text"
+        },
+        "seriesIndex": {
+          "$ref": "#/$defs/index"
+        },
+        "description": {
+          "$ref": "#/$defs/summary"
+        },
+        "publishers": {
+          "$ref": "#/$defs/names"
+        },
+        "year": {
+          "$ref": "#/$defs/year"
+        },
+        "isbn": {
+          "$ref": "#/$defs/names"
+        },
+        "openLibraryWork": {
+          "$ref": "#/$defs/work"
+        },
+        "openLibraryEdition": {
+          "$ref": "#/$defs/edition"
+        },
+        "languages": {
+          "$ref": "#/$defs/names"
+        },
+        "genres": {
+          "$ref": "#/$defs/names"
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/timestamp"
+        }
+      }
+    },
+    "cover": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/filename"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/timestamp"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/filename"
+        },
+        "fingerprint": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 53,
+          "pattern": "^[0-9]{1,20}:[0-9a-f]{32}$"
+        },
+        "durationMs": {
+          "$ref": "#/$defs/milliseconds"
+        },
+        "chapters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/chapter"
+          },
+          "minItems": 1,
+          "maxItems": 10000
+        }
+      },
+      "required": [
+        "path",
+        "fingerprint"
+      ]
+    },
+    "chapter": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "$ref": "#/$defs/text"
+        },
+        "startMs": {
+          "$ref": "#/$defs/milliseconds"
+        },
+        "endMs": {
+          "$ref": "#/$defs/milliseconds"
+        },
+        "fileOffsetMs": {
+          "$ref": "#/$defs/milliseconds"
+        }
+      },
+      "required": [
+        "startMs",
+        "endMs",
+        "fileOffsetMs"
+      ]
+    }
+  }
+}

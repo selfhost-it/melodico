@@ -217,6 +217,7 @@ impl Watcher {
                     Some(Ok(event)) => {
                         let before = pending.len();
                         pending.extend(event.paths.iter().filter_map(|p| {
+                            if anonymous_write(&event, p) { return None; }
                             if self.audiobooks { audiobook_folder_of(&self.root, p) }
                             else { folder_of(&self.root, p) }
                         }));
@@ -321,6 +322,18 @@ fn off(e: &notify::Error) {
     }
 }
 
+// Linux reports writes to anonymous temporary files with the synthetic
+// name "#<inode>". Only data events are synthetic here. A real album named
+// "#123" still has creation, deletion and rename events.
+fn anonymous_write(event: &Event, path: &Path) -> bool {
+    matches!(event.kind, EventKind::Modify(ModifyKind::Data(_)))
+        && path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.strip_prefix('#'))
+            .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// The album folder of the changed `path`, relative to `root`; None for a path the scan skips.
 /// A path that is gone and not audio may have been a folder: that folder.
 fn folder_of(root: &Path, path: &Path) -> Option<String> {
@@ -329,7 +342,19 @@ fn folder_of(root: &Path, path: &Path) -> Option<String> {
     if relative.split('/').any(skipped) {
         return None;
     }
-    let dir = if is_audio(relative) || path.is_file() {
+    let name = path.file_name()?.to_str()?;
+    if name.starts_with("melodico.json.")
+        && path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("tmp"))
+    {
+        return None;
+    }
+    let dir = if is_audio(relative)
+        || name == "artist.jpg"
+        || name == melodico_core::collection::FILE_NAME
+        || path.is_file()
+    {
         dir_of(relative)
     } else {
         relative
@@ -345,15 +370,12 @@ fn audiobook_folder_of(root: &Path, path: &Path) -> Option<String> {
     {
         return None;
     }
-    let cover = path
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .is_some_and(|stem| {
-            ["cover", "folder", "front"]
-                .iter()
-                .any(|name| stem.eq_ignore_ascii_case(name))
-        });
-    if is_audiobook_audio(relative) || cover {
+    // A book can refer to an image with any supported filename.
+    // Infer the parent even after deletion when is_file() is already false.
+    if is_audiobook_audio(relative)
+        || crate::covers::image_path(relative)
+        || path.file_name()? == melodico_core::collection::FILE_NAME
+    {
         Some(dir_of(relative).to_owned())
     } else if path.is_file() {
         None

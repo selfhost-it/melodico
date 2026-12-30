@@ -1,17 +1,17 @@
 import type { Locator, Page } from '@playwright/test';
 import { newUser } from './accounts';
 import { checkA11y, expect, test } from './fixtures';
-import { genres, hold, longLibrary } from './long-lists';
+import { hold, longLibrary } from './long-lists';
 
 // The bar of the pages with a long list: the whole page is one scroll area, and the bar turns compact
-// once the summary and the genres have scrolled away.
+// once the summary has scrolled away.
 test.use({ locale: 'it-IT', viewport: { width: 1440, height: 900 } });
 
 const column = (page: Page) => page.locator('.content');
 const bar = (page: Page) => page.locator('.list-page > .bar');
 const facts = '624 album · 6.240 brani · 57 ore · 624 artisti';
 const list = (page: Page) => page.getByRole('list', { name: 'Album' });
-const chips = (page: Page) => page.getByRole('group', { name: 'Filtra per genere' });
+const picker = (page: Page) => page.getByRole('combobox', { name: /^Genere:/ });
 
 async function open(page: Page, browserName: string, path = '/albums?sort=title') {
   await newUser(page, `compact-${browserName}`);
@@ -34,7 +34,8 @@ const threshold = (page: Page) =>
   });
 
 async function expectCompact(page: Page, compact: boolean) {
-  if (compact) await expect(page.getByText(facts)).toBeVisible();
+  if (compact && page.viewportSize()!.width > 1100)
+    await expect(page.getByText(facts)).toBeVisible();
   else await expect(page.getByText(facts)).toBeHidden();
   // 22 px instead of 44, once its transition has ended.
   await expect
@@ -79,15 +80,15 @@ for (const [width, height] of [
     await page.setViewportSize({ width, height });
     await open(page, browserName);
     await expectCompact(page, false);
-    await expect(chips(page)).toBeInViewport();
+    await expect(picker(page)).toBeInViewport();
     await expectOneScroll(page);
 
     // The wheel over the covers scrolls the page: more than a row of them.
     await page.mouse.move(width / 2, height - 100);
     await page.mouse.wheel(0, 900);
     await expectCompact(page, true);
-    await expect(chips(page)).not.toBeInViewport();
-    await expect(page.getByRole('combobox', { name: /^Ordina:/ })).toBeInViewport({ ratio: 1 });
+    await expect(picker(page)).toBeInViewport();
+    await expect(page.getByRole('button', { name: /^Ordina:/ })).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole('button', { name: 'Vista a elenco' })).toBeInViewport({ ratio: 1 });
     const topbar = (await page.getByRole('banner').boundingBox())!;
     expect((await bar(page).boundingBox())!.y).toBeCloseTo(topbar.y + topbar.height, 0);
@@ -96,7 +97,7 @@ for (const [width, height] of [
 
     await page.mouse.wheel(0, -2000);
     await expectCompact(page, false);
-    await expect(chips(page)).toBeInViewport();
+    await expect(picker(page)).toBeInViewport();
   });
 }
 
@@ -128,27 +129,31 @@ test('around the threshold nothing jumps and the bar turns once', async ({ page,
   expect(turns).toBe(1);
 });
 
-test('the genre of the filter stays as a chip that removes it', async ({ page, browserName }) => {
+test('the genre stays available to change and clear while compact', async ({
+  page,
+  browserName
+}) => {
   await open(page, browserName);
-  await chips(page).getByRole('button', { name: /^Jazz/ }).click();
-  await expect(list(page).getByRole('listitem').first()).toHaveAttribute('aria-setsize', '52');
-  const remove = page.getByRole('button', { name: 'Rimuovi il filtro di genere Jazz' });
-  await expect(remove).toHaveCount(0);
   await scrollTo(page, 1200);
-  await expect(remove).toBeInViewport({ ratio: 1 });
-  await expect(bar(page)).toContainText('Genere: Jazz 52');
+  await expectCompact(page, true);
+  await picker(page).press('Enter');
+  await page.keyboard.press('j');
+  await page.keyboard.press('Enter');
+  await expect(list(page).getByRole('listitem').first()).toHaveAttribute('aria-setsize', '52');
+  await expect(picker(page)).toHaveAccessibleName('Genere: Jazz 52');
+  await expect(picker(page)).toBeFocused();
+  await expectCompact(page, true);
+  await expectBelow(page.locator('[data-index="0"]'), bar(page));
   await checkA11y(page);
-  // On a tablet the chip keeps the whole name and its button.
   await page.setViewportSize({ width: 1024, height: 768 });
-  await expect(remove).toBeInViewport({ ratio: 1 });
-  const cut = await bar(page)
-    .locator('.name')
-    .evaluate((el) => el.scrollWidth - el.clientWidth);
-  expect(cut).toBe(0);
-  await remove.click();
+  await scrollTo(page, 1200);
+  await expect(picker(page)).toBeInViewport({ ratio: 1 });
+  await picker(page).click();
+  await page.getByRole('option', { name: 'Tutti 624' }).click();
   await expect(page).toHaveURL(/\?sort=title$/);
-  await expect(remove).toHaveCount(0);
+  await expect(picker(page)).toHaveAccessibleName('Genere: Tutti');
   await expect(list(page).getByRole('listitem').first()).toHaveAttribute('aria-setsize', '624');
+  await expectBelow(page.locator('[data-index="0"]'), bar(page));
 });
 
 for (const view of ['grid', 'list']) {
@@ -199,8 +204,8 @@ for (const [width, view] of [
     const answer = await hold(page, '**/api/albums?*sort=year*');
     await scrollTo(page, 3000);
     await expectCompact(page, true);
-    await page.getByRole('combobox', { name: /^Ordina:/ }).click();
-    await page.getByRole('option', { name: 'Anno' }).click();
+    await page.getByRole('button', { name: /^Ordina:/ }).click();
+    await page.getByRole('menuitemradio', { name: 'Anno' }).click();
     await expectBelow(page.locator('.list-page [aria-busy="true"]'), bar(page));
     answer();
     const above = view === 'list' ? page.getByRole('columnheader', { name: 'Durata' }) : bar(page);
@@ -324,7 +329,7 @@ test.describe('on a phone', () => {
     browserName
   }) => {
     await open(page, browserName);
-    await expect(chips(page).getByRole('button')).toHaveCount(genres.length + 1);
+    await expect(picker(page)).toBeVisible();
     // With every genre, a whole row of covers shows before the bar turns compact.
     await scrollTo(page, (await threshold(page)) - 20);
     await expectCompact(page, false);
@@ -365,7 +370,7 @@ for (const view of ['grid', 'list']) {
     let before: number;
     try {
       await page.goto(`/albums?sort=title&view=${view}`);
-      await expect(chips(page).getByRole('button')).toHaveCount(genres.length + 1);
+      await expect(picker(page)).toBeVisible();
       before = await jump();
       await page.keyboard.press('Home');
       await expect(focused).toHaveAttribute('data-index', '0');

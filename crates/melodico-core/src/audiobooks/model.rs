@@ -84,7 +84,20 @@ pub struct AudiobookPage {
 }
 
 #[derive(Serialize, ToSchema)]
+pub struct AudiobookPublication {
+    pub work_id: Option<String>,
+    pub edition_id: Option<String>,
+    pub publishers: Vec<String>,
+    pub isbn: Vec<String>,
+    pub languages: Vec<String>,
+    pub genres: Vec<String>,
+}
+
+#[derive(Serialize, ToSchema)]
 pub struct AudiobookDetail {
+    /// Public bibliographic details, also available after an offline rebuild.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub publication: Option<AudiobookPublication>,
     pub import: Option<AudiobookImport>,
     pub book: Audiobook,
     /// Relative to the audiobook root. Empty for the root itself.

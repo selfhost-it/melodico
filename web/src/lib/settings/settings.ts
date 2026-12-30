@@ -77,10 +77,12 @@ export async function saveSettings(change: SettingsChange): Promise<boolean> {
       keys.settings,
       body(await api.PUT('/api/admin/settings', { body: change }))
     );
+    if (change.export_existing) void queryClient.invalidateQueries({ queryKey: keys.jobs });
     toast(m.settings_saved());
     return true;
   } catch (error) {
-    if (error instanceof ApiError && error.status === 422) toast(m.settings_invalid());
+    if (error instanceof ApiError && error.code === 'job_running') toast(m.settings_job_running());
+    else if (error instanceof ApiError && error.status === 422) toast(m.settings_invalid());
     // A 403 has its toast already (api/errors.ts).
     else if (!(error instanceof ApiError && error.status === 403)) toast(m.save_failed());
     return false;

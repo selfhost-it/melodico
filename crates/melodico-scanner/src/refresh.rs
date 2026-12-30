@@ -51,9 +51,11 @@ pub async fn refresh(
     artists: &mut Ids,
     genres: &mut Ids,
 ) -> sqlx::Result<()> {
-    for id in std::mem::take(&mut touched.albums) {
+    let albums = std::mem::take(&mut touched.albums);
+    for &id in &albums {
         album::refresh(db, id, artists, touched).await?;
     }
+    crate::artists::identity::tagged(db, &albums, &mut touched.artists).await?;
     let ids = std::mem::take(&mut touched.artists);
     for id in &ids {
         artist::refresh(db, *id).await?;

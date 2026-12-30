@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE album_documents SET stamp = NULL WHERE stamp IS NOT NULL\n                 AND album_id IN (SELECT value FROM json_each(?))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "7209749d6ddfb1e03e5a6ecaa8896e86c9164fe9116716e0a0c9728af68c05fb"
+}

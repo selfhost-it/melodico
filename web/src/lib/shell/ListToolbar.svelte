@@ -1,4 +1,5 @@
 <script lang="ts" generics="Sort extends string">
+  import type { Snippet } from 'svelte';
   import type { CoverSize } from '../components/cover';
   import Icon from '../components/Icon.svelte';
   import Select from '../components/Select.svelte';
@@ -10,6 +11,7 @@
     sort,
     view,
     size,
+    sortControl,
     sortLabel,
     viewLabel,
     onsort,
@@ -20,6 +22,7 @@
     sort: Sort;
     view: View;
     size?: CoverSize;
+    sortControl?: Snippet<[{ value: Sort; label: string }[], Sort, (sort: Sort) => void]>;
     sortLabel?: string;
     viewLabel?: string;
     onsort: (sort: Sort) => void;
@@ -41,14 +44,18 @@
 </script>
 
 <div class="toolbar">
-  <div class="sort-select" class:portraits>
-    <Select
-      label={sortLabel ?? m.albums_sort()}
-      items={sorts}
-      value={sort}
-      onchange={(value) => onsort(value as Sort)}
-    />
-  </div>
+  {#if sortControl}
+    {@render sortControl(sorts, sort, onsort)}
+  {:else}
+    <div class="sort-select" class:portraits>
+      <Select
+        label={sortLabel ?? m.albums_sort()}
+        items={sorts}
+        value={sort}
+        onchange={(value) => onsort(value as Sort)}
+      />
+    </div>
+  {/if}
   {#if portraits}
     <div class="portrait-controls sorts" role="group" aria-label={sortLabel}>
       {#each sorts as option (option.value)}

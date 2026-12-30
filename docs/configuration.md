@@ -10,7 +10,7 @@ melodico reads its startup settings once, at start: the defaults, then `melodico
 | --- | --- | --- |
 | `melodico.toml` and `MELODICO_*` | What melodico needs before it starts: address, directories, proxies and networks, ffmpeg, OIDC, the first admin, the AI providers, the radio-browser servers and the Deezer and Open Library APIs, scheduled jobs on or off, metrics, logs (the keys below) | The operator, then a restart (with Docker Compose `docker compose up -d`, see below) |
 | `MELODICO_*` only, usually from an environment file, or files (`*_file`) | Secrets: the master key, the OIDC client secret, the first admin's password, the keys of the AI providers ([Secrets](#secrets)) | The operator, then a restart (the same) |
-| Settings page (saved in the database) | Library: scan time, file watcher (changes take effect after restart), days before missing tracks are removed (0 to 3650, default 365). Backups: time and copies kept. Deezer and Open Library on or off. [Lyrics](lyrics.md) retrieval and storage. AI: costs accepted, models and limits. The state of each connection, read-only | An admin, while melodico runs |
+| Settings page (saved in the database) | Library: scan time, file watcher (changes take effect after restart), days before missing tracks are removed (0 to 3650, default 365). Backups: time and copies kept. Deezer and Open Library on or off. [Lyrics](lyrics.md) retrieval and [destinations for metadata, artwork and lyrics](settings.md#data-storage). AI: costs accepted, models and limits. The state of each connection, read-only | An admin, while melodico runs |
 | Administration pages (saved in the database) | Users, roles, permissions, Subsonic keys | An admin, or each user for their own keys |
 
 Settings → AI and services shows the variables and a [configuration guide](settings.md#configuration-guide)
@@ -112,6 +112,9 @@ Each secret comes from its environment variable, or from a file named by its `*_
   `melodico: configuration: MELODICO_LOG__COLOUR (log.colour): unknown key; [log] has level and format`.
 - `data_dir` is created if missing. If melodico cannot write there, it stops.
 - If `music_dir` or `audiobooks_dir` cannot be read, melodico logs a warning and starts without it.
+  The startup check uses the server process's effective permissions on each configured root.
+  It creates no files in either library. A writable root does not guarantee that the server can
+  save files in every album or audiobook folder, or that the volume has free space.
 - `melodico config check` checks the values and prints the configuration in effect as TOML. It does not
   touch the directories, read secret files or check the master key and first admin password.
   The server checks these at startup and requires `public_url` if OIDC is configured.
@@ -152,8 +155,10 @@ is set to 0700 at every start. The first author portrait upload creates `audiobo
 
 ### `music_dir`
 
-Your music. Read-only by default. Saving new lyric files next to tracks requires an explicit
-choice in Settings and write access to the album folder. Docker uses `/music`.
+Your music. The default **Database** destination requires only read access. To save companion
+files beside albums, grant [write access](settings.md#library-folder-access) and choose
+**Music folder** for the relevant categories in **Settings → Configuration → Data storage**.
+Docker uses `/music`.
 
 - Type: path
 - Default: none
@@ -162,7 +167,9 @@ choice in Settings and write access to the album folder. Docker uses `/music`.
 
 ### `audiobooks_dir`
 
-Your audiobooks. melodico only reads them. With Docker, mount them on `/audiobooks` and set this key
+Your audiobooks. The default **Database** destination requires only read access. To use
+**Audiobooks folder**, grant [write access](settings.md#library-folder-access) separately.
+With Docker, mount them on `/audiobooks` and set this key
 ([deployment/docker.md](deployment/docker.md#your-changes)); without it melodico has no audiobook folder.
 
 - Type: path
@@ -172,10 +179,12 @@ Your audiobooks. melodico only reads them. With Docker, mount them on `/audioboo
 
 ### `lyrics_dir`
 
-An optional folder for lyrics that mirrors the layout of `music_dir`. Use the absolute path to
-an existing directory without symlinks, separate from the music, audiobook and data folders. In Docker, mount it
-separately. To save lyrics there, choose the external folder in Settings → AI and services.
-If melodico cannot write a new lyric file, it keeps the lyrics in its data folder.
+A read-only source for lyrics saved by earlier versions. Use the absolute path to
+an existing directory without symlinks, separate from the music, audiobook and data folders.
+In Docker, mount it read-only. If the folder is missing or unsafe, the server logs a warning
+and starts without it. An upgrade changes the former external destination to **Database**
+and keeps your lookup mode and existing files. With the folder mounted, choose **Scan now**
+in **Settings → Library management** to [recover the lyrics](lyrics.md#save-results).
 
 - Type: absolute path
 - Default: none

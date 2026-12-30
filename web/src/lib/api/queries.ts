@@ -3,6 +3,7 @@ import { ApiError } from './errors';
 import type { components } from './schema';
 
 const users = ['users'] as const;
+const jobs = ['jobs'] as const;
 
 /**
  * The root of the query keys of each resource. A query starts with its root, for example
@@ -26,7 +27,8 @@ export const keys = {
   search: ['search'],
   playlists: ['playlists'],
   settings: ['settings'],
-  jobs: ['jobs'],
+  jobs,
+  issues: [...jobs, 'issues'],
   me: ['me'],
   sessions: ['sessions'],
   appKeys: ['app-keys'],
@@ -48,6 +50,7 @@ export function cancelInitialBooks(client: QueryClient, queryKey: QueryKey = key
 }
 
 const library = [
+  keys.issues,
   keys.albums,
   keys.albumList,
   keys.artists,
@@ -78,9 +81,11 @@ export const invalidations: Record<string, readonly QueryKey[]> = {
   'playlist.changed': [keys.playlists, keys.home],
   // The server info says which features are on, Deezer among them.
   'settings.changed': [
+    keys.issues,
     keys.settings,
     keys.server,
     [...keys.library, 'lyrics'],
+    [...keys.jobs, 'lyrics-batch'],
     [...keys.jobs, 'scan']
   ],
   'job.finished': [keys.jobs],
@@ -144,7 +149,28 @@ function patchTrack(client: QueryClient, key: QueryKey, change: Track) {
   });
 }
 
-type AlbumPages = InfiniteData<{ items: { id: number; favorite: boolean }[] }>;
+type AlbumPages = InfiniteData<{
+  total?: number;
+  next?: string | null;
+  items: { id: number; favorite: boolean }[];
+}>;
+
+// A final page can beat both the event and the HTTP confirmation. In that case
+// the read is idle but its cursor may have crossed a newly moved favorite.
+function needsAlbumRefresh(data?: AlbumPages) {
+  const pages = data?.pages;
+  if (!pages?.length) return false;
+  if (pages.at(-1)?.next) return true;
+  if (pages.length === 1) return false;
+  const ids = new Set<number>();
+  for (const page of pages) {
+    for (const item of page.items) {
+      if (ids.has(item.id)) return true;
+      ids.add(item.id);
+    }
+  }
+  return pages.some((page) => page.total !== undefined && page.total !== ids.size);
+}
 
 /**
  * Sets the favorite of an album in the loaded album lists. Reloading them would fetch again every
@@ -156,6 +182,17 @@ export function patchAlbumList(
 ): void {
   const { kind, id, favorite } = change;
   if (kind !== 'album' || typeof favorite !== 'boolean') return;
+  // A fetch can overwrite a patch with its older snapshot. A grouped cursor can
+  // also miss or duplicate an album moved across it. Restart only unfinished or inconsistent reads.
+  const interrupted = client
+    .getQueryCache()
+    .findAll({ queryKey: keys.albumList })
+    .filter(
+      (q) =>
+        q.state.fetchStatus !== 'idle' ||
+        (q.queryKey[3] && needsAlbumRefresh(q.state.data as AlbumPages | undefined))
+    );
+  for (const q of interrupted) void client.cancelQueries({ queryKey: q.queryKey, exact: true });
   client.setQueriesData<AlbumPages>({ queryKey: keys.albumList }, (data) =>
     data
       ? {
@@ -168,6 +205,7 @@ export function patchAlbumList(
         }
       : data
   );
+  for (const q of interrupted) void client.invalidateQueries({ queryKey: q.queryKey, exact: true });
 }
 
 /**

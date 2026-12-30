@@ -8,7 +8,14 @@ import {
   patchTrackLists,
   type UserDataChange
 } from './queries';
-import { cancelTrackRefresh, refreshHealth, refreshLibrary, resync } from './track-refresh';
+import {
+  cancelInitialLyrics,
+  cancelTrackRefresh,
+  invalidateEvent,
+  refreshHealth,
+  refreshLibrary,
+  resync
+} from './track-refresh';
 
 /** The state of the event stream: it feeds the "Server online" indicator. */
 export const connection = $state({ online: false, healthResyncs: 0 });
@@ -42,20 +49,22 @@ export const live = $state({
   radio: null as RadioTitle | null
 });
 
-/** Pending edits receive every track event. The player queue follows the disabled flag. */
+/** Pending edits receive track and album events. The player queue follows the disabled flag. */
 export const userData: {
   resync?: () => void;
-  track?: (change: UserDataChange & { id: number }) => void;
+  edit?: (change: UserDataChange & { id: number; kind: 'album' | 'track' }) => void;
   disabled?: (id: number, disabled: boolean) => void;
 } = {};
 
-/** Applies the data of an event to `live`, and tells `userData` of track changes. */
+/** Applies the data of an event to `live`, and tells `userData` of track and album changes. */
 export function applyEvent(name: string, data: unknown): void {
   const job = data as { kind?: string };
   const change = data as UserDataChange;
-  if (name === 'userdata.changed' && change.kind === 'track' && change.id !== undefined) {
-    userData.track?.({ ...change, id: change.id });
-    if (typeof change.disabled === 'boolean') userData.disabled?.(change.id, change.disabled);
+  if (name === 'userdata.changed' && change.id !== undefined) {
+    if (change.kind === 'track' || change.kind === 'album')
+      userData.edit?.({ ...change, id: change.id, kind: change.kind });
+    if (change.kind === 'track' && typeof change.disabled === 'boolean')
+      userData.disabled?.(change.id, change.disabled);
   }
   if (name === 'job.progress' && job.kind) live.jobs[job.kind] = data as JobProgress;
   if (name === 'job.finished' && job.kind) {
@@ -147,11 +156,19 @@ export function connectEvents(
           void refreshLibrary(client);
           return;
         }
-        // A new retention period changes cleanup dates for tracks already missing.
-        if (name === 'settings.changed') void refreshHealth(client);
+        if (name === 'settings.changed') {
+          // A new retention period changes cleanup dates for tracks already missing.
+          void refreshHealth(client);
+          // Both the playback policy and the track's availability may have changed.
+          cancelInitialBooks(client, keys.server);
+          cancelInitialLyrics(client);
+        }
+        // Invalidate a fresh status even when a first read predates the event.
+        if (name === 'job.finished' || name === 'settings.changed')
+          cancelInitialBooks(client, [...keys.jobs, 'lyrics-batch']);
         // A first read may predate a sharing revocation or a reorder.
         if (name === 'playlist.changed') cancelInitialBooks(client, keys.playlists);
-        for (const queryKey of queryKeys) void client.invalidateQueries({ queryKey });
+        for (const queryKey of queryKeys) void invalidateEvent(client, queryKey);
       });
     }
     // The rights of the user changed: the sidebar (`keys.me`) and any page may show something else.
@@ -174,6 +191,12 @@ export function connectEvents(
           if (name === 'job.finished' && (data as { kind?: string }).kind === 'scan') {
             endScan(client, data);
             void refreshLibrary(client);
+          }
+          if (name === 'job.finished' && (data as JobEnd).kind === 'lyrics_batch') {
+            cancelInitialLyrics(client);
+            void client.invalidateQueries({ queryKey: [...keys.library, 'lyrics'] });
+            cancelInitialBooks(client, [...keys.health, 'lyrics']);
+            void client.invalidateQueries({ queryKey: [...keys.health, 'lyrics'] });
           }
           // A new radio catalog; a failed update leaves the old one.
           const end = data as JobEnd;

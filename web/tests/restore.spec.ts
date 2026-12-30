@@ -104,7 +104,7 @@ for (const navigation of ['reload', 'tab switch']) {
     };
     const resume = async () => {
       if (navigation === 'reload') await page.reload();
-      else await page.getByRole('tab', { name: 'Gestione libreria' }).click();
+      else await page.getByRole('tab', { name: 'Configurazione' }).click();
     };
     await leave();
     const resumed = page.waitForResponse(verification);

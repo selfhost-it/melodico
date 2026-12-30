@@ -29,6 +29,7 @@ use tokio_util::sync::CancellationToken;
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::timeout::TimeoutLayer;
 
+pub use admin::library_access::AccessChecks;
 pub use serve::{HEADER_TIMEOUT, MAX_CONNECTIONS, serve};
 
 mod account;
@@ -76,6 +77,7 @@ pub mod subsonic;
 mod users;
 
 pub use healthcheck::healthcheck;
+pub use library::lyrics::LyricsService;
 pub use playlists::collages::Collages;
 pub use session::Signouts;
 pub use site::Site;
@@ -107,16 +109,15 @@ pub struct AppState {
     pub restored_from: Option<String>,
     /// The music folder shown in Library management, if configured.
     pub music_dir: Option<PathBuf>,
+    /// Per-library diagnostics and explicit write probes.
+    pub media_access: Arc<AccessChecks>,
     /// Optional mirror of the library, for song lyrics.
     pub lyrics_dir: Option<PathBuf>,
     /// The audiobooks folder, if configured: the settings show it.
     pub audiobooks_dir: Option<PathBuf>,
     /// The ffmpeg of the configuration, which the settings show.
     pub ffmpeg_path: PathBuf,
-    /// Local lyric reads have their own budget, independent of playback.
-    pub lyrics_reads: Arc<tokio::sync::Semaphore>,
-    pub lyrics_fetch: Arc<tokio::sync::Mutex<()>>,
-    pub lrclib: Arc<melodico_providers::lrclib::Lrclib>,
+    pub lyrics: LyricsService,
     /// Serialize waveform calculations independently of stream slots.
     pub waveforms: Arc<tokio::sync::Mutex<()>>,
     /// The address of the metrics, when they are on.
@@ -192,8 +193,23 @@ pub fn job_kinds_with_audiobooks(
     let music_dir = music_dir.map(Path::to_path_buf);
     vec![
         (
+            admin::transfer::KIND,
+            admin::transfer::job(
+                db.clone(),
+                music_dir.clone(),
+                books.as_ref().map(|(root, _)| root.clone()),
+                data_dir,
+            ),
+        ),
+        (
             melodico_scanner::KIND,
-            melodico_scanner::job::with_audiobooks(db.clone(), events.clone(), music_dir, books),
+            melodico_scanner::job::with_storage(
+                db.clone(),
+                events.clone(),
+                music_dir,
+                books,
+                Some(data_dir),
+            ),
         ),
         ("restore", restart.job(db.clone(), data_dir)),
         ("backup", backup::job(db.clone(), data_dir)),

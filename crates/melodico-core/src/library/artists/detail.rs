@@ -23,6 +23,10 @@ const COLLABORATIONS: i64 = 500;
 #[derive(Clone, Debug, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct ArtistPage {
     pub artist: ArtistCard,
+    /// Biography recovered from the main artist profile, when present.
+    pub biography: Option<String>,
+    /// Ordered genres supplied by the artist profile.
+    pub genres: Vec<String>,
     /// The tracks on which the artist is a guest.
     pub featured_count: i64,
     /// The length of the tracks of `track_count`.
@@ -125,7 +129,10 @@ pub async fn artist(db: &Db, user: i64, id: i64) -> Result<ArtistPage, Error> {
         None => (Vec::new(), 0),
     };
 
+    let (biography, genres) = super::profile(db, id).await?;
     Ok(ArtistPage {
+        biography,
+        genres,
         artist,
         featured_count: row.featured_count,
         duration_ms: row.duration_ms,

@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT json_group_array(id) AS \"ids!: String\" FROM (\n                SELECT a.id FROM json_each(?) p CROSS JOIN folders d\n                CROSS JOIN albums a ON a.folder_id=d.id\n                WHERE d.path=p.value OR (d.path>=p.value||'/' AND d.path<p.value||'0')\n                UNION\n                SELECT a.id FROM json_each(?) p CROSS JOIN folders d ON d.path=p.value\n                CROSS JOIN albums a ON a.folder_id=d.id\n            )",
+  "describe": {
+    "columns": [
+      {
+        "name": "ids!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "48621759e4a27abafb14af5ecdbf125e9df59ac3c89e103941377d6dd3945e18"
+}

@@ -3,8 +3,6 @@
 //! the two covers. Nothing is saved but the Deezer archive; the import (`super::import`) writes the
 //! fields this table changes. See docs/deezer.md.
 
-use std::path::PathBuf;
-
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -19,7 +17,7 @@ use super::deezer_error;
 use crate::AppState;
 use crate::auth::CurrentUser;
 use crate::error::ApiError;
-use crate::images::read_cover;
+use crate::images::loader;
 
 /// What the data of Deezer do to the data of the files.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, utoipa::ToSchema)]
@@ -170,9 +168,7 @@ pub(crate) async fn preview(
     // A new import replaces all overrides. Calculate the same result as import()
     // from the tags, but describe the change from what the listener sees now.
     let mut rows = fields(&album, &deezer, tracks.len(), request.mode);
-    if album.deezer_id.is_some() {
-        albums::from_files(&state.db, &mut album).await?;
-    }
+    before_import(&state.db, &mut album).await?;
     // Keep Deezer's spelling in its column. The import links artists and genres
     // by normalized name, so the resulting display names may differ.
     melodico_scanner::links::display_names(
@@ -195,6 +191,54 @@ pub(crate) async fn preview(
     }))
 }
 
+/// Remove only the previous provider layer from the comparison. Other
+/// values, including manual corrections after the last import, stay visible.
+pub(super) async fn before_import(
+    db: &melodico_core::db::Db,
+    album: &mut AlbumPage,
+) -> Result<(), ApiError> {
+    if album.deezer_id.is_none() {
+        return Ok(());
+    }
+    let Some(state) = melodico_scanner::portable::load(
+        db.read()
+            .acquire()
+            .await
+            .map_err(ApiError::internal)?
+            .as_mut(),
+        album.id,
+    )
+    .await
+    .map_err(ApiError::internal)?
+    else {
+        albums::from_files(db, album).await?;
+        return Ok(());
+    };
+    let mut original = album.clone();
+    albums::from_files(db, &mut original).await?;
+    let imported = |key: &str| state.visible["album"][key]["source"] == "deezer";
+    if imported("title") {
+        album.title = original.title;
+    }
+    if imported("artists") {
+        album.artist = original.artist;
+        album.artist_id = original.artist_id;
+    }
+    if imported("year") {
+        album.year = original.year;
+    }
+    if imported("releaseDate") {
+        album.release_date = original.release_date;
+    }
+    if imported("label") {
+        album.label = original.label;
+    }
+    if imported("genres") {
+        album.genres = original.genres;
+    }
+    Ok(())
+}
+
 /// 404 for an album that Deezer does not have, else as `deezer_error`.
 pub(super) fn not_found(e: Error) -> ApiError {
     match e {
@@ -209,6 +253,7 @@ async fn file_cover(state: &AppState, id: i64) -> Result<Option<Size>, ApiError>
         .await
         .map_err(ApiError::internal)?;
     let Some(Saved {
+        folder,
         source,
         reference: Some(reference),
         hash: Some(hash),
@@ -216,12 +261,7 @@ async fn file_cover(state: &AppState, id: i64) -> Result<Option<Size>, ApiError>
     else {
         return Ok(None);
     };
-    let (music_dir, data_dir): (Option<PathBuf>, PathBuf) =
-        (state.music_dir.clone(), state.data_dir.clone());
-    Ok(
-        size_of(move || read_cover(music_dir.as_deref(), &data_dir, &source, &reference, &hash))
-            .await,
-    )
+    Ok(size_of(loader(state, folder, source, reference, hash)).await)
 }
 
 /// The size of the image that `read` gives, from its header; none when it cannot be read.

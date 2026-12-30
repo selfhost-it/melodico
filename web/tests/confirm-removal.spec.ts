@@ -44,7 +44,10 @@ for (const locale of ['it-IT', 'en-US']) {
         await page.goto('/settings/library');
         await expect(open).toBeVisible();
         await page.reload();
-        const card = page.getByRole('region', { name: it ? 'Libreria' : 'Library', exact: true });
+        const card = page.getByRole('region', {
+          name: it ? 'Salute della libreria' : 'Library health',
+          exact: true
+        });
         const result = card.getByText(
           it ? /^Ultima scansione completa fermata · / : /^Last full scan stopped · /
         );

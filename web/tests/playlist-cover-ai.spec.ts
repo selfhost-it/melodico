@@ -59,6 +59,14 @@ test.describe('generation and selection', () => {
     await dialog.getByRole('button', { name: 'Riusa la descrizione' }).click();
     await expect(input).toHaveValue(description);
     await checkA11y(page);
+    // Live updates still need the simulated AI metadata until the save starts.
+    // Let the server handle both panel reloads triggered by the save and its event.
+    await page.route(`**/api/playlists/${id}/cover`, async (route) => {
+      if (route.request().method() === 'PUT') {
+        await page.route(`**/api/playlists/${id}/covers`, (read) => read.continue());
+      }
+      await route.continue();
+    });
     await apply.click();
     await expect(dialog).toBeHidden();
     const panel = await covers(page, id);

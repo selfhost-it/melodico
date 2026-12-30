@@ -1,9 +1,10 @@
-//! The cover of each album, in this order: the Deezer cover the import chose; an image in
-//! the album folder named `cover`, `folder` or `front`; the picture embedded in the first track;
+//! Cover preference: a chosen import, a portable document reference, an image named
+//! `cover`, `folder` or `front`, the picture embedded in the first track, then
 //! none, and the web app shows a placeholder. The scan saves the source, the reference and the hash
 //! of the content (`albums.cover_source`, `cover_ref`, `cover_hash`). See docs/scan.md, "Covers".
 
 mod embedded;
+pub mod portable;
 mod update;
 
 use std::fs;
@@ -68,29 +69,52 @@ pub fn hash_file(path: &Path) -> io::Result<String> {
 /// `first`: a folder image, else the picture embedded in that track, else none. True with it when the
 /// system could not read the folder or one of these files: once it can, the cover may be another.
 pub fn choose(root: &Path, dir: &str, first: Option<&str>) -> (Cover, bool) {
+    choose_from(root, dir, first, None, false)
+}
+
+pub(crate) fn choose_from(
+    root: &Path,
+    dir: &str,
+    first: Option<&str>,
+    preferred: Option<&str>,
+    edition: bool,
+) -> (Cover, bool) {
     let mut unread = false;
     // An image that is too large comes without an error of the system: it stays no cover.
     let mut failed = |e: io::Error| {
         unread |= e.raw_os_error().is_some();
         e.to_string()
     };
-    let image = folder_image(&root.join(dir)).unwrap_or_else(|e| {
+    let images = if edition {
+        // A replacement may carry new artwork in its tags. Images left in the
+        // directory and the prior import belong to the unconfirmed edition.
+        Ok(Vec::new())
+    } else {
+        candidates(&root.join(dir), preferred)
+    };
+    let images = images.unwrap_or_else(|e| {
         // An album without present tracks may have lost its folder for good.
         if first.is_some() {
             let error = failed(e);
             tracing::warn!(path = %dir, %error, "scan: cannot read a cover");
         }
-        None
+        Vec::new()
     });
-    if let Some(name) = image {
+    for name in images {
         let reference = if dir.is_empty() {
             name
         } else {
             format!("{dir}/{name}")
         };
-        let read = read_image(&root.join(&reference)).map_err(&mut failed);
-        if let Some(cover) = found("folder", &reference, read) {
-            return (cover, false);
+        let read = local_image(root, Path::new(&reference)).and_then(read_bounded);
+        if read
+            .as_ref()
+            .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+        {
+            continue;
+        }
+        if let Some(cover) = found("folder", &reference, read.map_err(&mut failed)) {
+            return (cover, unread);
         }
     }
     let embedded = first.and_then(|path| {
@@ -141,6 +165,15 @@ fn image_rank(name: &str) -> Option<(usize, usize)> {
 /// `.jpg`, `.jpeg`, `.png` or `.webp`, in any case; the first of those lists when there are several.
 /// An image the system cannot look at counts too: reading it gives the error.
 pub fn folder_image(dir: &Path) -> io::Result<Option<String>> {
+    Ok(candidates(dir, None)?.into_iter().next())
+}
+
+pub(crate) fn image_path(name: &str) -> bool {
+    name.rsplit_once('.')
+        .is_some_and(|(_, ext)| EXTENSIONS.iter().any(|e| e.eq_ignore_ascii_case(ext)))
+}
+
+fn candidates(dir: &Path, preferred: Option<&str>) -> io::Result<Vec<String>> {
     let mut images = Vec::new();
     for entry in fs::read_dir(dir)? {
         let name = entry?.file_name().into_string();
@@ -150,12 +183,27 @@ pub fn folder_image(dir: &Path) -> io::Result<Option<String>> {
         Ok(meta) => meta.is_file(),
         Err(e) => e.kind() != io::ErrorKind::NotFound,
     });
-    Ok(images.into_iter().min().map(|(_, name)| name))
+    images
+        .sort_unstable_by(|(a, x), (b, y)| (a, x != "cover.jpg", x).cmp(&(b, y != "cover.jpg", y)));
+    let mut names: Vec<_> = images.into_iter().map(|(_, name)| name).collect();
+    if let Some(path) = preferred.filter(|path| {
+        image_path(path)
+            && !path
+                .rsplit('/')
+                .next()
+                .is_some_and(|s| s.eq_ignore_ascii_case("artist.jpg"))
+    }) {
+        names.retain(|name| name != path);
+        names.insert(0, path.to_owned());
+    }
+    Ok(names)
 }
 
 /// The cover of an album as saved: source, reference and hash.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Saved {
+    /// Album directory relative to the music root, including after a move.
+    pub folder: String,
     pub source: String,
     pub reference: Option<String>,
     pub hash: Option<String>,
@@ -165,8 +213,9 @@ pub struct Saved {
 pub async fn album(db: &Db, id: i64) -> Result<Option<Saved>, sqlx::Error> {
     sqlx::query_as!(
         Saved,
-        r#"SELECT cover_source AS source, cover_ref AS reference, cover_hash AS hash
-           FROM albums WHERE id = ?"#,
+        r#"SELECT f.path AS "folder!", a.cover_source AS "source!",
+                  a.cover_ref AS "reference?", a.cover_hash AS "hash?"
+           FROM albums a JOIN folders f ON a.folder_id = f.id WHERE a.id = ?"#,
         id
     )
     .fetch_optional(db.read())
@@ -177,9 +226,10 @@ pub async fn album(db: &Db, id: i64) -> Result<Option<Saved>, sqlx::Error> {
 pub async fn track(db: &Db, id: i64) -> Result<Option<Saved>, sqlx::Error> {
     sqlx::query_as!(
         Saved,
-        r#"SELECT al.cover_source AS "source!", al.cover_ref AS "reference?",
+        r#"SELECT f.path AS "folder!", al.cover_source AS "source!", al.cover_ref AS "reference?",
                   al.cover_hash AS "hash?"
-           FROM tracks AS t JOIN albums AS al ON al.id = t.album_id WHERE t.id = ?"#,
+           FROM tracks AS t JOIN albums AS al ON al.id = t.album_id
+           JOIN folders AS f ON f.id = al.folder_id WHERE t.id = ?"#,
         id
     )
     .fetch_optional(db.read())
@@ -196,7 +246,9 @@ pub fn read(
 ) -> io::Result<Vec<u8>> {
     let missing = || io::Error::new(io::ErrorKind::NotFound, "no such cover");
     match (source, music_dir) {
-        ("folder", Some(music_dir)) => read_image(&music_dir.join(reference)),
+        ("folder", Some(music_dir)) => {
+            local_image(music_dir, Path::new(reference)).and_then(read_bounded)
+        }
         ("embedded", Some(music_dir)) => embedded(&music_dir.join(reference)).ok_or_else(missing),
         // The Deezer album id: digits only, so the path stays in its folder.
         ("deezer", _) if !reference.is_empty() && reference.bytes().all(|b| b.is_ascii_digit()) => {
@@ -206,15 +258,31 @@ pub fn read(
     }
 }
 
-/// The file at `path`, at most [`MAX_BYTES`].
+/// Use the same pinned, no-link lookup when scanning and on an image cache miss.
+fn local_image(root: &Path, path: &Path) -> io::Result<fs::File> {
+    use rustix::fs::{Mode, OFlags, openat};
+    let parent =
+        crate::portable::directory(root, path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+    let flags = OFlags::CLOEXEC | OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    Ok(openat(parent, name, flags, Mode::empty())?.into())
+}
+
 fn read_image(path: &Path) -> io::Result<Vec<u8>> {
-    if fs::metadata(path)?.len() > MAX_BYTES {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("larger than {MAX_BYTES} bytes"),
-        ));
+    read_bounded(fs::File::open(path)?)
+}
+
+fn read_bounded(file: fs::File) -> io::Result<Vec<u8>> {
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.len() > MAX_BYTES {
+        return Err(io::ErrorKind::InvalidData.into());
     }
-    fs::read(path)
+    let mut bytes = Vec::new();
+    file.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(bytes)
 }
 
 #[cfg(test)]

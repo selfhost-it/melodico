@@ -2,6 +2,9 @@
 //! the schedule or the start, or of some folders, from the file watcher. Its progress and counters
 //! go to the clients as `job.progress`; cancelling it stops it between batches. See docs/scan.md.
 
+mod retry;
+pub use retry::retry_music;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -35,10 +38,23 @@ pub fn with_audiobooks(
     music_dir: Option<PathBuf>,
     books: Option<(PathBuf, PathBuf)>,
 ) -> JobFn {
+    with_storage(db, events, music_dir, books, None)
+}
+
+/// The server supplies its data directory so scheduled scans can retry queued music writes.
+pub fn with_storage(
+    db: Db,
+    events: Events,
+    music_dir: Option<PathBuf>,
+    books: Option<(PathBuf, PathBuf)>,
+    data_dir: Option<&Path>,
+) -> JobFn {
+    let data_dir = data_dir.map(Arc::<Path>::from);
     let books = books.map(|(root, ffprobe)| (Arc::<Path>::from(root), Arc::<Path>::from(ffprobe)));
     Arc::new(move |job: Job| {
         let (db, events, music_dir, books) =
             (db.clone(), events.clone(), music_dir.clone(), books.clone());
+        let data_dir = data_dir.clone();
         Box::pin(async move {
             let only_books = job.params().get("audiobooks").and_then(Value::as_bool) == Some(true);
             let scope = scope_of(job.params());
@@ -46,6 +62,14 @@ pub fn with_audiobooks(
             let mut result = Ok(());
             if !only_books && let Some(music_dir) = music_dir.as_deref() {
                 result = music(&db, &events, music_dir, &scope, &job).await;
+                // The two roots can be mounted independently. Still scan books if a retry fails.
+                if result.is_ok()
+                    && let Some(data_dir) = data_dir.as_deref()
+                {
+                    result = retry::scheduled(&db, music_dir, data_dir, &job)
+                        .await
+                        .map_err(|e| e.to_string());
+                }
             }
             if !job.is_cancelled()
                 && (only_books || !scoped)
@@ -55,6 +79,17 @@ pub fn with_audiobooks(
                     audiobooks::scan(&db, &events, root, ffprobe, &scope, !only_books, &job).await;
                 if only_books && scope.is_full() && scanned.is_ok() {
                     recovered(&db, &job, "audiobooks").await?;
+                }
+                if scanned.is_ok()
+                    && !job.is_cancelled()
+                    && let Some(data) = data_dir.as_deref()
+                    && crate::sync::recovery::scheduled(&db, job.id())
+                        .await
+                        .map_err(|e| e.to_string())?
+                {
+                    crate::book_sync::retry(&db, root, data, || job.is_cancelled())
+                        .await
+                        .map_err(|e| e.to_string())?;
                 }
                 return result.and(scanned);
             }

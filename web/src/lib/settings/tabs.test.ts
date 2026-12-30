@@ -24,7 +24,7 @@ describe('settings routes', () => {
   });
 
   it('redirects unknown sections to settings', () => {
-    for (const section of ['other', 'users/1', 'preferences/1', 'library2']) {
+    for (const section of ['other', 'configuration/1', 'users/1', 'preferences/1', 'library2']) {
       expect(settingsRoute(section, true).redirect).toBe('/settings');
     }
   });
@@ -33,7 +33,13 @@ describe('settings routes', () => {
     for (const section of ['', 'preferences']) {
       expect(settingsRoute(section, false)).toEqual({ tab: 'preferences' });
     }
-    for (const section of ['users', 'library', 'services', 'library/audiobooks/One']) {
+    for (const section of [
+      'users',
+      'library',
+      'configuration',
+      'services',
+      'library/audiobooks/One'
+    ]) {
       expect(settingsRoute(section, false)).toEqual({
         tab: 'preferences',
         redirect: '/settings/preferences'

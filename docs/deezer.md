@@ -60,7 +60,7 @@ cannot replace the newer results or overwrite words typed while waiting. Use the
 arrow keys to select a result and Enter to review it.
 
 Step 1 of the import: `POST /api/albums/{id}/deezer/search` with `{"q": "..."}` finds the album
-`id` of the library on Deezer. It needs `edit_metadata` and the music library
+`id` of the library on Deezer. It requires the Admin role and Music access
 ([permissions](permissions.md)).
 
 - **Query.** `q` holds words, a Deezer album id (`302127`) or a link `deezer.com/(xx/)album/<id>`
@@ -93,7 +93,7 @@ Step 1 of the import: `POST /api/albums/{id}/deezer/search` with `{"q": "..."}` 
 The panel "Metadati da Deezer" of the web app (`web/src/lib/deezer`)
 opens from "Cerca metadati" in the menu of an album ("Altre azioni" and the right click or long press, on
 the album page and in the grid and list of the Albums page) and in the "Metadati" panel of the Folders
-page, for users with `edit_metadata` while Deezer is on. The menus open one panel of the app
+page, for admins with Music access while Deezer is on. The menus open one panel of the app
 (`panel.ts`, mounted in the layout of the signed-in pages); after an import the lists load again, so a
 card shows the new title and cover at once. Opening it is the user's action that searches with the default
 query. The keyboard does it all: Enter in the field searches,
@@ -130,8 +130,8 @@ copertina" (or "Importa metadati" without the cover of Deezer).
 
 Step 2 of the import: `POST /api/albums/{id}/deezer/preview` with
 `{"deezer_album_id": 302127, "mode": "replace"}` compares the album `id` of the library with the Deezer
-album chosen in step 1, and saves nothing but the [archive](#local-archive). It needs `edit_metadata` and
-the music library, like the search.
+album chosen in step 1, and saves nothing but the [archive](#local-archive). It requires the Admin role and
+Music access, like the search.
 
 - **Reads.** The album with its tracks, its artist (`/artist/{id}`) and its cover, through the archive:
   Deezer is asked only for what the archive lacks, so switching the mode asks Deezer nothing.
@@ -173,7 +173,7 @@ the music library, like the search.
 
 Step 3 of the import: `POST /api/albums/{id}/deezer/match` with `{"deezer_album_id": 302127}`
 matches each present file of the album `id` with a track of the Deezer album, and saves nothing but the
-[archive](#local-archive). It needs `edit_metadata` and the music library, like the search. The answer
+[archive](#local-archive). It requires the Admin role and Music access, like the search. The answer
 gives `files`, in the order of the album page, each with `track_id`, `name` (the name of the file),
 `duration` (seconds), `deezer_track_id` (null for none) and `method`; and `tracks`, the tracks of
 Deezer in their order (`id`, `title`, `duration`, `disc`, `position`), for the choice of the user.
@@ -209,10 +209,18 @@ Step 4: `POST /api/albums/{id}/deezer/import` with
 `{"deezer_album_id": 302127, "mode": "replace", "use_cover": true, "mapping": [{"track_id": 7, "deezer_track_id": 3135556}]}`
 writes the Deezer album into the album `id` of the library in one transaction, and answers
 `{"deezer_album_id", "title", "cover", "tracks"}`: the Deezer title, whether the cover of Deezer was taken,
-and the number of files that took a track. It needs `edit_metadata` and the music library, and sends
-`library.changed`. **The music files are never written**: every value goes to `override_values`
-([database.md](database.md#library)), which wins over the values of the files in the columns, and a scan
-keeps it.
+and the number of files that took a track. It requires the Admin role and Music access, and sends
+`library.changed`. Audio files and embedded tags stay intact. The catalog keeps effective values
+in [SQLite](database.md#library). With folder storage for metadata, the server also publishes
+[melodico.json](collection/README.md) in the album directory. A complete document combines
+the accepted changes with existing values, including tracks left unmatched, and identifies the
+source of each field. Previews never publish files. The raw provider response, user identity,
+match scores and server paths remain private.
+
+The import commits the pending document before publishing it. Publication uses a private
+temporary directory on the same filesystem and verifies the previous file against its original
+digest. If the share becomes unavailable, the database retains the changes for a later retry.
+Switching to Database disables further publication and leaves existing files intact.
 
 - **Album.** The album takes the result of the [preview](#preview), calculated from the file tags
   and the chosen Deezer edition. This includes title, release date (and year), label, genres (the first one the main
@@ -240,17 +248,36 @@ Errors: `404 not_found` for an album of the library or of Deezer that does not e
 file of the mapping that is not a present file of the album, a track that is not of the Deezer album,
 or either one twice; `502` and `409` as for the search.
 
-**Undo Deezer import** ("Annulla importazione Deezer"): `POST /api/albums/{id}/deezer/restore` answers 204. The album and its
-tracks show the values of their files again, cover included, `override_values` empty; the records of
-the import go. The Deezer archive stays, and so do the Deezer id and the picture an artist got: they
+**Undo Deezer import** ("Annulla importazione Deezer"): `POST /api/albums/{id}/deezer/restore` answers 204. Only values still attributed to the import are removed. A later manual correction survives,
+including one made by editing the document between scans. Unchanged imported fields return to
+their tag values. The server updates the album, tracks, search index and import records together.
+Folder storage uses the same publication and recovery rules for undo as for import. The Deezer archive stays, and so do the Deezer id and the picture an artist got: they
 change no value of the files. An artist or a genre the import brought and nothing else uses is deleted,
 as by a scan. The "Altre azioni" menu of the album page ends with the command, with a confirmation, for
-users with `edit_metadata` when the album is imported (`deezer_id`), even with Deezer off.
+admins with Music access when the album is imported (`deezer_id`), even with Deezer off.
+
+### Saving the selected cover beside the music
+
+With **Covers** set to **Database**, the JPEG stays in the internal archive. With **Music folder**,
+the server also saves the confirmed image as `cover.jpg` at the album root, including for a
+multi-disc release. The [artist picture](#artist-pictures) is saved separately.
+Other folder images, embedded pictures and audio tags are untouched.
+Only a previous copy written by this server and still matching its recorded hash can be replaced
+or removed on undo. An existing personal `cover.jpg`, even an invalid image, blocks publication.
+If metadata stays in the database and an existing album document names a different cover,
+melodico reports a conflict and leaves the document and images untouched. Otherwise the
+existing reference would take priority over the new image on another server.
+The selected image remains available internally. A write failure is recorded separately from
+metadata and retried against the original baseline. A conflicting file requires a decision.
+
+When both categories use the music folder, a successful copy adds a relative `cover.path` and
+the cover's own UTC `updatedAt` to the album document. Retrying or copying the same image preserves
+that date. Saving just a cover with metadata set to Database never creates a JSON file.
 
 ## Artist pictures
 
 "Cerca artista" ("Search artist"): the card of an artist without a picture shows the command
-to users with `edit_metadata` when Deezer is on. It opens a dialog that searches Deezer at once for the
+to admins with Music access when Deezer is on. It opens a dialog that searches Deezer at once for the
 name of the artist; other words search again.
 
 - `POST /api/artists/{id}/deezer/search` with `{"q": "…"}` (empty or absent: the name of the artist,
@@ -264,7 +291,16 @@ name of the artist; other words search again.
   (`deezer_artist_id`), and `library.changed` goes out. `422 no_picture` for a Deezer artist
   without a picture, `404` for an artist that does not exist in the library or on Deezer.
 
-All three need `edit_metadata` and the music library; `502` and `409` as for the search.
+All three require the Admin role and Music access. Errors `502` and `409` follow the same rules as search.
+
+When **Covers** uses **Music folder**, choosing a portrait queues one `artist.jpg` per
+main album, including the picture selected by an album import. A new picture replaces
+only copies still matching the last publication. Existing personal files stay intact,
+even when they match an earlier selection. Each pending write retains the UTC time
+of the original choice for later retries. With **Metadata** also using **Music folder**,
+the document records the matching photo's relative path, hash and independent date.
+Changing just the profile preserves the photo date. Undoing an album import keeps
+the shared artist picture.
 
 ## Local archive
 

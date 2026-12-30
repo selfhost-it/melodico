@@ -149,3 +149,29 @@ describe('now playing', () => {
     expect(done).toBe(true);
   });
 });
+
+it('reports actual starts even for queue entries without an album id', async () => {
+  const starts: string[] = [];
+  const reporter = new NowPlayingReporter({
+    fetch: async (url, init) => {
+      if (init?.method === 'POST') starts.push(String(url));
+      return new Response(null, { status: 204 });
+    }
+  });
+  const change = async (state: import('./engine-types').PlayerState, track = first) => {
+    reporter.changed({ state, track, position: 0 });
+    await settle();
+  };
+  await change('paused');
+  await change('loading');
+  await change('buffering');
+  expect(starts).toEqual([]);
+  await change('playing');
+  await change('buffering');
+  await change('playing');
+  await change('loading', second);
+  expect(starts).toEqual(['/api/tracks/7/started']);
+  await change('playing', second);
+  expect(starts).toEqual(['/api/tracks/7/started', '/api/tracks/8/started']);
+  await change('idle');
+});

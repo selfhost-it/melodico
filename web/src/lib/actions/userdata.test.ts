@@ -71,6 +71,19 @@ describe('change', () => {
     stop();
   });
 
+  it('keeps a second tab’s newer album heart after a late success', async () => {
+    const stop = watchChanges();
+    const { send, settle } = later();
+    const done = change('album', 3, 'favorite', true, send);
+    applyEvent('userdata.changed', { kind: 'album', id: 3, favorite: true });
+    applyEvent('userdata.changed', { kind: 'album', id: 3, favorite: false });
+    expect(shown('album', 3, 'favorite', true)).toBe(false);
+    settle.ok();
+    expect(await done).toBe(false);
+    expect(patch).not.toHaveBeenCalled();
+    stop();
+  });
+
   it('leaves a track snapshot visible and never patches a delayed reply across a gap', async () => {
     const stop = watchChanges();
     const { send, settle } = later();

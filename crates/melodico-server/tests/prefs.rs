@@ -46,6 +46,7 @@ async fn preferences_follow_the_user_on_every_device() {
         "accent": "#FF6A3D",
         "cover_size": "large",
         "album_view": "list",
+        "album_favorites_first": true,
         "artist_view": "list",
         "book_view": "list",
         "tracks_columns": ["album", "year"],

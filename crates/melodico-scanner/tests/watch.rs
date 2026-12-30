@@ -194,3 +194,34 @@ async fn removing_only_the_watched_cover_updates_its_album_without_walking_track
     let empty = "SELECT count(*) FROM albums WHERE cover_source = 'none' AND cover_hash IS NULL";
     assert_eq!(lib.count(empty).await, 1);
 }
+
+#[tokio::test]
+async fn a_watched_document_is_imported_and_its_removal_is_reported() {
+    let lib = Lib::new().await;
+    lib.add("Set/song.flac", 440, 1, &tags("Title", "Artist", "Record"));
+    lib.scan().await;
+    let watcher = Watcher::start(lib.root.clone(), jobs(&lib).await, Status::default())
+        .await
+        .unwrap();
+    let watching = tokio::spawn(watcher.run(std::future::pending()));
+    let file = lib.path("Set/melodico.json");
+    let temporary = lib.path("Set/.melodico-1.tmp");
+    std::fs::write(&temporary,
+        r#"{"type":"album","format":"melodico","schemaVersion":1,"album":{"year":{"value":1985,"source":"manual"}}}"#
+    ).unwrap();
+    std::fs::rename(temporary, &file).unwrap();
+    counts(&lib, "SELECT COUNT(*) FROM albums WHERE year=1985", 1).await;
+    std::fs::remove_file(file).unwrap();
+    counts(
+        &lib,
+        "SELECT COUNT(*) FROM album_documents WHERE json_extract(state,'$.issue')='missing'",
+        1,
+    )
+    .await;
+    assert_eq!(
+        lib.count("SELECT COUNT(*) FROM albums WHERE year=1985")
+            .await,
+        1
+    );
+    watching.abort();
+}

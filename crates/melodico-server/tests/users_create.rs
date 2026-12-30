@@ -146,6 +146,9 @@ async fn a_body_not_valid_is_refused() {
         let answer = outcome(create(&app, &admin, body.clone()).await).await;
         assert_eq!(answer, (status, code.to_owned()), "{body}");
     }
+    let legacy = json!({ "username": "anna", "password": PASSWORD,
+        "role": "user", "overrides": { "edit_metadata": true } });
+    assert_eq!(create(&app, &admin, legacy).await.status(), 422);
     let unknown = json!({ "username": "anna", "password": PASSWORD, "role": "user", "oidc": true });
     assert_eq!(create(&app, &admin, unknown).await.status(), 422);
     assert!(find(&list(&app, &admin).await, "anna").is_none());

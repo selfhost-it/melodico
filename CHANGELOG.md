@@ -3,6 +3,49 @@
 Every release of melodico: what changed for the people who install and use it. Versions follow
 [SemVer](https://semver.org).
 
+## [0.1.0-rc.20] - 2026-12-30
+
+### Before you upgrade
+
+- Make a [backup](https://github.com/selfhost-it/melodico/blob/v0.1.0-rc.20/docs/backup.md)
+  before upgrading. The first full music scan reads each track once to find embedded
+  lyrics. Allow about as much time as for a new library.
+- Before scanning, move private notes whose filenames match a recording and end in
+  `.txt` or `.lrc`. The scanner can save them as lyrics for anyone with music access.
+- Only administrators with access to a library can edit its shared metadata.
+  Previous account overrides for this permission no longer apply.
+- If you saved lyrics in an external folder, new results now go to **Database**.
+  Leave the old folder mounted read-only and run **Scan now** to recover its
+  files. Upgrades keep your choice of online lookup mode.
+- New installations look up missing lyrics on LRCLIB when a song first plays in the
+  web app. This sends track metadata, even if the lyrics panel is closed. For local
+  playback only, choose **Off** in **AI and services → Song lyrics** before playing.
+  Review [lyrics and privacy](https://github.com/selfhost-it/melodico/blob/v0.1.0-rc.20/docs/lyrics.md)
+  before enabling online lookup.
+
+### Keep metadata with your collection
+
+- Choose where to save metadata, covers and lyrics in **Server settings → Configuration
+  → Data storage**. Database is the default. Choose the folder for individual categories
+  and check write access separately for music and audiobooks.
+- Start with new edits or export existing data too. Check the estimated space, stop and
+  resume the transfer, and retry waiting saves after fixing access. Your original audio
+  files stay untouched.
+- Copy an album or audiobook to another server and scan it offline. A read-only folder
+  works too. The [format guide](https://github.com/selfhost-it/melodico/blob/v0.1.0-rc.20/docs/collection/guide.md)
+  explains how to check `melodico.json`, artwork, lyrics, artist profiles and chapters.
+  Keep a separate backup for accounts, playlists, ratings, bookmarks and listening history.
+- Administrators can review **Library management → Sync problems** and compare conflicting
+  fields before deciding which to keep. A dot next to your name marks problems that need
+  attention.
+
+### Albums and lyrics
+
+- Filter albums by genre and turn on **Favorites first** under **Sort** to bring your
+  favorites to the top, even in a large collection. The choice is saved for your account.
+- Administrators can preview a search for missing lyrics under **Library health**, then
+  confirm, stop or resume it. Existing lyrics are preserved.
+
 ## [0.1.0-rc.19] - 2026-12-28
 
 ### Before you upgrade

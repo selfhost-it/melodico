@@ -207,11 +207,18 @@ pub(crate) async fn apply_walk(
         let found: Vec<i64> = items.iter().filter_map(|i| i.id).collect();
         report.removed = cleanup::purge(&mut tx, days, now, &found).await?;
     }
-    cleanup::drop_empty(&mut tx).await?;
+    cleanup::finish(&mut tx, scope).await?;
     writer.refresh(&mut tx).await?;
     writer.sweep(&mut tx).await?;
     tx.commit().await?;
-    let covered = covers::update(db, root, scope, &writer.take_refreshed(), observer).await?;
+    let touched = writer.take_refreshed();
+    if !stopped {
+        crate::portable::update(db, root, scope, walked.documents, &touched, observer).await?;
+        crate::artists::portraits::scan(db, root, scope, walked.portraits, observer).await?;
+        crate::artists::recover::refresh(db, observer).await?;
+        crate::lyrics::scan(db, root, scope, &walked.lyrics, observer).await?;
+    }
+    let covered = covers::update(db, root, scope, &touched, observer).await?;
     report.failed += walked.unreadable.len();
     status.albums_added = writer.albums_added;
     if stopped || !covered {

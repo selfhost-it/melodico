@@ -17,6 +17,8 @@ const NOT_USER_DATA: &[&str] = &[
     "scan_issue_scope",
     "_sqlx_migrations",
     "jobs",
+    "lyrics_batch",
+    "lyrics_batch_tracks", // Shared job selection and checkpoints, independent of listener accounts.
     "sessions",
     "app_keys",
     "password_resets",
@@ -26,11 +28,25 @@ const NOT_USER_DATA: &[&str] = &[
     "ai_usage",
     "folders",
     "artists",
+    "artist_profiles", // Shared artist metadata and synchronization state.
+    "artist_updates",
+    "artist_copies",
+    "artist_refresh",
+    "previous_portraits",
+    "artist_rebind",
     "genres",
     "albums",
     "tracks",
     "track_waveforms",
+    "sync_issues",
+    "collection_plan",
+    "collection_transfer",
+    "collection_failures",
+    "collection_copies",
+    "book_documents",
+    "album_documents",     // Shared metadata, independent of user accounts.
     "accepted_album_gaps", // Shared catalog diagnostics, independent of user accounts.
+    "lyrics_references",   // Album-relative file references from shared documents.
     "track_lyrics",        // Shared recording data, without any listener or lookup history.
     "audiobooks",
     "audiobook_files",

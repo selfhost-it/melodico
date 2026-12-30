@@ -7,6 +7,7 @@ pub mod audiobooks;
 pub mod backup;
 pub mod books;
 pub mod catalog;
+pub mod collection;
 pub mod color;
 pub mod config;
 pub mod crypto;

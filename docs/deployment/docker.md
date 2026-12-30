@@ -122,9 +122,37 @@ release: pin a version to choose when you upgrade. The same image, with the same
   named volume starts owned by 1000.
 - To run as another user, set `user: "UID:GID"` in `docker-compose.override.yml` (`--user UID:GID`
   with `docker run`) and give `/data` to that user. No entrypoint script changes owners for you.
-- The music and the audiobooks need only to be readable by that user. Mount them with `:ro`: melodico
-  never writes there.
+- Keep music and audiobooks mounted with `:ro` when using the default **Database** destinations.
 - What melodico creates in `/data` is readable only by its user (umask 077).
+
+### Write access
+
+To use [folder storage](../settings.md#data-storage), make only the selected library writable.
+The host filesystem must be mounted read-write, and the container's UID and GID must allow
+reading, traversing and writing the root and relevant subfolders.
+
+For the supplied music volume, add or update the entry for `/music` in
+`deploy/docker-compose.override.yml`. Keep the existing source and target paths.
+
+```yaml
+services:
+  melodico:
+    volumes:
+      - type: bind
+        source: ${MUSIC_DIR:?MUSIC_DIR}
+        target: /music
+        read_only: false
+        bind:
+          create_host_path: false
+```
+
+For audiobooks, use your existing host path with target `/audiobooks`. Keep
+`MELODICO_AUDIOBOOKS_DIR` set. If you use the short form, change only that volume's `:ro`
+to `:rw`. Leave a legacy `lyrics_dir` mirror read-only.
+
+From `deploy/`, run `docker compose up -d` to recreate the container after a volume change.
+Choose **Check again** under **Settings → Configuration → Data storage**. When only file
+permissions changed, you can recheck directly.
 
 ## Music on a network share
 

@@ -70,6 +70,7 @@ async fn the_grid_filters_sorts_and_pages() {
         ("year_from=1960", vec![2]),
         ("year_to=1960", vec![1]),
         ("favorites=true", vec![2]),
+        ("genre=1&sort=title&favorites_first=true", vec![2, 1]),
         ("min_rating=4", vec![2]),
     ] {
         let (status, page) = get(&client, &app, &format!("/api/albums?{query}")).await;

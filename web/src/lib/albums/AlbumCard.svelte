@@ -1,8 +1,9 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import { menu } from '../actions/actions';
-  import Favorite from '../actions/Favorite.svelte';
+  import { can, menu } from '../actions/actions';
+  import AlbumHeart from './AlbumHeart.svelte';
   import type { components } from '../api/schema';
+  import Icon from '../components/Icon.svelte';
   import Card from '../components/Card.svelte';
   import DropdownMenu from '../components/DropdownMenu.svelte';
   import { artistName } from '../i18n/names';
@@ -24,9 +25,17 @@
     album,
     me,
     features,
+    grouped,
     now,
     tabindex
-  }: { album: Album; me?: Me; features?: Features | null; now: Now; tabindex: number } = $props();
+  }: {
+    album: Album;
+    grouped: boolean;
+    me?: Me;
+    features?: Features | null;
+    now: Now;
+    tabindex: number;
+  } = $props();
 
   const target = $derived({
     kind: 'album' as const,
@@ -77,15 +86,14 @@
   >
     {#snippet overlay()}
       {#if now}<span class="badge"><NowBadge playing={now === 'playing'} /></span>{/if}
+      {#if grouped && album.favorite}
+        <span class="badge favorite" role="img" aria-label={m.albums_favorite()}>
+          <Icon name="heart" size={15} filled />
+        </span>
+      {/if}
       {#if armed}
         <div class="tools">
-          <Favorite
-            kind="album"
-            id={album.id}
-            title={album.title}
-            favorite={album.favorite}
-            {tabindex}
-          />
+          {#if can(me).contribute}<AlbumHeart {album} {grouped} {tabindex} />{/if}
           <DropdownMenu label={m.action_more({ title: album.title })} {...actions} {tabindex} />
         </div>
       {/if}
@@ -105,6 +113,19 @@
   :global(.card:hover) .badge,
   :global(.card:focus-within) .badge {
     opacity: 0;
+  }
+
+  .favorite {
+    display: grid;
+    place-items: center;
+    left: auto;
+    right: 10px;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: rgba(11, 11, 15, 0.8);
+    color: var(--accent);
+    pointer-events: none;
   }
 
   .tools {

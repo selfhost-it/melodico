@@ -15,50 +15,55 @@ pub fn embedded(file: File) -> Vec<Line> {
         let options = ParseOptions::new()
             .read_cover_art(false)
             .read_properties(false);
-        let mut tags = Probe::new(BufReader::new(file))
+        let tags = Probe::new(BufReader::new(file))
             .options(options)
             .guess_file_type()
             .map_err(|e| e.to_string())?
             .read()
             .map_err(|e| e.to_string())?;
 
-        let mut plain = None;
-        for tag in tags.tags() {
-            for text in [ItemKey::Lyrics, ItemKey::UnsyncLyrics]
-                .into_iter()
-                .flat_map(|key| tag.get_strings(key))
-            {
-                let lines = parse(text);
-                if let Some(first) = lines.first() {
-                    if first.start.is_some() {
-                        return Ok(lines);
-                    }
-                    plain.get_or_insert(lines);
-                }
-            }
-        }
-        // Lofty preserves SYLT in the format-specific part of the ID3v2 tag.
-        if let Some(tag) = tags.remove(TagType::Id3v2)
-            && tag.has_format_specific_items()
-        {
-            for frame in Id3v2Tag::from(tag) {
-                if let Frame::Binary(frame) = frame
-                    && frame.id().as_str() == "SYLT"
-                    && frame.data.len() <= MAX_BYTES
-                    && let Ok(text) = SynchronizedTextFrame::parse(
-                        &frame.data,
-                        ParsingMode::BestAttempt,
-                        frame.flags(),
-                    )
-                    && let Some(lines) = synchronized(text)
-                {
-                    return Ok(lines);
-                }
-            }
-        }
-        Ok(plain.unwrap_or_default())
+        Ok(from_tags(tags))
     })
     .unwrap_or_default()
+}
+
+/// Reuse the scanner's already open tags, without a second file read.
+pub(crate) fn from_tags(mut tags: lofty::file::TaggedFile) -> Vec<Line> {
+    let mut plain = None;
+    for tag in tags.tags() {
+        for text in [ItemKey::Lyrics, ItemKey::UnsyncLyrics]
+            .into_iter()
+            .flat_map(|key| tag.get_strings(key))
+        {
+            let lines = parse(text);
+            if let Some(first) = lines.first() {
+                if first.start.is_some() {
+                    return lines;
+                }
+                plain.get_or_insert(lines);
+            }
+        }
+    }
+    // Lofty preserves SYLT in the format-specific part of the ID3v2 tag.
+    if let Some(tag) = tags.remove(TagType::Id3v2)
+        && tag.has_format_specific_items()
+    {
+        for frame in Id3v2Tag::from(tag) {
+            if let Frame::Binary(frame) = frame
+                && frame.id().as_str() == "SYLT"
+                && frame.data.len() <= MAX_BYTES
+                && let Ok(text) = SynchronizedTextFrame::parse(
+                    &frame.data,
+                    ParsingMode::BestAttempt,
+                    frame.flags(),
+                )
+                && let Some(lines) = synchronized(text)
+            {
+                return lines;
+            }
+        }
+    }
+    plain.unwrap_or_default()
 }
 
 fn synchronized(frame: SynchronizedTextFrame<'_>) -> Option<Vec<Line>> {

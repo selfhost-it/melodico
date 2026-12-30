@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.path AS \"folder!\", a.cover_source AS \"source!\",\n                  a.cover_ref AS \"reference?\", a.cover_hash AS \"hash?\"\n           FROM albums a JOIN folders f ON a.folder_id = f.id WHERE a.id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "folder!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "folders",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "source!",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "cover_source"
+          }
+        }
+      },
+      {
+        "name": "reference?",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "cover_ref"
+          }
+        }
+      },
+      {
+        "name": "hash?",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "cover_hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "ed19d30fdee7b01438b6b32cf6023308f97e998c1b29f985c70648c7794f35a7"
+}

@@ -52,7 +52,7 @@ pub(super) async fn save(
             changed = true;
         }
     }
-    if !changed {
+    if !changed && !book.portable_chapters {
         return Ok(());
     }
 
@@ -61,7 +61,12 @@ pub(super) async fn save(
         && !previous.files.is_empty()
         && (timeline_changed || previous.duration_ms != duration)
     {
-        reconcile_positions(db, id, duration).await?;
+        reconcile_positions(
+            db,
+            id,
+            (previous.duration_ms != duration).then_some(duration),
+        )
+        .await?;
     }
     Ok(())
 }
@@ -160,12 +165,12 @@ async fn update(db: &mut SqliteConnection, id: i64, file: &File) -> sqlx::Result
 async fn reconcile_positions(
     db: &mut SqliteConnection,
     id: i64,
-    duration: i64,
+    duration: Option<i64>,
 ) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE audiobook_progress AS p SET
             finished = p.finished AND
-                (p.position_ms >= ?2 OR (?2 > ?3 AND ?2 - p.position_ms < ?3)),
+                (?2 IS NULL OR p.position_ms >= ?2 OR (?2 > ?3 AND ?2 - p.position_ms < ?3)),
             chapter_idx = (SELECT idx FROM audiobook_chapters
                            WHERE book_id = ?1 AND start_ms <= p.position_ms
                            ORDER BY idx DESC LIMIT 1)
@@ -187,4 +192,70 @@ async fn reconcile_positions(
     .execute(db)
     .await?;
     Ok(())
+}
+
+/// Reproject a validated timeline in the same transaction as the decision.
+/// These are existing recordings. Keep their IDs, analysis, positions and completion.
+pub(crate) async fn project_timeline(
+    db: &mut SqliteConnection,
+    id: i64,
+    files: &serde_json::Value,
+) -> sqlx::Result<()> {
+    let list = files
+        .as_array()
+        .filter(|v| !v.is_empty())
+        .ok_or(sqlx::Error::RowNotFound)?;
+    let rows=sqlx::query_as::<_,(i64,String,String,i64,i64)>(
+        "SELECT id,path,fingerprint,duration_ms,ord FROM audiobook_files WHERE book_id=? ORDER BY ord")
+        .bind(id).fetch_all(&mut *db).await?;
+    if rows.len() != list.len() {
+        return Err(sqlx::Error::RowNotFound);
+    }
+    let shift = rows.last().ok_or(sqlx::Error::RowNotFound)?.4 + 1;
+    let mut existing = std::collections::HashMap::new();
+    for (file_id, path, hash, duration, _) in &rows {
+        existing.insert(
+            path.rsplit('/').next().unwrap_or_default(),
+            (*file_id, hash, *duration),
+        );
+    }
+    let mut order = Vec::with_capacity(rows.len());
+    for file in list {
+        let name = file["path"].as_str().ok_or(sqlx::Error::RowNotFound)?;
+        let (file_id, hash, duration) = existing.remove(name).ok_or(sqlx::Error::RowNotFound)?;
+        if file["fingerprint"] != *hash
+            || file["durationMs"] != duration
+            || file["chapters"].as_array().is_none_or(Vec::is_empty)
+        {
+            return Err(sqlx::Error::RowNotFound);
+        }
+        order.push(file_id);
+    }
+    if !rows.iter().map(|r| r.0).eq(order.iter().copied()) {
+        sqlx::query("UPDATE audiobook_files SET ord=ord+? WHERE book_id=?")
+            .bind(shift)
+            .bind(id)
+            .execute(&mut *db)
+            .await?;
+        for (ord, file_id) in (0_i64..).zip(order) {
+            sqlx::query("UPDATE audiobook_files SET ord=? WHERE id=? AND book_id=?")
+                .bind(ord)
+                .bind(file_id)
+                .bind(id)
+                .execute(&mut *db)
+                .await?;
+        }
+    }
+    sqlx::query("DELETE FROM audiobook_chapters WHERE book_id=?")
+        .bind(id)
+        .execute(&mut *db)
+        .await?;
+    sqlx::query("INSERT INTO audiobook_chapters(book_id,idx,title,start_ms,end_ms,file_id,file_offset_ms)
+        SELECT ?1,n-1,coalesce(json_extract(chapter,'$.title.value'),'Capitolo '||n),
+            json_extract(chapter,'$.startMs'),json_extract(chapter,'$.endMs'),file_id,json_extract(chapter,'$.fileOffsetMs')
+        FROM (SELECT row_number() OVER (ORDER BY f.ord,c.key) AS n,f.id AS file_id,c.value AS chapter
+            FROM json_each(?2) j JOIN audiobook_files f ON f.book_id=?1 AND f.ord=j.key
+            JOIN json_each(j.value,'$.chapters') c)")
+        .bind(id).bind(sqlx::types::Json(files)).execute(&mut *db).await?;
+    reconcile_positions(db, id, None).await
 }

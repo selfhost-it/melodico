@@ -1,5 +1,7 @@
 import { onlineManager, QueryClient, QueryObserver, type QueryKey } from '@tanstack/svelte-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { connectEvents } from './events.svelte';
+import { FakeSource } from './fake-event-source';
 import { keys } from './queries';
 import { cancelTrackRefresh, refreshLibrary, resync } from './track-refresh';
 
@@ -74,6 +76,7 @@ it('gives a scan or library change precedence, refreshing the active list once',
 
 it.each([
   { source: 'first page', queryKey: list },
+  { source: 'sync issues', queryKey: [...keys.issues, 'open'] },
   { source: 'library summary', queryKey: [...keys.library, 'summary'] },
   { source: 'health summary', queryKey: [...keys.health, 'summary'] },
   { source: 'missing tracks', queryKey: [...keys.health, 'missing', 'cursor'] },
@@ -91,6 +94,32 @@ it.each([
   expect(client.getQueryData(queryKey)).toBe(22);
   expect(signals).toHaveLength(2);
   expect(signals[0].aborted).toBe(true);
+});
+
+it('restarts pending lyrics and server reads on a settings change without repeating an import', async () => {
+  const source = new FakeSource('/api/events');
+  stop.push(connectEvents(client, () => source as unknown as EventSource));
+  const lyrics = [...keys.library, 'lyrics', 9];
+  const reads = [lyrics, keys.server, [...keys.issues, 'counts']].map((key) => ({
+    key,
+    ...observeFirst(key)
+  }));
+  const pending = Promise.withResolvers<string>();
+  const post = client.fetchQuery({
+    queryKey: [...lyrics, 'import'],
+    queryFn: () => pending.promise
+  });
+  source.emit('settings.changed', { sections: ['lyrics'] });
+  await vi.advanceTimersByTimeAsync(0);
+  for (const { first } of reads) first.resolve(10);
+  pending.resolve('saved');
+  await vi.advanceTimersByTimeAsync(0);
+  await expect(post).resolves.toBe('saved');
+  for (const { key, signals } of reads) {
+    expect(client.getQueryData(key)).toBe(22);
+    expect(signals).toHaveLength(2);
+    expect(signals[0].aborted).toBe(true);
+  }
 });
 
 it('lets a lyrics import finish after a scan but cancels it on a rights change', async () => {
@@ -285,6 +314,8 @@ it.each([
     stop.push(me.subscribe(() => {}));
     const key = [...keys.health, 'missing'];
     const read = observe(key);
+    const counts = [...keys.issues, 'counts'];
+    const readIssues = observe(counts);
     const old = [...key, 'cursor'];
     client.setQueryData(old, 'previous page');
     resync(client, rights);
@@ -293,9 +324,12 @@ it.each([
     expect(read).not.toHaveBeenCalled();
     expect(client.getQueryData(key)).toBeUndefined();
     expect(client.getQueryData(old)).toBeUndefined();
+    expect(readIssues).not.toHaveBeenCalled();
+    expect(client.getQueryData(counts)).toBeUndefined();
     who.resolve({ id: 1, role, libraries });
     await vi.advanceTimersByTimeAsync(0);
     expect(read).toHaveBeenCalledTimes(allowed ? 1 : 0);
     expect(client.getQueryData(key)).toBe(allowed ? 'new' : undefined);
+    expect(readIssues).toHaveBeenCalledTimes(role === 'admin' ? 1 : 0);
   }
 );

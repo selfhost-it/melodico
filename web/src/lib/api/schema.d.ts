@@ -156,6 +156,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/library/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect permitted roots without creating a file or changing the last write test. */
+        get: operations["admin_library_access"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/library/access/{library}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test write access to one configured root without changing storage preferences.
+         *     A recheck also probes known failed folders. No client-supplied path is accepted.
+         */
+        post: operations["admin_library_access_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/library/albums/{id}/comparison": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_album_compare"];
+        put?: never;
+        post: operations["admin_album_resolve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/library/audiobooks/{id}/comparison": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_audiobook_compare"];
+        put?: never;
+        post: operations["admin_audiobook_resolve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/library/confirm-removal": {
         parameters: {
             query?: never;
@@ -282,6 +351,120 @@ export interface paths {
         };
         /** Current read issues with the scope of the last successful music scan. */
         get: operations["admin_library_health_unreadable"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/library/issues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_sync_issues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/library/issues/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["admin_sync_decide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/library/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_transfer_status"];
+        put?: never;
+        post: operations["admin_transfer_control"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/library/transfer/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["admin_transfer_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/lyrics/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the original tags, local files and saved results without contacting LRCLIB. */
+        get: operations["lyrics_summary"];
+        put?: never;
+        post: operations["lyrics_batch_start"];
+        delete: operations["lyrics_batch_stop"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/lyrics/batch/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An estimate for Library health. Only an explicit preview reads files from disk. */
+        get: operations["lyrics_counts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/lyrics/batch/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["lyrics_batch_status"];
         put?: never;
         post?: never;
         delete?: never;
@@ -762,6 +945,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/albums/{id}/opened": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["album_opened"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/artists": {
         parameters: {
             query?: never;
@@ -1115,7 +1314,7 @@ export interface paths {
         put?: never;
         /** Apply the selection, optionally downloading fresh metadata first. */
         post: operations["openlibrary_import"];
-        delete?: never;
+        delete: operations["openlibrary_undo"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1467,8 +1666,8 @@ export interface paths {
         };
         /**
          * `GET /api/images/artist/{id}?size=…&v=…`: the picture of an artist, as for an album,
-         *     but `v` is the `image` of the artist: the Deezer id of the picture, which the archive never
-         *     changes. 404 while it has none (`image` is null); the web app shows its initials.
+         *     using the artist’s `image` value for `v`. Both archived and local portraits work offline.
+         *     Without a portrait the server returns 404 and the web app shows initials.
          */
         get: operations["images_artist"];
         put?: never;
@@ -2680,6 +2879,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tracks/{id}/lyrics/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["tracks_lyrics_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tracks/{id}/lyrics/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["tracks_lyrics_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tracks/{id}/started": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["track_started"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tracks/{id}/stream": {
         parameters: {
             query?: never;
@@ -2831,6 +3078,11 @@ export interface components {
             favorite: boolean;
             /** @description For example "FLAC 24/96", or "mixed" when the tracks differ: the web app translates it. */
             format?: string | null;
+            /**
+             * @description With favorites first, the key for moving an album between groups after a heart
+             *     changes. Hex UTF-8 for text sorts, decimal for numbers. The id breaks ties.
+             */
+            group_key?: string | null;
             /** Format: int64 */
             id: number;
             /**
@@ -2848,6 +3100,22 @@ export interface components {
             track_rating?: number | null;
             /** Format: int64 */
             year?: number | null;
+        };
+        /** @enum {string} */
+        AlbumChoice: "database" | "file";
+        AlbumComparison: {
+            destination: components["schemas"]["StorageDestination"];
+            differences: components["schemas"]["AlbumDifference"][];
+            failure?: components["schemas"]["MediaReason"] | null;
+            issue?: string | null;
+            revision: string;
+        };
+        /** @enum {string} */
+        AlbumDecision: "fields" | "database" | "file" | "recreate" | "keep_database" | "restore_tags";
+        AlbumDifference: {
+            database: unknown;
+            file: unknown;
+            pointer: string;
         };
         /** @description A range of missing tracks on one disc, or of missing discs if `disc` is null. */
         AlbumGap: {
@@ -2933,6 +3201,13 @@ export interface components {
             /** Format: int64 */
             year?: number | null;
         };
+        AlbumResolution: {
+            action: components["schemas"]["AlbumDecision"];
+            fields?: {
+                [key: string]: components["schemas"]["AlbumChoice"];
+            };
+            revision: string;
+        };
         /**
          * @description The sorts of the grid.
          * @enum {string}
@@ -2998,6 +3273,8 @@ export interface components {
             /** @description "Album nella tua libreria": the albums of the artist as main artist, the newest first. */
             albums: components["schemas"]["AlbumCard"][];
             artist: components["schemas"]["ArtistCard"];
+            /** @description Biography recovered from the main artist profile, when present. */
+            biography?: string | null;
             /**
              * @description "Collaborazioni": the tracks on which the artist is a guest, a main artist on an album of
              *     another artist, or a main artist with a guest.
@@ -3014,6 +3291,8 @@ export interface components {
              * @description The tracks on which the artist is a guest.
              */
             featured_count: number;
+            /** @description Ordered genres supplied by the artist profile. */
+            genres: string[];
             /** @description Whether the artist has tracks as a main artist, which its radio starts from. */
             radio: boolean;
             /**
@@ -3132,6 +3411,7 @@ export interface components {
             /** @description Relative to the audiobook root. Empty for the root itself. */
             folder: string;
             import?: components["schemas"]["AudiobookImport"] | null;
+            publication?: components["schemas"]["AudiobookPublication"] | null;
         };
         /** @description On-disk information plus the book owning an indexed audio file. */
         AudiobookEntry: {
@@ -3218,6 +3498,14 @@ export interface components {
             /** Format: int64 */
             updated_at: number;
         };
+        AudiobookPublication: {
+            edition_id?: string | null;
+            genres: string[];
+            isbn: string[];
+            languages: string[];
+            publishers: string[];
+            work_id?: string | null;
+        };
         AudiobookRating: {
             /**
              * Format: int64
@@ -3237,6 +3525,14 @@ export interface components {
         };
         /** @enum {string} */
         AudiobookStatus: "not_started" | "in_progress" | "finished";
+        AudiobookStorage: {
+            covers: components["schemas"]["StorageDestination"];
+            metadata: components["schemas"]["StorageDestination"];
+        };
+        AudiobookStorageChange: {
+            covers?: components["schemas"]["StorageDestination"];
+            metadata?: components["schemas"]["StorageDestination"];
+        };
         AudiobookTitle: {
             series?: string | null;
             /** Format: double */
@@ -3377,6 +3673,14 @@ export interface components {
             /** Format: int64 */
             album_id: number;
             hash: string;
+        };
+        CollectionSaves: {
+            /** Format: int64 */
+            conflicts: number;
+            /** Format: int64 */
+            done: number;
+            /** Format: int64 */
+            pending: number;
         };
         /**
          * @description A column of the tracks table that the user can hide.
@@ -3809,6 +4113,12 @@ export interface components {
             number: number;
             tracks: components["schemas"]["Track"][];
         };
+        EditionStats: {
+            discs: number;
+            /** Format: int64 */
+            duration_ms: number;
+            tracks: number;
+        };
         /**
          * @description What an entry of a folder is.
          * @enum {string}
@@ -4069,6 +4379,8 @@ export interface components {
             /** @description A complete scan clears this warning when it fits. */
             truncated: boolean;
         };
+        /** @enum {string} */
+        IssueState: "open" | "ignored" | "resolved";
         /**
          * @description What a rating or a favorite is about.
          * @enum {string}
@@ -4183,25 +4495,110 @@ export interface components {
         };
         Lyrics: {
             can_fetch: boolean;
+            can_search: boolean;
             lines: components["schemas"]["Line"][];
             mode: components["schemas"]["LyricsMode"];
             source: components["schemas"]["LyricsSource"] | null;
             status: components["schemas"]["LyricsStatus"];
             synced: boolean;
+            /**
+             * Format: int64
+             * @description Absolute change in recording duration when it exceeds one second.
+             */
+            timing_warning_ms?: number | null;
+        };
+        LyricsBatch: {
+            counters: components["schemas"]["LyricsProgress"];
+            error: string | null;
+            /** Format: int64 */
+            finished_at: number | null;
+            /** Format: int64 */
+            id: number;
+            state: string;
+        };
+        LyricsBatchRequest: {
+            confirm: boolean;
+            /** Format: int64 */
+            resume?: number | null;
+            revision?: string | null;
+        };
+        LyricsBatchStatus: {
+            enabled: boolean;
+            job: components["schemas"]["LyricsBatch"] | null;
+        };
+        LyricsConfirmation: {
+            replace_without_backup: boolean;
+            token: string;
+        };
+        LyricsCounts: {
+            /** Format: int64 */
+            instrumental: number;
+            /** Format: int64 */
+            missing: number;
+            /** Format: int64 */
+            plain: number;
+            /** Format: int64 */
+            recent: number;
+            /** Format: int64 */
+            synced: number;
+            /** Format: int64 */
+            todo: number;
+            /** Format: int64 */
+            total: number;
+            /**
+             * Format: int64
+             * @description Unreadable audio or a filename shared by different recordings.
+             */
+            unavailable: number;
+            /** Format: int64 */
+            untagged: number;
         };
         /** @enum {string} */
         LyricsMode: "off" | "on_demand" | "automatic";
-        /** @description LRCLIB retrieval is opt-in. Local lyrics remain available in every mode. */
+        LyricsPreview: {
+            lines: components["schemas"]["Line"][];
+            replaces_file: boolean;
+            storage: components["schemas"]["StorageDestination"];
+            token: string;
+        };
+        LyricsProgress: {
+            /** Format: int64 */
+            done: number;
+            /** Format: int64 */
+            instrumental: number;
+            /** Format: int64 */
+            kept: number;
+            /** Format: int64 */
+            missing: number;
+            /** Format: int64 */
+            pending: number;
+            /** Format: int64 */
+            plain: number;
+            /** Format: int64 */
+            retry_at: number;
+            /** Format: int64 */
+            skipped: number;
+            /** Format: int64 */
+            synced: number;
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            unusable: number;
+        };
+        /** @description New installations start with playback lookup. Local lyrics work in every mode. */
         LyricsSettings: {
             mode: components["schemas"]["LyricsMode"];
-            storage: components["schemas"]["LyricsStorage"];
         };
         /** @enum {string} */
         LyricsSource: "embedded" | "album" | "external" | "lrclib";
         /** @enum {string} */
         LyricsStatus: "found" | "missing" | "instrumental" | "unavailable";
-        /** @enum {string} */
-        LyricsStorage: "data" | "album" | "external";
+        LyricsSummary: {
+            counts: components["schemas"]["LyricsCounts"];
+            enabled: boolean;
+            revision: string;
+            storage: components["schemas"]["StorageDestination"];
+        };
         /**
          * @description The highest quality a user may stream, the column `max_quality`; streaming never goes above it.
          * @enum {string}
@@ -4229,6 +4626,76 @@ export interface components {
             role: components["schemas"]["Role"];
             username: string;
         };
+        MediaAccess: {
+            affected_works: number;
+            last_probe: components["schemas"]["MediaProbe"] | null;
+            /** @description The root allows writes but specific folders have known access problems. */
+            partial: boolean;
+            /** @description Current effective access to the configured root only. */
+            preliminary: components["schemas"]["MediaPreliminary"];
+            problems: components["schemas"]["MediaProblem"][];
+            retried?: components["schemas"]["CollectionSaves"] | null;
+            saves?: components["schemas"]["CollectionSaves"] | null;
+        };
+        MediaCheck: {
+            action: components["schemas"]["MediaCheckAction"];
+        };
+        /** @enum {string} */
+        MediaCheckAction: "select" | "recheck";
+        /**
+         * @description A snapshot of permissions on the root itself. Its timestamp is independent
+         *     of the last explicit write test, which a refresh must leave untouched.
+         */
+        MediaPreliminary: {
+            access: components["schemas"]["MediaRootAccess"];
+            /**
+             * Format: int64
+             * @description Unix seconds at completion.
+             */
+            checked_at: number;
+            reason: components["schemas"]["MediaReason"] | null;
+            root: components["schemas"]["MediaRoot"];
+        };
+        MediaProbe: {
+            /**
+             * Format: int64
+             * @description Unix seconds at completion of the root probe.
+             */
+            checked_at: number;
+            failure: components["schemas"]["MediaProbeFailure"] | null;
+            /** @description Number of additional folders checked, excluding the root. */
+            folders_checked: number;
+            writable: boolean;
+        };
+        MediaProbeFailure: {
+            reason: components["schemas"]["MediaReason"];
+            stage: components["schemas"]["MediaProbeStage"];
+        };
+        /** @enum {string} */
+        MediaProbeStage: "open_folder" | "create" | "write" | "remove";
+        MediaProblem: {
+            /** @description Relative to the selected library root. */
+            folder: string;
+            reason: components["schemas"]["MediaReason"];
+            stage: components["schemas"]["MediaProbeStage"] | null;
+            /**
+             * Format: int64
+             * @description Album or audiobook in this library.
+             */
+            work_id: number;
+        };
+        /**
+         * @description Path-free reasons for access problems.
+         * @enum {string}
+         */
+        MediaReason: "missing" | "not_directory" | "permission_denied" | "read_only_mount" | "out_of_space" | "timed_out" | "probe_unsupported" | "io";
+        /**
+         * @description Only these two configured roots can be checked.
+         * @enum {string}
+         */
+        MediaRoot: "music" | "audiobooks";
+        /** @enum {string} */
+        MediaRootAccess: "unconfigured" | "unreachable" | "unreadable" | "read_only" | "appears_writable" | "inconclusive";
         MissingPage: {
             items: components["schemas"]["MissingTrack"][];
             /** Format: int64 */
@@ -4310,6 +4777,16 @@ export interface components {
              * @description Includes genres outside the top five.
              */
             plays: number;
+        };
+        MusicStorage: {
+            covers: components["schemas"]["StorageDestination"];
+            lyrics: components["schemas"]["StorageDestination"];
+            metadata: components["schemas"]["StorageDestination"];
+        };
+        MusicStorageChange: {
+            covers?: components["schemas"]["StorageDestination"];
+            lyrics?: components["schemas"]["StorageDestination"];
+            metadata?: components["schemas"]["StorageDestination"];
         };
         /** @description An artist or a genre: its id and the name shown. */
         Named: {
@@ -4486,6 +4963,8 @@ export interface components {
             /** @description True only when a requested cover was offered but could not be downloaded or decoded. */
             cover_failed: boolean;
             linked: number;
+            /** @description Opaque identifier of this import, required to undo it. */
+            revision: string;
             title: string;
             work_id: string;
         };
@@ -4531,6 +5010,9 @@ export interface components {
         OpenLibrarySettings: {
             enabled: boolean;
         };
+        OpenLibraryUndoRequest: {
+            revision: string;
+        };
         /** @description A page of a list. */
         Page_AlbumCard: {
             items: {
@@ -4555,6 +5037,11 @@ export interface components {
                 favorite: boolean;
                 /** @description For example "FLAC 24/96", or "mixed" when the tracks differ: the web app translates it. */
                 format?: string | null;
+                /**
+                 * @description With favorites first, the key for moving an album between groups after a heart
+                 *     changes. Hex UTF-8 for text sorts, decimal for numbers. The id breaks ties.
+                 */
+                group_key?: string | null;
                 /** Format: int64 */
                 id: number;
                 /**
@@ -4725,7 +5212,7 @@ export interface components {
          * @description A permission that the role gives and an override of the user can add or take away.
          * @enum {string}
          */
-        Permission: "download_originals" | "edit_metadata" | "share_playlists" | "start_scan" | "app_access" | "use_ai";
+        Permission: "download_originals" | "share_playlists" | "start_scan" | "app_access" | "use_ai";
         /** @description A personal station as a user sees it: its URL and logo only for its owner. */
         PersonalStation: {
             /**
@@ -4903,6 +5390,8 @@ export interface components {
         Prefs: {
             /** @default #C6F432 */
             accent: components["schemas"]["Accent"];
+            /** @default false */
+            album_favorites_first: boolean;
             /** @default grid */
             album_view: components["schemas"]["AlbumView"];
             /**
@@ -5413,16 +5902,20 @@ export interface components {
             lyrics: components["schemas"]["LyricsSettings"];
             openlibrary: components["schemas"]["OpenLibrarySettings"];
             radio: components["schemas"]["RadioSettings"];
+            storage: components["schemas"]["StorageSettings"];
         };
-        /** @description A change of the settings: each section given replaces its own, the others stay as they are. */
+        /** @description Each supplied section replaces its own. Storage changes only the supplied categories. */
         SettingsChange: {
             ai?: components["schemas"]["AiLimits"] | null;
             backup?: components["schemas"]["BackupSettings"] | null;
             deezer?: components["schemas"]["DeezerSettings"] | null;
+            /** @description Copy local data only for categories now moving from internal storage to a folder. */
+            export_existing?: boolean;
             library?: components["schemas"]["LibrarySettings"] | null;
-            lyrics?: components["schemas"]["LyricsSettings"] | null;
+            lyrics?: components["schemas"]["LyricsSettings"];
             openlibrary?: components["schemas"]["OpenLibrarySettings"] | null;
             radio?: components["schemas"]["RadioSettings"] | null;
+            storage?: components["schemas"]["StorageChange"];
         };
         /** @description The folder to browse, with the setup code. */
         SetupBrowse: {
@@ -5541,10 +6034,59 @@ export interface components {
             playlist?: string | null;
             url?: string | null;
         };
+        /** @enum {string} */
+        StorageCategory: "music_metadata" | "music_covers" | "music_lyrics" | "audiobook_metadata" | "audiobook_covers";
+        StorageChange: {
+            audiobooks?: components["schemas"]["AudiobookStorageChange"];
+            music?: components["schemas"]["MusicStorageChange"];
+        };
+        /** @enum {string} */
+        StorageDestination: "data" | "album";
+        StorageSettings: {
+            audiobooks: components["schemas"]["AudiobookStorage"];
+            music: components["schemas"]["MusicStorage"];
+        };
         /** @description A stream that plays: its URL and its audio type. */
         StreamTest: {
             content_type: string;
             url: string;
+        };
+        /** @enum {string} */
+        SyncAction: "ignore" | "refresh" | "edition";
+        SyncDecision: {
+            action: components["schemas"]["SyncAction"];
+        };
+        SyncIssue: {
+            after: components["schemas"]["EditionStats"] | null;
+            before: components["schemas"]["EditionStats"] | null;
+            category: string;
+            creator: string;
+            detail: string | null;
+            /** Format: int64 */
+            detected_at: number;
+            folder: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            ignored_at: number | null;
+            kind: string;
+            library: components["schemas"]["MediaRoot"];
+            pending: number;
+            reason: components["schemas"]["MediaReason"] | null;
+            /** Format: int64 */
+            resolved_at: number | null;
+            title: string;
+            /** Format: int64 */
+            work_id: number | null;
+        };
+        SyncIssues: {
+            /** Format: int64 */
+            ignored: number;
+            items: components["schemas"]["SyncIssue"][];
+            /** Format: int64 */
+            open: number;
+            /** Format: int64 */
+            resolved: number;
         };
         /** @description A track, as a user sees it. */
         Track: {
@@ -5616,6 +6158,60 @@ export interface components {
          * @enum {string}
          */
         TrackSort: "title" | "artist" | "album" | "genre" | "year" | "added" | "duration" | "rating" | "plays" | "last" | "quality";
+        /** @enum {string} */
+        TransferAction: "stop" | "resume";
+        TransferControl: {
+            action: components["schemas"]["TransferAction"];
+            /** Format: int64 */
+            job_id: number;
+        };
+        TransferCounts: {
+            /**
+             * Format: int64
+             * @description Local copies that could be added, excluding existing files and suspended saves.
+             */
+            available: number;
+            /** Format: int64 */
+            bytes: number;
+            /** Format: int64 */
+            conflicts: number;
+            /** Format: int64 */
+            denied: number;
+            /**
+             * Format: int64
+             * @description Instrumental recordings need no lyric file.
+             */
+            instrumental: number;
+            /** Format: int64 */
+            matching: number;
+            /** Format: int64 */
+            missing: number;
+            /** Format: int64 */
+            pending: number;
+        };
+        TransferEstimate: {
+            category: components["schemas"]["StorageCategory"];
+            counts: components["schemas"]["TransferCounts"];
+        };
+        TransferReport: {
+            last: components["schemas"]["TransferStatus"] | null;
+        };
+        TransferStatus: {
+            /** Format: int64 */
+            failed: number;
+            /** Format: int64 */
+            finished_at: number | null;
+            full: boolean;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            kept: number;
+            state: string;
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            written: number;
+        };
         /** @description The body of a change of email. */
         UserEmail: {
             /** @description Null or empty: no email. */
@@ -6062,6 +6658,213 @@ export interface operations {
             };
         };
     };
+    admin_library_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Root permissions and known access problems */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaAccess"][];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    admin_library_access_check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Configured library */
+                library: components["schemas"]["MediaRoot"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MediaCheck"];
+            };
+        };
+        responses: {
+            /** @description Current access and probe outcome */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaAccess"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    admin_album_compare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Review the current differences */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumComparison"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    admin_album_resolve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumResolution"];
+            };
+        };
+        responses: {
+            /** @description Decision saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refresh comparison or retry */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    admin_audiobook_compare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Review audiobook differences */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumComparison"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    admin_audiobook_resolve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumResolution"];
+            };
+        };
+        responses: {
+            /** @description Decision saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refresh comparison or retry */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     admin_confirm_removal: {
         parameters: {
             query?: never;
@@ -6341,6 +7144,373 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["IssuePage"];
                 };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    admin_sync_issues: {
+        parameters: {
+            query?: {
+                state?: components["schemas"]["IssueState"];
+                offset?: number;
+                /** @description Zero returns only counters. At most 100 results per page. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Shared library notifications */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncIssues"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    admin_sync_decide: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Current notification */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncDecision"];
+            };
+        };
+        responses: {
+            /** @description Decision recorded */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refresh notifications before deciding */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    admin_transfer_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Last or current transfer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferReport"];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    admin_transfer_control: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferControl"];
+            };
+        };
+        responses: {
+            /** @description Stop requested or transfer resumed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Attempt no longer current */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    admin_transfer_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageChange"];
+            };
+        };
+        responses: {
+            /** @description Local files and additional bytes by category */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferEstimate"][];
+                };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    lyrics_summary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LyricsSummary"];
+                };
+            };
+            /** @description Music administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    lyrics_batch_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LyricsBatchRequest"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            /** @description Music administrator and enabled lookup required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Summary changed or a search is running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Confirmation required */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    lyrics_batch_stop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stop requested */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No running search */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    lyrics_counts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LyricsCounts"];
+                };
+            };
+            /** @description Music administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    lyrics_batch_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LyricsBatchStatus"];
+                };
+            };
+            /** @description Music administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description An error: 4xx or 5xx, with its code */
             default: {
@@ -6993,6 +8163,8 @@ export interface operations {
                 year_to?: number;
                 /** @description Only the favorite albums of the user. */
                 favorites?: boolean;
+                /** @description Group favorites before all other albums, keeping the sort within each group. */
+                favorites_first?: boolean;
                 /** @description Only albums whose tracks the user rated this much on average, or more (1 to 5). */
                 min_rating?: number;
                 cursor?: string;
@@ -7243,6 +8415,35 @@ export interface operations {
                 content: {
                     "application/zip": unknown;
                 };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    album_opened: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Album access reported */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description An error: 4xx or 5xx, with its code */
             default: {
@@ -8205,6 +9406,46 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OpenLibraryImport"];
                 };
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    openlibrary_undo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenLibraryUndoRequest"];
+            };
+        };
+        responses: {
+            /** @description Imported values removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The selected import is no longer current */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description An error: 4xx or 5xx, with its code */
             default: {
@@ -11651,6 +12892,141 @@ export interface operations {
             };
             /** @description Missing track */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    tracks_lyrics_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LyricsConfirmation"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lyrics"];
+                };
+            };
+            /** @description Music administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Lyrics or settings changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    tracks_lyrics_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LyricsPreview"];
+                };
+            };
+            /** @description Music administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No replacement lyrics */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Lyrics or settings changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Lookup unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    track_started: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Playback start reported */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };

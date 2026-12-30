@@ -21,7 +21,6 @@ export const roleDescriptions: Record<Role, () => string> = {
 /** The name and the description of each permission. */
 export const permissionLabels: Record<Permission, [() => string, () => string]> = {
   download_originals: [m.perm_download_originals, m.perm_download_originals_description],
-  edit_metadata: [m.perm_edit_metadata, m.perm_edit_metadata_description],
   share_playlists: [m.perm_share_playlists, m.perm_share_playlists_description],
   start_scan: [m.perm_start_scan, m.perm_start_scan_description],
   app_access: [m.perm_app_access, m.perm_app_access_description],

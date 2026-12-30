@@ -2,7 +2,7 @@ use super::{
     Access, Libraries, Library, Overrides, Permission, Permissions, Quality, Rights, Role,
     effective_permissions,
 };
-use Permission::{AppAccess, DownloadOriginals, EditMetadata, SharePlaylists, StartScan, UseAi};
+use Permission::{AppAccess, DownloadOriginals, SharePlaylists, StartScan, UseAi};
 
 const ROLES: [Role; 3] = [Role::Admin, Role::User, Role::Listener];
 
@@ -31,8 +31,8 @@ fn each_role_has_its_default_permissions() {
 }
 
 #[test]
-fn metadata_scans_and_ai_are_for_admins_by_default() {
-    for permission in [EditMetadata, StartScan, UseAi] {
+fn scans_and_ai_are_for_admins_by_default() {
+    for permission in [StartScan, UseAi] {
         let admins: Vec<Role> = ROLES
             .into_iter()
             .filter(|role| role.defaults().contains(permission))
@@ -48,7 +48,7 @@ fn an_override_adds_or_takes_away_each_permission_but_not_from_an_admin() {
             for on in [true, false] {
                 let overrides = Overrides::from([(permission, on)]);
                 let set = effective_permissions(role, &overrides);
-                let expected = if role == Role::Admin { true } else { on };
+                let expected = role == Role::Admin || on;
                 assert_eq!(
                     set.contains(permission),
                     expected,
@@ -113,7 +113,6 @@ fn the_columns_of_a_user_give_its_access() {
     assert_eq!(access.max_quality, Quality::Kbps320);
     assert!(access.permissions.contains(UseAi));
     assert!(access.permissions.contains(DownloadOriginals));
-    assert!(!access.permissions.contains(EditMetadata));
     assert_eq!(
         access.libraries.iter().collect::<Vec<_>>(),
         [Library::Music, Library::Audiobooks]
@@ -183,4 +182,29 @@ fn a_quality_is_one_of_three_strings_and_anything_else_a_wrong_value() {
         serde_json::to_string(&Quality::Kbps320).unwrap(),
         r#""320""#
     );
+}
+
+#[test]
+fn legacy_metadata_overrides_are_only_accepted_in_storage() {
+    for old in [true, false] {
+        let json = format!(r#"{{"edit_metadata":{old},"start_scan":true,"app_access":false}}"#);
+        assert!(serde_json::from_str::<Overrides>(&json).is_err());
+        for role in ROLES {
+            let rights = Rights::from_columns(role.as_str(), &json, Libraries::ALL, "128").unwrap();
+            assert_eq!(
+                rights.overrides,
+                Overrides::from([(StartScan, true), (AppAccess, false)])
+            );
+            let permissions = rights.access().permissions;
+            assert_eq!(rights.role, role);
+            assert!(permissions.contains(StartScan));
+            assert_eq!(permissions.contains(AppAccess), role == Role::Admin);
+        }
+    }
+    for bad in [
+        r#"{"edit_metadata":1}"#,
+        r#"{"edit_metadata":true,"extra":false}"#,
+    ] {
+        assert!(Rights::from_columns("user", bad, Libraries::ALL, "128").is_err());
+    }
 }

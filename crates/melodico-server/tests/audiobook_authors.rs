@@ -125,7 +125,7 @@ async fn author_details_validate_access_credits_and_names() {
         .await;
     }
     let denied = api(&router, &cookie, "PATCH", ADA, json!({}), 403).await;
-    assert_eq!(denied["error"]["code"], "forbidden_permission");
+    assert_eq!(denied["error"]["code"], "forbidden");
     for body in [json!({"name":"x".repeat(201)}), json!({"bio":"fake"})] {
         let invalid = api(&router, &admin, "PATCH", ADA, body, 422).await;
         assert_eq!(invalid["error"]["code"], "invalid_request");

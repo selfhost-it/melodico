@@ -1,7 +1,7 @@
 import { api, queryClient } from '../api';
 import { userData } from '../api/events.svelte';
 import { ApiError } from '../api/errors';
-import { patchAlbumList, patchTrackLists, type UserDataChange } from '../api/queries';
+import { keys, patchAlbumList, patchTrackLists, type UserDataChange } from '../api/queries';
 import { refreshLibrary, scheduleTracks } from '../api/track-refresh';
 import { toast } from '../components/toast.svelte';
 import { m } from '../paraglide/messages';
@@ -29,13 +29,13 @@ export function watchChanges() {
   // Stop masking the server snapshot while a delayed reply is outstanding.
   userData.resync = () => {
     for (const key of Object.keys(pending)) {
-      if (key.startsWith('track:')) pending[key].reconcile = true;
+      if (key.startsWith('track:') || key.startsWith('album:')) pending[key].reconcile = true;
     }
   };
-  userData.track = (change) => {
+  userData.edit = (change) => {
     for (const field of ['rating', 'favorite', 'disabled'] as const) {
       if (!(field in change)) continue;
-      const edit = pending[keyOf('track', change.id, field)];
+      const edit = pending[keyOf(change.kind, change.id, field)];
       if (edit && (edit.echoed || edit.value === change[field])) {
         edit.echoed = true;
         edit.value = change[field];
@@ -43,7 +43,7 @@ export function watchChanges() {
     }
   };
   return () => {
-    userData.track = undefined;
+    userData.edit = undefined;
     userData.resync = undefined;
     session++;
     for (const key of Object.keys(pending)) delete pending[key];
@@ -85,8 +85,10 @@ async function send(
   if (pending[key]?.mine === mine && !pending[key].echoed) {
     // The PUT may have committed on either side of the resync snapshot. Only a
     // read started after confirmation can order these writes without an echo.
-    if (pending[key].reconcile) void scheduleTracks(queryClient);
-    else {
+    if (pending[key].reconcile) {
+      if (kind === 'album') void queryClient.invalidateQueries({ queryKey: keys.albumList });
+      else void scheduleTracks(queryClient);
+    } else {
       patchTrackLists(queryClient, { kind, id, [field]: value });
       patchAlbumList(queryClient, { kind, id, [field]: value });
     }
@@ -97,10 +99,15 @@ async function send(
 /** Reloads the data, then leaves each change saved to it, unless a newer one came since. */
 async function settle(saved: [key: string, mine: number][], change: UserDataChange) {
   await refreshLibrary(queryClient, change);
+  const current = saved.every(([key, mine]) => {
+    const edit = pending[key];
+    return edit?.mine === mine && !edit.reconcile && edit.value === change.favorite;
+  });
   for (const [key, mine] of saved) if (pending[key]?.mine === mine) delete pending[key];
+  return current;
 }
 
-/** Shows `value` at once and sends it (see `send`). True when the server took it. */
+/** Shows `value` at once and sends it (see `send`). A superseded album heart no longer needs a success notification. */
 export async function change(
   kind: Kind,
   id: number,
@@ -111,8 +118,8 @@ export async function change(
   const key = keyOf(kind, id, field);
   const mine = await send(kind, id, field, value, request);
   if (mine === null) return false;
-  await settle([[key, mine]], { kind, id, [field]: value });
-  return true;
+  const current = await settle([[key, mine]], { kind, id, [field]: value });
+  return kind !== 'album' || field !== 'favorite' || current;
 }
 
 /** "Il tuo voto": 1 to 5, or null to remove it. */

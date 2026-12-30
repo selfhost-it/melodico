@@ -37,17 +37,19 @@ pub async fn refresh(db: &mut SqliteConnection, id: i64) -> sqlx::Result<()> {
         .execute(&mut *db)
         .await?;
     }
+    // Both branches start from this artist's credits. UNION counts a track
+    // credited both directly and through its album only once.
     sqlx::query!(
         "UPDATE artists SET
             album_count = (SELECT COUNT(*) FROM albums
                            WHERE album_artist_id = ?1 AND track_count > 0),
-            track_count = (SELECT COUNT(*) FROM tracks t
-                           WHERE t.missing_since IS NULL
-                             AND (EXISTS (SELECT 1 FROM track_artists ta
-                                          WHERE ta.track_id = t.id AND ta.artist_id = ?1
-                                            AND ta.role = 'primary')
-                                  OR t.album_id IN (SELECT id FROM albums
-                                                    WHERE album_artist_id = ?1))),
+            track_count = (SELECT COUNT(*) FROM (
+                SELECT ta.track_id FROM track_artists ta JOIN tracks t ON t.id = ta.track_id
+                WHERE ta.artist_id = ?1 AND ta.role = 'primary' AND t.missing_since IS NULL
+                UNION
+                SELECT t.id FROM albums a JOIN tracks t ON t.album_id = a.id
+                WHERE a.album_artist_id = ?1 AND t.missing_since IS NULL
+            )),
             featured_count = (SELECT COUNT(*) FROM track_artists ta JOIN tracks t ON t.id = ta.track_id
                               WHERE ta.artist_id = ?1 AND ta.role = 'featured'
                                 AND t.missing_since IS NULL)

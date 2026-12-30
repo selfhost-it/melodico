@@ -15,6 +15,8 @@
     placeholder = '',
     hideLabel = false,
     menuLabel = false,
+    describedBy,
+    disabled = false,
     onchange
   }: {
     items: { value: string; label: string; count?: string }[];
@@ -23,6 +25,8 @@
     placeholder?: string;
     hideLabel?: boolean;
     menuLabel?: boolean;
+    describedBy?: string;
+    disabled?: boolean;
     onchange?: (value: string) => void;
   } = $props();
 
@@ -30,8 +34,12 @@
   const selected = $derived(items.find((i) => i.value === value)?.label ?? placeholder);
 </script>
 
-<Select.Root type="single" bind:value {items} onValueChange={onchange}>
-  <Select.Trigger class="btn btn-secondary select" aria-labelledby="{id}-label {id}-value">
+<Select.Root type="single" {disabled} bind:value {items} onValueChange={onchange}>
+  <Select.Trigger
+    aria-describedby={describedBy}
+    class="btn btn-secondary select"
+    aria-labelledby="{id}-label {id}-value"
+  >
     <span id="{id}-label" class={hideLabel || menuLabel ? 'visually-hidden' : 'select-label'}>
       {label}
     </span>

@@ -72,10 +72,26 @@ file matching](scan.md#possible-copies-of-the-same-file).
 
 ## Albums
 
+In **Albums**, open **Genre** to see how many albums match each genre. Start typing
+a name or use the arrow keys and Enter. Choose **All** at the top to clear the filter.
+The address keeps the genre, sort and view. A link to a removed genre shows all albums.
+
+Choose **Sort** → **Favorites first** to bring albums marked with a heart to the top
+of the grid or list. Both groups follow your chosen order, including **Recently added**.
+Use the heart on an album to move it between groups. In **Title** and **Artist** order,
+a letter jumps to the first match outside your favorites, or to a favorite if those are
+the only matches. The setting follows your account across devices and starts off.
+Listen-only accounts have no favorite controls.
+
 `GET /api/library/summary`: `{ albums, artists, tracks, duration_ms }`, the header of the Albums
 page. `artists` counts the main artists of at least one album.
 
-`GET /api/albums`: the album grid.
+`GET /api/albums` serves the grid and list. Set `favorites_first=true` to group the
+signed-in user's favorites before the other matches, including on the first page.
+Each group uses the requested sort and direction. Keep this option unchanged across
+a cursor chain. With grouping enabled, items include `group_key` for moving an album
+after a favorite edit. It holds the sort key as a string, hexadecimal UTF-8 for text
+or decimal for numbers. Break ties by id in the same direction as the key.
 
 | Sort | Key | Default direction |
 | --- | --- | --- |
@@ -122,7 +138,8 @@ Filter: `genre` (an album of the artist has the genre). Each item: `id`, `name`,
 where the artist is a main artist of the track or its album, counted once), and the user's
 `plays` and `last_played_at` of the tracks where the artist is a main artist, and `added_at`.
 
-`GET /api/artists/{id}`: the page of an artist: `artist` (an item of the list), `featured_count`,
+`GET /api/artists/{id}` includes the optional `biography` and ordered `genres` from the
+[portable profile](collection/README.md#main-artist). The artist page also returns `artist` (an item of the list), `featured_count`,
 `duration_ms` (the length of the tracks in `track_count`), `radio` (whether the artist has a
 primary credit on a present track),
 the user's `rating` and `favorite`, and
@@ -279,6 +296,22 @@ every user with the music library, a listen-only user too. It answers `204`.
 per-track totals and last play times for playlists in one transaction and returns `204`.
 Radio history, audiobook progress, playlists, ratings and favorites stay intact. The user can
 do this even without music access.
+
+## Album visits
+
+With Music access, a client can report a mounted detail page with
+`POST /api/albums/{id}/opened` or the start of playback with
+`POST /api/tracks/{id}/started`. Both accept an empty request and return 204.
+Report the actual start, including when playing a playlist. Queue insertion, buffering,
+search, stream requests, previews and ordinary metadata reads do not count.
+The equivalent Subsonic signal is the final track in a `scrobble` request with
+`submission=false`.
+
+These signals can upgrade an older [collection document](collection/README.md)
+only if the server has already read it, no conflict or publication is pending,
+the administrator selected folder storage for metadata and the previous bytes still
+match. A visit never creates a missing document, updates a content date or accepts
+user-supplied metadata. A 204 acknowledges the signal independently of file access.
 
 ## Now playing
 
@@ -490,7 +523,7 @@ An unknown author or one without a present book returns 404 `not_found` on detai
   and `linked`, which indicates whether the library has a catalog record for this author.
 - `GET /api/audiobooks/authors/{id}/metadata` reads that saved record without contacting
   [Open Library](openlibrary.md#authors). It returns 404 if the author has no link.
-- `PATCH /api/audiobooks/authors/{id}` requires `edit_metadata` (403 `forbidden_permission`).
+- `PATCH /api/audiobooks/authors/{id}` requires the Admin role and Audiobooks access (403 `forbidden` or `forbidden_library`).
   Send `name`, `sort_name` or both. An omitted or null field stays unchanged. After trimming,
   an empty string restores the tag name or automatic sorting by surname. Unknown fields and
   names longer than 200 characters return 422 `invalid_request`. Success returns the updated
@@ -502,7 +535,7 @@ An unknown author or one without a present book returns 404 `not_found` on detai
   Larger bodies return 413 `payload_too_large` and unsupported or invalid images return
   422 `invalid_image`.
 - `DELETE /api/audiobooks/authors/{id}/image` clears the portrait even if already absent.
-  Both writes require `edit_metadata` (403 `forbidden_permission`), respond with 204 and
+  Both writes require the Admin role and Audiobooks access (403 `forbidden` or `forbidden_library`), respond with 204 and
   emit `library.changed`.
 
 ### Audiobook bookmarks

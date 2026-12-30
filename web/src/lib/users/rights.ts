@@ -10,10 +10,18 @@ export type Libraries = components['schemas']['Libraries'];
 export type Overrides = Partial<Record<Permission, boolean>>;
 export type RightsPatch = components['schemas']['RightsPatch'];
 
+export type CatalogAccess = Pick<components['schemas']['Me'], 'role' | 'libraries'>;
+
+export function canEditCatalog(
+  me: CatalogAccess | undefined,
+  library: 'music' | 'audiobooks'
+): boolean {
+  return me?.role === 'admin' && me.libraries.includes(library);
+}
+
 export const roles: Role[] = ['admin', 'user', 'listener'];
 export const permissions: Permission[] = [
   'download_originals',
-  'edit_metadata',
   'share_playlists',
   'start_scan',
   'app_access',

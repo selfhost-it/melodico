@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE albums SET\n            file_values = json_set(file_values, '$.cover_source', ?2, '$.cover_ref', ?3,\n                                   '$.cover_hash', ?4, '$.dominant_color', ?5),\n            cover_source = CASE WHEN ?6 THEN ?2 ELSE coalesce(json_extract(override_values, '$.cover_source'), ?2) END,\n            cover_ref = CASE WHEN ?6 OR json_extract(override_values, '$.cover_source') IS NULL\n                             THEN ?3 ELSE json_extract(override_values, '$.cover_ref') END,\n            cover_hash = CASE WHEN ?6 OR json_extract(override_values, '$.cover_source') IS NULL\n                              THEN ?4 ELSE json_extract(override_values, '$.cover_hash') END,\n            dominant_color = CASE WHEN ?6 OR json_extract(override_values, '$.cover_source') IS NULL\n                                  THEN ?5 ELSE json_extract(override_values, '$.dominant_color') END,\n            updated_at = unixepoch()\n         WHERE id = ?1\n           AND (json_extract(file_values, '$.cover_source') IS NOT ?2\n                OR json_extract(file_values, '$.cover_ref') IS NOT ?3\n                OR json_extract(file_values, '$.cover_hash') IS NOT ?4\n                OR json_extract(file_values, '$.dominant_color') IS NOT ?5\n                OR cover_source IS NOT CASE WHEN ?6 THEN ?2\n                    ELSE coalesce(json_extract(override_values, '$.cover_source'), ?2) END)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "eef24bd52c1254f24399429163c863fd125422c4f9b1bf953fd029fa8ade412b"
+}

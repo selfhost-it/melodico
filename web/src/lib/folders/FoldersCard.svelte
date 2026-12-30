@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
+  import Icon from '../components/Icon.svelte';
   import { m } from '../paraglide/messages';
   import type { ServerAdminInfo } from '../settings/settings';
   import { folderRoute } from '../settings/tabs';
@@ -18,7 +19,7 @@
 <section aria-labelledby="settings-folders">
   <header>
     <div>
-      <h2 id="settings-folders">{m.nav_folders()}</h2>
+      <h2 id="settings-folders"><Icon name="folder" />{m.nav_folders()}</h2>
       <p>{m.folders_intro()}</p>
     </div>
     {#if roots.some((root) => root.id === 'music')}<Totals />{/if}
@@ -47,9 +48,15 @@
     margin-bottom: 16px;
   }
   h2 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     margin: 0;
     font-size: var(--font-size-h4);
     line-height: 1.1;
+  }
+  h2 :global(svg) {
+    color: var(--text-2);
   }
   p {
     max-width: 560px;

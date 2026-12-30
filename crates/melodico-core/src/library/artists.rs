@@ -142,7 +142,11 @@ pub async fn image_ref(db: &Db, id: i64) -> Result<Option<String>, Error> {
 /// The picture of the Deezer artist `deezer_id`, which the Deezer archive holds, becomes the image of
 /// the artist `id`, which takes that Deezer id too ("Cerca immagine"). `Error::NotFound`
 /// without such an artist.
-pub async fn set_deezer_picture(db: &Db, id: i64, deezer_id: i64) -> Result<(), Error> {
+pub async fn set_deezer_picture(
+    db: &mut sqlx::SqliteConnection,
+    id: i64,
+    deezer_id: i64,
+) -> Result<(), Error> {
     let image = deezer_id.to_string();
     let done = sqlx::query!(
         "UPDATE artists SET image_ref = ?, deezer_artist_id = ? WHERE id = ?",
@@ -150,12 +154,25 @@ pub async fn set_deezer_picture(db: &Db, id: i64, deezer_id: i64) -> Result<(), 
         deezer_id,
         id
     )
-    .execute(db.write())
+    .execute(db)
     .await?;
     if done.rows_affected() == 0 {
         return Err(Error::NotFound);
     }
     Ok(())
+}
+
+/// Descriptive fields of the selected artist profile, independent of album genres.
+pub async fn profile(db: &Db, id: i64) -> Result<(Option<String>, Vec<String>), Error> {
+    let row = sqlx::query_as::<_, (Option<String>, Option<sqlx::types::Json<Vec<String>>>)>(
+        "SELECT json_extract(profile,'$.biography.value'),json_extract(profile,'$.genres.value')
+         FROM artist_profiles WHERE artist_id=?",
+    )
+    .bind(id)
+    .fetch_optional(db.read())
+    .await?
+    .unwrap_or_default();
+    Ok((row.0, row.1.map_or_else(Vec::new, |names| names.0)))
 }
 
 #[cfg(test)]

@@ -16,7 +16,7 @@ use sqlx::sqlite::{
     SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous,
 };
 use sqlx::{Sqlite, Transaction};
-use tokio::sync::{Semaphore, SemaphorePermit};
+use tokio::sync::{RwLock, Semaphore, SemaphorePermit};
 
 pub use checkpoint::CHECKPOINT_PERIOD;
 
@@ -52,6 +52,10 @@ pub(crate) async fn check_snapshot(conn: &mut sqlx::SqliteConnection) -> sqlx::R
 pub struct Db {
     read: SqlitePool,
     large_reads: Arc<Semaphore>,
+    /// Serialize a single export item with changes to its selected categories.
+    pub transfer_gate: Arc<tokio::sync::Mutex<()>>,
+    /// Serializes changes of storage destinations with actual library file writes.
+    pub(crate) storage_writes: Arc<RwLock<()>>,
     write: SqlitePool,
     /// Calls of `write()`, to tell when the database is idle.
     writes: Arc<AtomicU64>,
@@ -61,17 +65,38 @@ impl Db {
     /// Opens `{data_dir}/melodico.db`, creating it if missing, and applies the migrations it lacks.
     /// Folds the names a migration added to the search index (`crate::search::sync`).
     pub async fn open(data_dir: &Path) -> Result<Self, String> {
-        let db = Self::open_with(data_dir, &migrate::MIGRATOR).await?;
+        let (db, fresh) = Self::connect(data_dir, &migrate::MIGRATOR).await?;
         let failed =
             |e: sqlx::Error| format!("{}: search index: {e}", data_dir.join(FILE).display());
         let mut tx = db.begin_write().await.map_err(failed)?;
+        // An existing server may have no accounts yet and no saved preference.
+        // Never start sending playback metadata just because it was upgraded.
+        if fresh {
+            sqlx::query(
+                r#"INSERT INTO settings (key, value) VALUES ('lyrics.mode', '"automatic"')
+                   ON CONFLICT(key) DO NOTHING"#,
+            )
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| {
+                format!(
+                    "{}: initial lyrics setting: {e}",
+                    data_dir.join(FILE).display()
+                )
+            })?;
+        }
         crate::search::sync(&mut tx).await.map_err(failed)?;
         tx.commit().await.map_err(failed)?;
         Ok(db)
     }
 
     /// `open` with other migrations, for tests.
+    #[cfg(test)]
     async fn open_with(data_dir: &Path, migrator: &Migrator) -> Result<Self, String> {
+        Self::connect(data_dir, migrator).await.map(|(db, _)| db)
+    }
+
+    async fn connect(data_dir: &Path, migrator: &Migrator) -> Result<(Self, bool), String> {
         let path = data_dir.join(FILE);
         let failed = |e: sqlx::Error| format!("{}: {e}", path.display());
         // One connection, kept open: writes queue for it, up to sqlx's acquire timeout (30 s),
@@ -88,7 +113,7 @@ impl Db {
             )
             .await
             .map_err(failed)?;
-        migrate::run(&write, migrator, data_dir).await?;
+        let fresh = migrate::run(&write, migrator, data_dir).await?;
         let read = SqlitePoolOptions::new()
             .max_connections(READERS)
             .connect_with(
@@ -99,12 +124,15 @@ impl Db {
             )
             .await
             .map_err(failed)?;
-        Ok(Self {
+        let db = Self {
             read,
             large_reads: Arc::new(Semaphore::new((READERS / 2) as usize)),
             write,
             writes: Arc::default(),
-        })
+            storage_writes: Arc::default(),
+            transfer_gate: Arc::default(),
+        };
+        Ok((db, fresh))
     }
 
     /// The read-only connections. In WAL mode the writer never blocks them.

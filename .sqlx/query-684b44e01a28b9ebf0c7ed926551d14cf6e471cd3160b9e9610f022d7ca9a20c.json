@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO album_documents (album_id, state, stamp) VALUES (?, ?, ?)\n         ON CONFLICT(album_id) DO UPDATE SET state = excluded.state, stamp = excluded.stamp\n         WHERE state IS NOT excluded.state OR stamp IS NOT excluded.stamp",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "684b44e01a28b9ebf0c7ed926551d14cf6e471cd3160b9e9610f022d7ca9a20c"
+}

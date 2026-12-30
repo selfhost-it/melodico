@@ -1,4 +1,4 @@
-//! What a user may do and see: a role, six permissions with the overrides of the user, the
+//! What a user may do and see: a role, five permissions with the overrides of the user, the
 //! libraries of the user and the maximum quality of streaming. See docs/permissions.md.
 
 use std::collections::BTreeMap;
@@ -69,8 +69,6 @@ impl Role {
 pub enum Permission {
     /// Download the original files.
     DownloadOriginals,
-    /// Edit the metadata, also importing data and covers from Deezer.
-    EditMetadata,
     /// Share playlists.
     SharePlaylists,
     /// Start a scan of the library.
@@ -83,9 +81,8 @@ pub enum Permission {
 
 impl Permission {
     /// Every permission, in the order of the Users page.
-    pub const ALL: [Permission; 6] = [
+    pub const ALL: [Permission; 5] = [
         Permission::DownloadOriginals,
-        Permission::EditMetadata,
         Permission::SharePlaylists,
         Permission::StartScan,
         Permission::AppAccess,
@@ -96,7 +93,6 @@ impl Permission {
     pub fn as_str(self) -> &'static str {
         match self {
             Permission::DownloadOriginals => "download_originals",
-            Permission::EditMetadata => "edit_metadata",
             Permission::SharePlaylists => "share_playlists",
             Permission::StartScan => "start_scan",
             Permission::AppAccess => "app_access",
@@ -316,14 +312,23 @@ impl Rights {
         libraries: Libraries,
         max_quality: &str,
     ) -> Result<Rights, String> {
+        // Old databases and restored snapshots may still contain this boolean.
+        // Accept it only at the storage boundary, never as a new delegation.
+        #[derive(Deserialize)]
+        struct StoredOverrides {
+            #[serde(default, rename = "edit_metadata")]
+            _legacy_edit_metadata: bool,
+            #[serde(flatten)]
+            permissions: Overrides,
+        }
         let role = Role::parse(role).ok_or_else(|| format!("unknown role {role:?}"))?;
-        let overrides: Overrides = serde_json::from_str(overrides)
+        let overrides: StoredOverrides = serde_json::from_str(overrides)
             .map_err(|e| format!("invalid permission overrides: {e}"))?;
         let max_quality = Quality::parse(max_quality)
             .ok_or_else(|| format!("unknown maximum quality {max_quality:?}"))?;
         Ok(Rights {
             role,
-            overrides,
+            overrides: overrides.permissions,
             libraries,
             max_quality,
         })

@@ -111,6 +111,16 @@ pub(super) async fn scrobble(
         state
             .now_playing
             .set_for(&key, Some(entry), Instant::now(), life);
+        if let Some(root) = &state.music_dir
+            && melodico_scanner::sync::upgrade::playing(&state.db, root, last)
+                .await
+                .is_err()
+        {
+            tracing::warn!(
+                track = last,
+                "could not check playing album document version"
+            );
+        }
         return Ok(Payload::new());
     }
     let now = now();

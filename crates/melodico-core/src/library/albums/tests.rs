@@ -237,3 +237,66 @@ async fn the_summary_counts_what_is_present() {
     let s = summary(&db).await.unwrap();
     assert_eq!((s.albums, s.tracks, s.duration_ms), (2, 3, 400_000));
 }
+
+#[tokio::test]
+async fn favorites_lead_the_first_500_and_cursors_cross_the_group_boundary() {
+    let (_dir, db) = library().await;
+    sqlx::raw_sql(
+        "WITH RECURSIVE seq(n) AS (SELECT 10 UNION ALL SELECT n+1 FROM seq WHERE n<509)
+         INSERT INTO folders(id,path,name,mtime) SELECT n, 'Album '||n, 'Album '||n, 0 FROM seq;
+         INSERT INTO albums(id,folder_id,title,sort_title,year,track_count,added_at)
+         SELECT id,id,name,name,2026,1,100 FROM folders WHERE id >= 10;
+         INSERT INTO album_genres(album_id, genre_id, is_primary)
+         SELECT id,2,1 FROM albums WHERE id >= 10;",
+    )
+    .execute(db.write())
+    .await
+    .unwrap();
+    let mut query = AlbumQuery {
+        genre: Some(2),
+        favorites_first: true,
+        limit: Some(500),
+        ..AlbumQuery::default()
+    };
+    let first = list(&db, 1, &query).await.unwrap();
+    assert_eq!((first.total, first.items.len()), (502, 500));
+    assert_eq!(&ids(&first)[..3], [1, 509, 508]);
+    assert_eq!(first.items[0].group_key.as_deref(), Some("10"));
+    let other = list(&db, 2, &query).await.unwrap();
+    assert_eq!(&ids(&other)[..3], [509, 508, 507]);
+    query.cursor = first.next;
+    let last = list(&db, 1, &query).await.unwrap();
+    assert_eq!(ids(&last), [10, 2]);
+    assert!(last.next.is_none());
+    query.favorites_first = false;
+    assert!(matches!(list(&db, 1, &query).await, Err(Error::Invalid(_))));
+}
+
+#[tokio::test]
+async fn all_sorts_group_only_the_current_users_favorites_in_either_direction() {
+    let (_dir, db) = library().await;
+    for sort in [
+        AlbumSort::Added,
+        AlbumSort::Title,
+        AlbumSort::Artist,
+        AlbumSort::Year,
+        AlbumSort::Plays,
+        AlbumSort::Rating,
+    ] {
+        for direction in [Direction::Asc, Direction::Desc] {
+            let mut query = AlbumQuery {
+                sort,
+                order: Some(direction),
+                favorites_first: true,
+                limit: Some(1),
+                ..AlbumQuery::default()
+            };
+            let first = list(&db, 1, &query).await.unwrap();
+            assert_eq!(ids(&first), [1]);
+            query.cursor = Some(first.next.unwrap());
+            let second = list(&db, 1, &query).await.unwrap();
+            assert_eq!(ids(&second), [2]);
+            assert!(second.next.is_none());
+        }
+    }
+}

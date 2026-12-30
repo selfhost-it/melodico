@@ -34,15 +34,19 @@ beforeEach(() => {
 });
 
 describe('can', () => {
-  const editor = { role: 'user', permissions: ['edit_metadata'] } as unknown as Parameters<
+  const editor = { role: 'admin', libraries: ['music'], permissions: [] } as unknown as Parameters<
     typeof can
   >[0];
 
-  it('searches metadata only with Deezer on and the permission', () => {
+  it('searches metadata only with Deezer on and an admin with Music access', () => {
     expect(can(editor, { deezer: true }).metadata).toBe(true);
     expect(can(editor, { deezer: false }).metadata).toBe(false);
     expect(can(editor).metadata).toBe(false);
-    const other = { role: 'user', permissions: [] } as unknown as Parameters<typeof can>[0];
+    const other = {
+      role: 'user',
+      libraries: ['music'],
+      permissions: ['edit_metadata']
+    } as unknown as Parameters<typeof can>[0];
     expect(can(other, { deezer: true }).metadata).toBe(false);
   });
 });

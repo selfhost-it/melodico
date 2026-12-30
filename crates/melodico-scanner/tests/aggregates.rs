@@ -218,6 +218,9 @@ async fn the_artist_of_an_album_counts_its_tracks_by_other_artists() {
     for (file, title, artist) in [
         ("C/01.flac", "Sabbia", "Miro Sol"),
         ("C/02.flac", "Onda", "Ada Neri"),
+        ("C/03.flac", "Riva", "DJ Cometa"),
+        ("C/04.flac", "Luce", "Ada Neri"),
+        ("C/05.flac", "Vento", "Ada Neri"),
     ] {
         let tags = Tags {
             album_artist: Some("DJ Cometa".to_owned()),
@@ -226,8 +229,13 @@ async fn the_artist_of_an_album_counts_its_tracks_by_other_artists() {
         lib.add(file, 300, 1, &tags);
     }
     lib.scan().await;
-    assert_eq!(artist(&lib, "DJ Cometa").await, Some((1, 2, 0)));
+    // The third track belongs to both sets of credits.
+    assert_eq!(artist(&lib, "DJ Cometa").await, Some((1, 5, 0)));
     assert_eq!(artist(&lib, "Miro Sol").await, Some((0, 1, 0)));
+    std::fs::remove_file(lib.path("C/01.flac")).unwrap();
+    lib.scan().await;
+    assert_eq!(artist(&lib, "DJ Cometa").await, Some((1, 4, 0)));
+    assert_eq!(artist(&lib, "Miro Sol").await, Some((0, 0, 0)));
 }
 
 #[tokio::test]

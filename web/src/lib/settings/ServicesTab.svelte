@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { page } from '$app/state';
   import { aiQuery } from '../ai/ai';
   import { m } from '../paraglide/messages';
   import Section from '../profile/Section.svelte';
-  import { meQuery } from '../shell/session';
+  import { settingsHref } from './tabs';
+  import { meQuery, serverQuery } from '../shell/session';
   import PageState from '../shell/PageState.svelte';
   import AiCosts from './AiCosts.svelte';
   import AiFunctionRow from './AiFunctionRow.svelte';
@@ -15,10 +17,35 @@
 
   let { connections }: { connections: ReturnType<typeof connectionsQuery> } = $props();
   const me = meQuery();
+  const server = serverQuery();
+  const music = $derived(!!server.data?.admin?.music_dir && me.data?.libraries.includes('music'));
+  const books = $derived(
+    !!server.data?.admin?.audiobooks_dir && me.data?.libraries.includes('audiobooks')
+  );
+  const source = $derived(m.metadata_saved_where({ link: '@' }).split('@'));
   const settings = settingsQuery(() => me.data?.role === 'admin');
   const ai = aiQuery();
   const providers = $derived(ai.data?.providers.filter((p) => p.configured) ?? []);
   const usable = $derived(providers.filter((p) => p.costs));
+
+  // The fragment can arrive before the settings, and the connection cards above it can load later.
+  let lyrics = $state<HTMLDivElement>();
+  $effect(() => {
+    const target = lyrics;
+    if (!target || page.url.hash !== '#lyrics') return;
+    const frame = requestAnimationFrame(() => {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView();
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+
+  $effect(() => {
+    if (connections.isPending || !lyrics || page.url.hash !== '#lyrics') return;
+    const active = document.activeElement;
+    if (active === lyrics) lyrics.scrollIntoView();
+    else if (active && lyrics.contains(active)) active.scrollIntoView({ block: 'nearest' });
+  });
 </script>
 
 <PageState loading={settings.isPending} error={settings.isError} onretry={() => settings.refetch()}>
@@ -27,12 +54,22 @@
       <Monitor {connections} settings={settings.data} />
       <header>
         <h2>{m.metadata_providers()}</h2>
-        <p>{m.metadata_intro()}</p>
+        <p>
+          {m.metadata_intro()}
+          {#if music || books}
+            {source[0]}<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- settingsHref resolves the section -->
+            <a href={settingsHref('configuration') + '#storage'}>
+              {m.settings_configuration()}
+            </a>{source[1]}
+          {/if}
+        </p>
       </header>
       <div class="pair">
         <MetadataProviders settings={settings.data} />
       </div>
-      <LyricsSection settings={settings.data.lyrics} />
+      <div id="lyrics" tabindex="-1" bind:this={lyrics}>
+        <LyricsSection settings={settings.data} configured={!!music} />
+      </div>
       <header>
         <h2>{m.settings_ai()}</h2>
         <p>{m.settings_ai_intro()}</p>
@@ -88,6 +125,12 @@
   p {
     margin: var(--space-1) 0 0;
     color: var(--text-muted);
+  }
+  a {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    font-weight: 600;
+    color: var(--text);
   }
   .hint {
     margin-top: -10px;

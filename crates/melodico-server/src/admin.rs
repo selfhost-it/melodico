@@ -3,6 +3,11 @@
 
 pub(crate) mod health;
 pub(crate) mod incomplete;
+pub(crate) mod issues;
+pub(crate) mod library_access;
+pub(crate) mod resolution;
+pub(crate) mod retry;
+pub(crate) mod transfer;
 
 use axum::Json;
 use axum::body::{Body, Bytes};

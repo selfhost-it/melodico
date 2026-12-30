@@ -8,6 +8,7 @@ fn probe(duration_ms: i64, title: &str, artist: Option<&str>, codec: &str) -> Pr
         title: title.to_owned(),
         artist: artist.map(str::to_owned),
         codec: codec.to_owned(),
+        ..Probe::default()
     }
 }
 
@@ -26,14 +27,14 @@ fn neve() -> Probe {
 }
 
 #[test]
-fn equal_fingerprints_pair_once_each() {
+fn only_unique_fingerprints_pair() {
     let tracks = [
         missing(1, "a", true, neve()),
         missing(2, "b", false, neve()),
         missing(3, "a", false, neve()),
     ];
     let pairs = by_fingerprint(&["b", "c", "a", "a", "a"], &tracks);
-    assert_eq!(pairs, [(0, 1), (2, 0), (3, 2)]);
+    assert_eq!(pairs, [(0, 1)]);
 }
 
 #[test]
@@ -55,7 +56,7 @@ fn tags_pair_a_changed_file_with_a_track_missing_since_this_scan() {
             &tracks,
             &HashSet::new()
         ),
-        [(7, 1), (8, 2)]
+        []
     );
 }
 
@@ -89,4 +90,39 @@ fn tags_must_all_match() {
 #[test]
 fn normalize_folds_case_and_spaces() {
     assert_eq!(normalize(" Crème\tBRÛLÉE  dolce "), "crème brûlée dolce");
+}
+
+#[test]
+fn an_older_recording_needs_full_tags_and_the_same_album_folder() {
+    let old = Probe {
+        number: Some(7),
+        album: Some("Snow".into()),
+        directory: "Artist/Snow".into(),
+        ..neve()
+    };
+    let tracks = [missing(1, "a", false, old.clone())];
+    let new = [(
+        0,
+        Probe {
+            codec: "mp3".into(),
+            ..old.clone()
+        },
+    )];
+    assert_eq!(by_tags(&new, &tracks, &HashSet::new()), [(0, 0)]);
+    for probe in [
+        Probe {
+            number: None,
+            ..old.clone()
+        },
+        Probe {
+            album: None,
+            ..old.clone()
+        },
+        Probe {
+            directory: "Artist/Different".into(),
+            ..old
+        },
+    ] {
+        assert_eq!(by_tags(&[(0, probe)], &tracks, &HashSet::new()), []);
+    }
 }

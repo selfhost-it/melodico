@@ -119,7 +119,7 @@ async fn an_admin_sees_the_configuration_and_the_folders() {
     assert_eq!(theirs["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(
         theirs["features"],
-        json!({ "audiobooks": false, "deezer": true, "openlibrary":true, "radio": false, "ai": false, "ai_cover": false, "lyrics_auto": false })
+        json!({ "audiobooks": false, "deezer": true, "openlibrary":true, "radio": false, "ai": false, "ai_cover": false, "lyrics_auto": true })
     );
     app.stop().await;
 }

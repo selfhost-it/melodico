@@ -1,5 +1,15 @@
 //! Test only synthetic file tags, local sidecars and a fake metadata service.
+#[path = "lyrics/batch.rs"]
+mod batch;
 mod common;
+#[path = "lyrics/recheck.rs"]
+mod recheck;
+#[path = "lyrics/replacement.rs"]
+mod replacement;
+#[path = "lyrics/review.rs"]
+mod review;
+#[path = "lyrics/switch.rs"]
+mod switch;
 
 use common::{Launch, TestApp, library};
 use melodico_core::settings;
@@ -35,10 +45,15 @@ async fn setup(server: &MockServer, mirror: Option<PathBuf>) -> (TestApp, i64, C
 }
 
 async fn configure(app: &TestApp, mode: &str, storage: &str) {
-    let options = json!({"mode":mode, "storage":storage});
-    settings::save(&app.db, &[("lyrics", options.to_string())])
-        .await
-        .unwrap();
+    settings::save(
+        &app.db,
+        &[
+            ("lyrics.mode", json!(mode).to_string()),
+            ("storage.music.lyrics", json!(storage).to_string()),
+        ],
+    )
+    .await
+    .unwrap();
 }
 
 async fn request(app: &TestApp, client: &Client, method: &str) -> Value {
@@ -70,11 +85,36 @@ async fn expect_one(server: &MockServer, response: ResponseTemplate) {
 }
 
 #[tokio::test]
+async fn first_play_looks_up_missing_lyrics_once_without_writing_to_the_album() {
+    let server = MockServer::start().await;
+    let (app, _, client) = setup(&server, None).await;
+    let local = request(&app, &client, "read").await;
+    assert_eq!(local["mode"], "automatic");
+    assert_eq!(local["can_fetch"], true);
+    assert!(server.received_requests().await.unwrap().is_empty());
+    expect_one(
+        &server,
+        ResponseTemplate::new(200).set_body_json(json!({
+            "instrumental":false, "plainLyrics":"Synthetic test"
+        })),
+    )
+    .await;
+    let fetched = request(&app, &client, "play").await;
+    assert_eq!(fetched["status"], "found");
+    assert_eq!(fetched["source"], "lrclib");
+    assert_eq!(request(&app, &client, "play").await, fetched);
+    assert_eq!(request(&app, &client, "read").await, fetched);
+    assert!(!app.music_dir().join(AUDIO).with_extension("txt").exists());
+    app.stop().await;
+}
+
+#[tokio::test]
 async fn offline_access_and_music_permission_apply_to_both_apis() {
     let server = MockServer::start().await;
     let (app, id, client) = setup(&server, None).await;
     let (_, key) = app.app_key(&client).await;
     let rest = format!("/rest/getLyricsBySongId.view?v=1.16.1&c=test&apiKey={key}&id=tr-1");
+    configure(&app, "off", "data").await;
     assert_eq!(request(&app, &client, "fetch").await["mode"], "off");
     configure(&app, "on_demand", "album").await;
     assert_eq!(request(&app, &client, "play").await["status"], "missing");
@@ -183,34 +223,52 @@ async fn concurrent_listeners_share_a_lookup_and_local_edits_take_priority() {
 }
 
 #[tokio::test]
-async fn text_mirrors_the_album_and_a_blocked_destination_falls_back_to_the_database() {
-    for blocked in [false, true] {
-        let root = tempfile::tempdir().unwrap();
-        let server = MockServer::start().await;
-        let (app, _, client) = setup(&server, Some(root.path().to_owned())).await;
-        if blocked {
-            fs::write(root.path().join("Synthetic"), "exists").unwrap();
-        }
-        configure(&app, "on_demand", "external").await;
-        expect_one(
-            &server,
-            ResponseTemplate::new(200).set_body_json(json!({
-                "instrumental":false, "plainLyrics":"sample"
-            })),
-        )
-        .await;
-        let response = request(&app, &client, "fetch").await;
-        assert_eq!(response["status"], "found");
-        assert_eq!(response["synced"], false);
-        assert_eq!(response["lines"][0], json!({"value":"sample","start":null}));
-        assert_eq!(request(&app, &client, "fetch").await, response);
-        assert_eq!(
-            root.path().join(AUDIO).with_extension("txt").exists(),
-            !blocked
-        );
-        assert!(!app.music_dir().join(AUDIO).with_extension("txt").exists());
-        app.stop().await;
-    }
+async fn the_legacy_mirror_is_read_even_with_database_storage_and_never_written() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join(AUDIO).with_extension("txt");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, "local").unwrap();
+    let server = MockServer::start().await;
+    let (app, _, client) = setup(&server, Some(root.path().to_owned())).await;
+    configure(&app, "on_demand", "data").await;
+    let answer = request(&app, &client, "fetch").await;
+    assert_eq!(answer["source"], "external");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "local");
+    fs::rename(&path, path.with_extension("old")).unwrap();
+    expect_one(
+        &server,
+        ResponseTemplate::new(200).set_body_json(json!({
+            "instrumental":false, "plainLyrics":"sample"
+        })),
+    )
+    .await;
+    let response = request(&app, &client, "fetch").await;
+    assert_eq!(response["lines"][0], json!({"value":"sample","start":null}));
+    assert_eq!(request(&app, &client, "fetch").await, response);
+    assert!(!path.exists());
+    assert!(!app.music_dir().join(AUDIO).with_extension("txt").exists());
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn a_blocked_album_destination_falls_back_to_the_database() {
+    let server = MockServer::start().await;
+    let (app, _, client) = setup(&server, None).await;
+    let path = app.music_dir().join(AUDIO).with_extension("txt");
+    fs::create_dir(&path).unwrap();
+    configure(&app, "on_demand", "album").await;
+    expect_one(
+        &server,
+        ResponseTemplate::new(200).set_body_json(json!({
+            "instrumental":false, "plainLyrics":"sample"
+        })),
+    )
+    .await;
+    let response = request(&app, &client, "fetch").await;
+    assert_eq!(response["status"], "found");
+    assert_eq!(request(&app, &client, "read").await, response);
+    assert!(path.is_dir());
+    app.stop().await;
 }
 
 #[tokio::test]
@@ -260,7 +318,7 @@ async fn replacing_a_mirror_ancestor_with_a_link_never_enables_album_writes() {
     fs::create_dir_all(&mirror).unwrap();
     let server = MockServer::start().await;
     let (app, _, client) = setup(&server, Some(mirror)).await;
-    configure(&app, "automatic", "external").await;
+    configure(&app, "automatic", "data").await;
     fs::rename(&parent, root.path().join("original")).unwrap();
     let redirected = root.path().join("redirected");
     fs::create_dir_all(redirected.join("mirror")).unwrap();

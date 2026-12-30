@@ -28,6 +28,7 @@ let
       ../deny.toml
       # Read by the tests that keep the docs in step with the code.
       ../docs/configuration.md
+      ../docs/collection
       ../deploy/melodico.toml.example
       ../deploy/melodico.env.example
     ];

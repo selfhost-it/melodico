@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE tracks SET title = ?, sort_title = ?, year = ?, disc_no = ?, track_no = ?,\n             deezer_track_id = ?, override_values = ?, updated_at = unixepoch() WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "8aae5ae649b1b8a6475c5ccdbdcebd587dedba8dc2d99f9871bbb505572392f8"
+}

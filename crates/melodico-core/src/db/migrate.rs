@@ -16,12 +16,12 @@ mod sort_keys;
 /// Where sqlx records the applied migrations.
 const TABLE: &str = "_sqlx_migrations";
 
-/// Applies the migrations of `migrator` that the database lacks.
+/// Applies pending migrations and returns whether this is a fresh database.
 pub(super) async fn run(
     pool: &SqlitePool,
     migrator: &Migrator,
     data_dir: &Path,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let backups = data_dir.join("backups");
     let mut conn = pool.acquire().await.map_err(|e| e.to_string())?;
     conn.ensure_migrations_table(TABLE)
@@ -52,7 +52,8 @@ pub(super) async fn run(
     migrator.run(pool).await.map_err(|e| e.to_string())?;
     sort_keys::rewrite(pool)
         .await
-        .map_err(|e| format!("sort keys: {e}"))
+        .map_err(|e| format!("sort keys: {e}"))?;
+    Ok(applied.is_empty())
 }
 
 /// Copies the database to `backups/pre-migration-<version>-<UTC time>.db`.

@@ -36,6 +36,8 @@ allow = [
 # Permissive licenses that only these crates use: notify (the file watcher) is CC0-1.0, its
 # xxhash-rust is BSL-1.0. Both are compatible with AGPL-3.0-or-later.
 exceptions = [
+  # Local JSON Schema validation uses fluent-uri via referencing.
+  { allow = ["MIT-0"], crate = "borrow-or-share@0.2.4" },
   { allow = ["CC0-1.0"], crate = "notify" },
   { allow = ["BSL-1.0"], crate = "xxhash-rust" },
 ]

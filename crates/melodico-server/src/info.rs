@@ -100,7 +100,7 @@ pub(crate) async fn server_info(
             radio: melodico_core::radio::has_stations(&state.db)
                 .await
                 .map_err(ApiError::internal)?,
-            lyrics_auto: crate::settings::lyrics(&state.db).await?.mode
+            lyrics_auto: crate::settings::lyrics_mode(&state.db).await?
                 == crate::settings::LyricsMode::Automatic,
             ai: crate::ai::admin::any_usable(&state).await?,
             ai_cover: crate::ai::admin::function_usable(&state, Function::CoverImage).await?,

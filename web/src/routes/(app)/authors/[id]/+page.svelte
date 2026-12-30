@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { canEditCatalog } from '../../../../lib/users/rights';
   import { afterNavigate } from '$app/navigation';
   import { page } from '$app/state';
   import { createQuery } from '@tanstack/svelte-query';
@@ -103,7 +104,7 @@
         {#key author.id}<AuthorHero
             {author}
             {metadata}
-            editable={!!me.data?.permissions.includes('edit_metadata')}
+            editable={canEditCatalog(me.data, 'audiobooks')}
           />{/key}
         <StatCards label={m.author_stats()} {stats} />
         {#key author.id}<AuthorBio {author} {metadata} />{/key}

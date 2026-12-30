@@ -4,6 +4,10 @@
 //! first, the files never change, and the errors.
 
 mod common;
+#[path = "deezer_import/covers.rs"]
+mod covers;
+#[path = "deezer_import/portable.rs"]
+mod portable;
 
 use std::io::Cursor;
 
@@ -345,7 +349,7 @@ async fn the_preview_predicts_the_actual_values_on_a_change_of_edition_and_mode(
 }
 
 #[tokio::test]
-async fn a_wrong_mapping_is_a_422_and_the_permission_is_needed() {
+async fn a_wrong_mapping_is_a_422_and_an_admin_is_needed() {
     let server = deezer().await;
     let app = TestApp::start_deezer(server.uri().parse().unwrap()).await;
     let id = library(&app).await;
@@ -379,7 +383,7 @@ async fn a_wrong_mapping_is_a_422_and_the_permission_is_needed() {
         let (status, body) = post(&app, &user, &url, &body).await;
         assert_eq!(
             (status, body["error"]["code"].as_str()),
-            (403, Some("forbidden_permission"))
+            (403, Some("forbidden"))
         );
     }
     let imports: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM deezer_imports")

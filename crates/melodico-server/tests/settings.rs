@@ -2,6 +2,8 @@
 //! announced with `settings.changed`.
 
 mod common;
+#[path = "settings/storage.rs"]
+mod storage;
 
 use std::time::Duration;
 
@@ -35,7 +37,11 @@ fn defaults() -> Value {
         "backup": { "time": "03:30", "keep": 7 },
         "deezer": { "enabled": true },
         "openlibrary":{"enabled":true},
-        "lyrics": { "mode": "off", "storage": "data" },
+        "lyrics": { "mode": "automatic" },
+        "storage": {
+            "music": {"metadata":"data","covers":"data","lyrics":"data"},
+            "audiobooks":{"metadata":"data","covers":"data"}
+        },
         "radio": { "weekday": "sunday", "time": "05:00" },
         "ai": { "user_text": 50, "user_images": 10, "server_text": 500, "server_images": 100 },
     })
@@ -143,8 +149,8 @@ async fn invalid_values_are_refused_and_change_nothing() {
         json!({ "library": { "scan_time": "04:00", "watch": true, "missing_days": 3651 } }),
         json!({ "radio": { "weekday": "someday", "time": "05:00" } }),
         json!({ "deezer": { "enabled": "yes" } }),
-        json!({ "lyrics": { "mode": "always", "storage": "data" } }),
-        json!({ "lyrics": { "mode": "automatic" } }),
+        json!({ "lyrics": { "mode": "always" } }),
+        json!({ "lyrics": { "mode": "automatic", "storage": "album" } }),
         json!({ "lyrics": { "mode": "off", "storage": "music" } }),
         json!({ "lyrics": { "mode": "off", "storage": "album", "path": "/tmp" } }),
         json!({ "deezer": { "enabled": false }, "lyrics": { "mode": "on_demand", "storage": "external" } }),
@@ -164,7 +170,7 @@ async fn invalid_values_are_refused_and_change_nothing() {
 }
 
 #[tokio::test]
-async fn lyrics_are_opt_in_and_the_mirror_is_configured_by_the_operator() {
+async fn lyrics_start_on_playback_and_the_legacy_mirror_is_read_only() {
     let root = tempfile::tempdir().unwrap();
     let app = TestApp::launch(Launch {
         lyrics_dir: Some(root.path().to_owned()),
@@ -188,13 +194,12 @@ async fn lyrics_are_opt_in_and_the_mirror_is_configured_by_the_operator() {
         json!(root.path())
     );
     assert!(info(&listener).await["admin"].is_null());
-    assert_eq!(info(&listener).await["features"]["lyrics_auto"], false);
-    for (mode, storage) in [
-        ("on_demand", "album"),
-        ("automatic", "external"),
-        ("off", "data"),
-    ] {
-        let change = json!({"lyrics": {"mode": mode, "storage": storage}});
+    assert_eq!(info(&listener).await["features"]["lyrics_auto"], true);
+    let invalid = json!({"lyrics":{"mode":"off","storage":"external"}});
+    assert_eq!(put(&app, &admin, &invalid).await.status(), 422);
+    assert_eq!(get(&app, &admin).await, defaults());
+    for mode in ["on_demand", "automatic", "off"] {
+        let change = json!({"lyrics": {"mode": mode}});
         assert_eq!(put(&app, &listener, &change).await.status(), 403);
         let mut events = app.events.subscribe();
         let saved = put(&app, &admin, &change).await;
@@ -215,11 +220,22 @@ async fn lyrics_are_opt_in_and_the_mirror_is_configured_by_the_operator() {
             mode == "automatic"
         );
     }
-    // An incomplete value left by a manual edit cannot enable requests or library writes.
-    melodico_core::settings::save(&app.db, &[("lyrics", r#"{"mode":"automatic"}"#.into())])
+    // A server upgraded from an implicit local-only choice has no saved value.
+    sqlx::query("DELETE FROM settings WHERE key='lyrics.mode'")
+        .execute(app.db.write())
         .await
         .unwrap();
-    assert_eq!(get(&app, &admin).await["lyrics"], defaults()["lyrics"]);
+    assert_eq!(get(&app, &admin).await["lyrics"]["mode"], "off");
+    assert_eq!(info(&listener).await["features"]["lyrics_auto"], false);
+
+    // An incomplete value left by a manual edit cannot enable requests or library writes.
+    melodico_core::settings::save(
+        &app.db,
+        &[("lyrics.mode", r#"{"mode":"automatic"}"#.into())],
+    )
+    .await
+    .unwrap();
+    assert_eq!(get(&app, &admin).await["lyrics"], json!({"mode":"off"}));
     assert_eq!(info(&listener).await["features"]["lyrics_auto"], false);
     app.stop().await;
 }

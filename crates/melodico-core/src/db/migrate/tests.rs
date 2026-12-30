@@ -1,5 +1,7 @@
+mod artist_profiles;
 mod audiobook_analysis;
 mod covers;
+mod first_play;
 mod scan_refusals;
 
 use std::borrow::Cow;

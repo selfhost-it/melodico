@@ -1,5 +1,5 @@
-//! Exact lookup by the local file's tags. No account, upload or background search.
-use std::time::Duration;
+//! Exact lookup by the local file's tags. Requests share one server-wide rate limit.
+use std::time::{Duration, SystemTime};
 
 use reqwest::{StatusCode, header::RETRY_AFTER};
 use serde::Deserialize;
@@ -19,7 +19,22 @@ pub struct Record {
 }
 
 #[derive(Debug)]
-pub struct Unavailable;
+pub enum Unavailable {
+    Temporary,
+    Retry(Instant),
+}
+
+fn retry_after(value: &str) -> Option<Duration> {
+    if let Ok(seconds) = value.parse::<u32>() {
+        return Some(Duration::from_secs(u64::from(seconds)));
+    }
+    let deadline = httpdate::parse_http_date(value).ok()?;
+    Some(
+        deadline
+            .duration_since(SystemTime::now())
+            .unwrap_or_default(),
+    )
+}
 
 /// One per server. No redirects (the query contains library data), no errors carrying the URL.
 pub struct Lrclib {
@@ -52,6 +67,18 @@ impl Lrclib {
         })
     }
 
+    /// Restore the batch's persisted Retry-After before serving any lookups.
+    pub async fn restore_delay(&self, delay: Duration) {
+        let mut next = self.next.lock().await;
+        *next = (*next).max(Instant::now() + delay);
+    }
+
+    /// Batch workers wait outside the interactive lookup lock, then recheck
+    /// the setting and the local recording before calling lookup.
+    pub async fn ready_at(&self) -> Instant {
+        *self.next.lock().await
+    }
+
     /// Only a definite 404 can become a cached miss. Hold the lock through the response
     /// so that a Retry-After also applies to every queued request.
     pub async fn lookup(
@@ -76,36 +103,45 @@ impl Lrclib {
         }
         let mut next = self.next.lock().await;
         if *next > Instant::now() + INTERVAL {
-            return Err(Unavailable);
+            return Err(Unavailable::Retry(*next));
         }
         tokio::time::sleep_until(*next).await;
         *next = Instant::now() + INTERVAL;
-        let mut response = self.http.get(url).send().await.map_err(|_| Unavailable)?;
+        let mut response = self
+            .http
+            .get(url)
+            .send()
+            .await
+            .map_err(|_| Unavailable::Temporary)?;
         match response.status() {
             StatusCode::NOT_FOUND => return Ok(None),
-            StatusCode::TOO_MANY_REQUESTS => {
-                let seconds = response
+            status
+                if status == StatusCode::TOO_MANY_REQUESTS
+                    || (status == StatusCode::SERVICE_UNAVAILABLE
+                        && response.headers().contains_key(RETRY_AFTER)) =>
+            {
+                let wait = response
                     .headers()
                     .get(RETRY_AFTER)
                     .and_then(|v| v.to_str().ok())
-                    .and_then(|v| v.parse::<u32>().ok())
-                    .unwrap_or(60);
-                *next = Instant::now() + Duration::from_secs(u64::from(seconds) + 1);
-                return Err(Unavailable);
+                    .and_then(retry_after)
+                    .unwrap_or(Duration::from_secs(60));
+                *next = Instant::now() + wait.max(INTERVAL);
+                return Err(Unavailable::Retry(*next));
             }
             StatusCode::OK => (),
-            _ => return Err(Unavailable),
+            _ => return Err(Unavailable::Temporary),
         }
         let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| Unavailable)? {
+        while let Some(chunk) = response.chunk().await.map_err(|_| Unavailable::Temporary)? {
             if chunk.len() > MAX_BYTES - bytes.len() {
-                return Err(Unavailable);
+                return Err(Unavailable::Temporary);
             }
             bytes.extend_from_slice(&chunk);
         }
         serde_json::from_slice(&bytes)
             .map(Some)
-            .map_err(|_| Unavailable)
+            .map_err(|_| Unavailable::Temporary)
     }
 }
 

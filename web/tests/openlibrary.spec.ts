@@ -161,15 +161,18 @@ test('a late default search cannot overwrite a newer empty result', async ({ pag
 });
 
 for (const enabled of [false, true]) {
-  test('no entry point without ' + (enabled ? 'permission' : 'the provider'), async ({ page }) => {
-    const { searches } = await bookPage(page, enabled, enabled ? 'user' : 'admin');
-    await expect(pill(page)).toHaveCount(0);
-    await more(page).press('Enter');
-    await expect(page.getByRole('menu')).toBeVisible();
-    await expect(action(page)).toHaveCount(0);
-    expect(searches).toHaveLength(0);
-    await checkA11y(page);
-  });
+  test(
+    'no entry point without ' + (enabled ? 'the admin role' : 'the provider'),
+    async ({ page }) => {
+      const { searches } = await bookPage(page, enabled, enabled ? 'user' : 'admin');
+      await expect(pill(page)).toHaveCount(0);
+      await more(page).press('Enter');
+      await expect(page.getByRole('menu')).toBeVisible();
+      await expect(action(page)).toHaveCount(0);
+      expect(searches).toHaveLength(0);
+      await checkA11y(page);
+    }
+  );
 }
 
 test('the catalogue menu opens the panel and takes focus again on Escape', async ({ page }) => {
@@ -184,6 +187,27 @@ test('the catalogue menu opens the panel and takes focus again on Escape', async
 
 test.describe('provider errors', () => {
   test.use({ expectedErrors: [/status of (502|409)/] });
+  test('undo uses the confirmed revision and reports when another import replaced it', async ({
+    page
+  }) => {
+    await bookPage(page);
+    const panel = await viaMenu(page);
+    await button(page, 'Continua').press('Enter');
+    await button(page, 'Importa metadati e copertina').press('Enter');
+    await expect(panel).toBeHidden();
+    await page.route('**/openlibrary/import', (route) =>
+      route.fulfill({ status: 409, json: { error: { code: 'stale_import' } } })
+    );
+    await page
+      .locator('.toast')
+      .getByRole('button', { name: 'Annulla', exact: true })
+      .press('Enter');
+    await expect(
+      page.getByText('Questa importazione non è più attuale.', { exact: false })
+    ).toBeVisible();
+    await checkA11y(page);
+  });
+
   test('retry in place, then handle a disabled service', async ({ page }) => {
     await bookPage(page);
     for (const step of ['search', 'preview', 'import']) {
@@ -257,4 +281,24 @@ test('rechecks synopsis overflow when a refresh leaves the clamped height unchan
     await expect(readMore).toHaveCount(count === 15 ? 1 : 0);
     expect(await synopsis.evaluate((el) => el.clientHeight)).toBe(height);
   }
+});
+
+test('undo uses the same book after an import', async ({ page }) => {
+  await bookPage(page);
+  const panel = await viaMenu(page);
+  await button(page, 'Continua').press('Enter');
+  await button(page, 'Importa metadati e copertina').press('Enter');
+  await expect(panel).toBeHidden();
+  const book = new URL(page.url()).pathname;
+  const requests: { method: string; body: unknown }[] = [];
+  await page.route('**/api' + book + '/openlibrary/import', async (route) => {
+    requests.push({ method: route.request().method(), body: route.request().postDataJSON() });
+    await route.fulfill({ status: 204 });
+  });
+  const action = page.locator('.toast').getByRole('button', { name: 'Annulla', exact: true });
+  await expect(action).toBeVisible();
+  await checkA11y(page);
+  await action.press('Enter');
+  await expect(page.getByText('Importazione da Open Library annullata.')).toBeVisible();
+  expect(requests).toEqual([{ method: 'DELETE', body: { revision: 'confirmed-1' } }]);
 });

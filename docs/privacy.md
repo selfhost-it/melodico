@@ -1,10 +1,29 @@
 # Privacy and external connections
 
 melodico runs on your server and keeps your data there. It sends no telemetry and no analytics, and it
-has no account of ours to sign in to. Some connections are automatic, including scheduled radio catalog updates and
-discovery of a configured identity provider at startup. The web app loads its own assets from your
-server (`Content-Security-Policy: default-src 'self'`), and
-covers, artist pictures and radio logos come through the server.
+has no account of ours to sign in to. On new servers, playing a track in the web app can send its
+metadata to LRCLIB to find missing lyrics. To prevent this, set **LRCLIB** to **Off** in
+**Settings → AI and services → Song lyrics** before listening. Other automatic connections include
+scheduled radio catalog updates and discovery of a configured identity provider at startup.
+
+The web app loads its own assets from your server (`Content-Security-Policy: default-src 'self'`).
+Covers, artist pictures and radio logos come through the server.
+
+## Sharing a collection folder
+
+A [portable album or book](collection/README.md) can reveal titles, artist names, relative
+filenames, file fingerprints, provider identifiers, corrections and attached artwork or lyrics
+to anyone who receives it. Inspect the folder before sharing it. Portable documents exclude
+absolute paths, machine and account identifiers, network addresses, credentials, settings,
+listening history and inventories of other folders. Free text and filenames can still contain
+personal information you put there. Local lyric files can include full text and timestamps.
+The album document can also reveal their source, digest, update time and original recording
+duration or identify instrumental tracks. Check the [lyrics destinations](lyrics.md#save-results)
+before sharing the music folder.
+
+Reading, validating and exporting these documents use local data. The server bundles the
+schemas and never resolves remote references supplied in a file. Separate provider lookups,
+including automatic lyric searches during playback, follow the settings below.
 
 ## Every connection
 
@@ -14,9 +33,9 @@ is listening.
 
 | Service | When | What it sends |
 | --- | --- | --- |
-| Deezer, `api.deezer.com` and its image servers | A user with the permission to edit metadata searches Deezer for an album or an artist, compares an album, imports it, or looks for an artist picture. Nothing in the background; never when "Deezer" is off in the Settings | The words searched and the Deezer ids chosen. Answers and images stay in `data_dir/deezer`, so a second import asks only for what is missing |
-| LRCLIB, `lrclib.net` | [Lyrics](lyrics.md) are local by default. An admin can allow searches on request or when the web player plays a track without local lyrics. No lookup during scans | Original title, artist, album if present, duration when available, server IP and melodico version. Requests can reveal what is playing. No audio or listener account is sent |
-| Open Library, `openlibrary.org`, `covers.openlibrary.org` and image redirects to `archive.org` | A user with Audiobooks and permission to edit metadata searches, views result covers, compares, imports or refreshes book metadata and author photos while Open Library is enabled | Search words, ISBN, selected ids and User-Agent with the configured contact if set. Search results stay in memory. Catalog records and images are saved in `data_dir/openlibrary` |
+| Deezer, `api.deezer.com` and its image servers | An admin with Music access searches Deezer for an album or an artist, compares an album, imports it, or looks for an artist picture. Nothing in the background; never when "Deezer" is off in the Settings | The words searched and the Deezer ids chosen. The server reuses answers and images in `data_dir/deezer`. With folder storage, selected covers and artist pictures also go into the album folders |
+| LRCLIB, `lrclib.net` | New servers look up missing [lyrics](lyrics.md) when web playback starts, even with the tab closed. Admins can choose **On request** or **Off** before listening. Upgrades preserve the previous behavior. When enabled, an administrator can also request a fresh preview, even if they later cancel. A library-wide search requires a music administrator to confirm the checked track count and disclosure. The summary, scans, exports, restores, opening the lyrics tab and OpenSubsonic reads stay offline for lyrics | Original title, artist, album if present, duration when available, server IP and melodico version. Requests can reveal what is playing. A batch can reveal part of the collection. No audio, file path or user data is sent |
+| Open Library, `openlibrary.org`, `covers.openlibrary.org` and image redirects to `archive.org` | An admin with Audiobooks access searches, views result covers, compares, imports or refreshes book metadata and author photos while Open Library is enabled | Search words, ISBN, selected ids and User-Agent with the configured contact if set. Search results stay in memory. Catalog records and images are saved in `data_dir/openlibrary` |
 | radio-browser, `*.api.radio-browser.info` | The catalog update: every week (setting `schedule.radio`, Sunday at 05:00 by default) and when an admin asks for it through "Aggiorna ora" on the Radio page (`POST /api/admin/radio/catalog`). The server names come from the DNS of `all.api.radio-browser.info` | A request for the list of stations |
 | radio-browser, click count | A user starts a station of the catalog: one click on `/json/url/{uuid}`, at most once an hour for each user and station | The id of the station, from the address of the server. radio-browser ranks the stations by their clicks |
 | Radio stations | A user plays a station: the server reads the stream and passes it on. Also when a user adds or tests a station or changes its stream URL | A request for the stream, from the address of the server: the station never sees the listener |

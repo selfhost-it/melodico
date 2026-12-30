@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE artists SET\n            album_count = (SELECT COUNT(*) FROM albums\n                           WHERE album_artist_id = ?1 AND track_count > 0),\n            track_count = (SELECT COUNT(*) FROM (\n                SELECT ta.track_id FROM track_artists ta JOIN tracks t ON t.id = ta.track_id\n                WHERE ta.artist_id = ?1 AND ta.role = 'primary' AND t.missing_since IS NULL\n                UNION\n                SELECT t.id FROM albums a JOIN tracks t ON t.album_id = a.id\n                WHERE a.album_artist_id = ?1 AND t.missing_since IS NULL\n            )),\n            featured_count = (SELECT COUNT(*) FROM track_artists ta JOIN tracks t ON t.id = ta.track_id\n                              WHERE ta.artist_id = ?1 AND ta.role = 'featured'\n                                AND t.missing_since IS NULL)\n         WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "8a1059c4de4555474982241f7f977a473606b85eb126540cf4aef779fed8abab"
+}

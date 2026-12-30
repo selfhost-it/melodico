@@ -13,6 +13,7 @@ use url::Url;
 mod ai;
 mod check;
 mod load;
+pub mod media;
 mod secret;
 mod unknown;
 
@@ -36,7 +37,7 @@ pub struct Config {
     pub music_dir: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audiobooks_dir: Option<PathBuf>,
-    /// Optional root where lyric files can mirror the music folder structure.
+    /// Read-only source of lyrics saved to a separate folder by earlier versions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lyrics_dir: Option<PathBuf>,
     /// Peers whose `X-Forwarded-For` header is believed.

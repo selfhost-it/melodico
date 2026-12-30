@@ -3,37 +3,25 @@
   import Select from '../components/Select.svelte';
   import { m } from '../paraglide/messages';
   import Section from '../profile/Section.svelte';
-  import { serverQuery } from '../shell/session';
+  import { settingsHref } from './tabs';
+  import { destinationName } from './storage/destinations';
   import { saveSettings, type Settings } from './settings';
 
-  let { settings }: { settings: Settings['lyrics'] } = $props();
-  const server = serverQuery();
-  const external = $derived(server.data?.admin?.lyrics_dir);
+  let { settings, configured }: { settings: Settings; configured: boolean } = $props();
   const modes = $derived([
     { value: 'off', label: m.settings_lyrics_off() },
     { value: 'on_demand', label: m.settings_lyrics_on_demand() },
     { value: 'automatic', label: m.settings_lyrics_automatic() }
   ]);
-  const destinations = $derived([
-    { value: 'data', label: m.settings_lyrics_data() },
-    { value: 'album', label: m.settings_lyrics_album() },
-    ...(external ? [{ value: 'external', label: m.settings_lyrics_external() }] : [])
-  ]);
-  let mode = $derived(settings.mode);
-  const savedStorage = $derived(
-    settings.storage === 'external' && !external ? 'data' : settings.storage
-  );
-  let storage = $derived(savedStorage);
+  let mode = $derived(settings.lyrics.mode);
+  const storage = $derived(settings.storage.music.lyrics);
   let busy = $state(false);
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || mode === settings.lyrics.mode) return;
     busy = true;
-    if (!(await saveSettings({ lyrics: { mode, storage } }))) {
-      mode = settings.mode;
-      storage = savedStorage;
-    }
+    if (!(await saveSettings({ lyrics: { mode } }))) mode = settings.lyrics.mode;
     busy = false;
   }
 </script>
@@ -43,16 +31,16 @@
   <form onsubmit={save}>
     <div class="choices">
       <Select label={m.settings_lyrics_mode()} items={modes} bind:value={mode} />
-      <Select label={m.settings_lyrics_storage()} items={destinations} bind:value={storage} />
     </div>
     <p>{m.settings_lyrics_notice()}</p>
-    {#if storage === 'album'}
-      <p>{m.settings_lyrics_album_notice()}</p>
-    {:else if storage === 'external' && external}
-      <p>{m.settings_lyrics_external_notice({ path: external })}</p>
-    {/if}
-    {#if !external}
-      <p>{m.settings_lyrics_config()}</p>
+    {#if configured}
+      <dl>
+        <dt>{m.lyrics_saved_to()}</dt>
+        <dd>{destinationName('music', storage)}</dd>
+      </dl>
+      {#if storage === 'album'}<p>{m.settings_lyrics_album_notice()}</p>{/if}
+      <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- settingsHref resolves the section -->
+      <a href={settingsHref('configuration') + '#storage'}>{m.lyrics_saved_change()}</a>
     {/if}
     <div><Button type="submit" variant="primary" disabled={busy}>{m.settings_save()}</Button></div>
   </form>
@@ -77,6 +65,27 @@
     overflow-wrap: anywhere;
   }
 
+  dl {
+    margin: 0;
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  dt {
+    color: var(--text-muted);
+    flex-basis: 14rem;
+  }
+  dd {
+    margin: 0;
+    font-weight: 600;
+  }
+  a {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    font-weight: 600;
+    color: var(--text);
+    align-self: flex-start;
+  }
   p {
     margin: 0;
     max-width: 80ch;

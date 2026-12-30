@@ -67,7 +67,7 @@ Subsonic format, XML or JSON, and its XML errors are not rewritten ([subsonic.md
 ## Data flow
 
 ```
-music_dir / audiobooks_dir          (read-only by default, optional new lyrics files)
+music_dir / audiobooks_dir          (read-only by default, optional collection files)
         |
         v
   melodico-scanner  --- tags, file fingerprint, folder rules --->  SQLite (melodico.db)
@@ -109,8 +109,8 @@ music_dir / audiobooks_dir          (read-only by default, optional new lyrics f
    from the saved position.
 5. **Clients.** The SPA uses the typed REST client and SSE. Subsonic apps use `/rest` with per-device keys.
 
-Scans, radio catalog updates, backups, restores and exports run as observable, cancellable jobs; only one job of each
-kind runs at a time.
+Scans, radio catalog updates, backups, restores, exports and searches for missing lyrics run
+as observable, cancellable jobs. Only one job of each kind runs at a time.
 
 ### Jobs
 
@@ -131,6 +131,13 @@ Background work runs as jobs (`melodico_core::jobs`), registered by kind at star
   at the next start;
 - at start, jobs that a stop of the server left `queued` or `running` become `failed` with the error
   "interrupted by a restart".
+
+A confirmed [search for missing lyrics](lyrics.md#search-the-library) starts a `lyrics_batch`
+job. Before contacting LRCLIB the worker persists the approved track IDs and recording
+signatures in SQLite. It checkpoints each outcome in the same transaction as the result.
+A new user-triggered job can resume the remaining work, honoring any provider delay. The
+worker shares the player's lookup lock and rate limit. General events carry aggregate counts
+and generic errors only. There is no schedule or automatic restart for this job.
 
 Some jobs run on a schedule (`melodico_core::jobs::schedule`), in the server's local time (the `TZ`
 variable):
@@ -186,6 +193,10 @@ server's `events` module):
 
 ## Storage
 
+The [portable collection format](collection/README.md) defines the optional files that can
+travel with an album or audiobook. SQLite supplies the query index, private data and local
+corrections. The following table describes the default installation.
+
 Three kinds of storage, each with one purpose.
 
 | Where | What | Who writes |
@@ -194,8 +205,8 @@ Three kinds of storage, each with one purpose.
 | `MELODICO_*` env vars | Override any key of the TOML (nesting with `__`), and give the secrets, usually from an environment file | The operator |
 | SQLite (`{data_dir}/melodico.db`) | Library, users, sessions, per-user data, playlists, jobs, and the settings editable from the UI (`settings` table, [settings.md](settings.md)) | melodico |
 | Files in `data_dir` | Deezer and Open Library data, radio catalog, image cache ([images.md](images.md)), playlist covers, author portraits, backups, exports, `secrets/` | melodico |
-| `music_dir`, `audiobooks_dir` | Your files | Read-only by default. Only new [lyrics files](lyrics.md) may be added beside music with explicit permission |
-| `lyrics_dir` | Optional separate lyrics folder | melodico can create new files when selected |
+| `music_dir`, `audiobooks_dir` | Your files | Read-only by default. [Collection files](collection/README.md) require opt-in. Replacing a [lyrics file](lyrics.md#review-a-replacement) also requires administrator confirmation |
+| `lyrics_dir` | Legacy separate lyrics folder | Read-only |
 
 Precedence of startup settings: defaults, then `melodico.toml`, then `MELODICO_*` (every key:
 [configuration.md](configuration.md)). Secrets (OIDC client secret, initial admin password, master key, AI
@@ -237,9 +248,10 @@ tailnet.
   login: the first login with a verified email links the one account that an admin created with that
   email; the role is set in melodico only.
   There is no built-in 2FA: use Authentik for that. Details: [auth.md](auth.md), "Sign-in with OIDC".
-- **Roles and permissions.** Roles Admin, User, Listen-only; six permissions (download originals, edit
-  metadata, share playlists, start scans, app access, use AI features) with per-user overrides; per-user
-  libraries (Music, Audiobooks, Radio) and maximum quality. Changes apply on the next request. Details:
+- **Roles and permissions.** Admin, User and Listen-only roles. Only admins with access to the library
+  may edit catalog metadata. Each user has five permissions with optional overrides (download originals,
+  share playlists, start scans, app access, use AI features), enabled libraries (Music, Audiobooks, Radio)
+  and maximum streaming quality. Changes apply on the next request. Details:
   [permissions.md](permissions.md).
 - **Subsonic keys.** Subsonic apps never receive the account password. Each user creates one key per device
   (shown once, revocable). The key works as `apiKey` or, for older apps, as a password (`u`+`t`+`s` or
@@ -287,9 +299,9 @@ Library enrichment requires a user action. Scheduled radio catalog updates and O
 
 | Service | When | Notes |
 | --- | --- | --- |
-| LRCLIB | Admin enables [lyrics](lyrics.md) on request or on playback | Original tags and duration for missing lyrics only. Results cached in SQLite |
-| Deezer (public API) | A user with the permission searches or imports metadata for an album | Rate limit respected; data and images stored locally; the UI states that melodico is not affiliated with Deezer ([deezer.md](deezer.md)) |
-| Open Library | A user with permission searches, views results, compares or imports book metadata | [Open Library](openlibrary.md) metadata and artwork are kept locally |
+| LRCLIB | Web playback on new servers. Admins can switch [lyrics](lyrics.md) to manual lookup or turn it off. A batch requires separate confirmation | Original tags and duration for missing lyrics or a new preview requested by an administrator. A preview enters SQLite only after confirmation |
+| Deezer (public API) | An admin with Music access searches or imports metadata for an album | Rate limit respected; data and images stored locally; the UI states that melodico is not affiliated with Deezer ([deezer.md](deezer.md)) |
+| Open Library | An admin with Audiobooks access searches, views results, compares or imports book metadata | [Open Library](openlibrary.md) metadata and artwork are kept locally |
 | radio-browser | Weekly catalog update or the "Update now" button | Catalog stored locally; never refreshed on page open ([radio.md](radio.md)) |
 | Radio streams | A user plays a station | All streams go through the server: stations do not see the listener's IP; ICY metadata gives "now on air"; no HLS in the MVP |
 | AI providers | A user with the AI permission uses an AI feature | The optional text model receives a draft using the playlist name, description and genres. The image model receives the final prompt with fixed instructions. |

@@ -42,6 +42,7 @@ fn book(folder: &str, keys: &[&str]) -> Book {
         })
         .collect();
     Book {
+        portable_chapters: false,
         folder: folder.into(),
         meta: Metadata {
             title: folder.into(),

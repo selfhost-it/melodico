@@ -20,13 +20,13 @@ describe('rights', () => {
       'use_ai'
     ]);
     expect(permissionsOf('listener', {})).toEqual(['app_access']);
-    expect(permissionsOf('admin', { use_ai: false })).toHaveLength(6);
+    expect(permissionsOf('admin', { use_ai: false })).toHaveLength(5);
   });
 
   it('turn the permissions back into overrides', () => {
-    const custom = withPermission(withPermission(user, 'edit_metadata', true), 'app_access', false);
-    expect(custom.permissions).toEqual(['download_originals', 'edit_metadata', 'share_playlists']);
-    expect(overridesOf(custom)).toEqual({ edit_metadata: true, app_access: false });
+    const custom = withPermission(withPermission(user, 'start_scan', true), 'app_access', false);
+    expect(custom.permissions).toEqual(['download_originals', 'share_playlists', 'start_scan']);
+    expect(overridesOf(custom)).toEqual({ start_scan: true, app_access: false });
     expect(overridesOf(withRole(custom, 'admin'))).toEqual({});
   });
 

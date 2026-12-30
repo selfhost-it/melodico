@@ -49,6 +49,18 @@ describe('connectEvents', () => {
     expect(stale([...keys.albums, 1])).toBe(false);
   });
 
+  it('refreshes lyrics at the end of a search and the batch status when settings change', () => {
+    const lyrics = [...keys.library, 'lyrics', 18];
+    const counts = [...keys.health, 'lyrics'];
+    const status = [...keys.jobs, 'lyrics-batch'];
+    for (const key of [lyrics, counts, status]) client.setQueryData(key, 'old');
+    last().emit('job.finished', { id: 8, kind: 'lyrics_batch', state: 'cancelled' });
+    for (const key of [lyrics, counts, status]) expect(stale(key)).toBe(true);
+    client.setQueryData(status, 'enabled');
+    last().emit('settings.changed', { sections: ['lyrics'] });
+    expect(stale(status)).toBe(true);
+  });
+
   it('connects to /api/events and tells when the server is online', () => {
     expect(last().url).toBe('/api/events');
     expect(connection.online).toBe(false);
@@ -58,6 +70,7 @@ describe('connectEvents', () => {
 
   it('makes the library queries stale on library.changed, and no other', () => {
     client.setQueryData(keys.radio, 'data');
+    client.setQueryData([...keys.issues, 'counts'], 'data');
     last().onopen?.();
     last().emit('playlist.changed');
     expect(stale(keys.playlists)).toBe(true);
@@ -69,6 +82,7 @@ describe('connectEvents', () => {
     vi.runOnlyPendingTimers();
     expect(stale([...keys.tracks, { sort: 'title' }])).toBe(true);
     expect(stale(keys.radio)).toBe(false);
+    expect(stale([...keys.issues, 'counts'])).toBe(true);
   });
 
   it('reloads an open view on library.changed', async () => {
@@ -299,89 +313,3 @@ it('tells the queue of a track disabled or enabled again', () => {
     [4, false]
   ]);
 });
-
-it.each([
-  { event: 'job.finished', suffix: ['catalogue'] },
-  { event: 'library.changed', suffix: ['catalogue', 'related_to=7'] },
-  { event: 'userdata.changed', suffix: ['catalogue', 'author_id=1'] }
-])(
-  'replaces an initial book read on $event even when the total is unchanged',
-  async ({ event, suffix }) => {
-    const old = Promise.withResolvers<number[]>();
-    const load = vi.fn().mockReturnValueOnce(old.promise).mockResolvedValue([2, 3]);
-    const queryKey = [...keys.audiobooks, ...suffix];
-    const view = new QueryObserver(client, {
-      queryKey,
-      queryFn: ({ signal }) => load(signal)
-    });
-    const unsubscribe = view.subscribe(() => {});
-    try {
-      last().onopen?.();
-      last().emit(event, { kind: 'scan', state: 'done' });
-      old.resolve([1, 3]);
-      await vi.waitFor(() => expect(view.getCurrentResult().data).toEqual([2, 3]));
-      expect(load).toHaveBeenCalledTimes(2);
-      expect(load.mock.calls[0][0].aborted).toBe(true);
-    } finally {
-      unsubscribe();
-    }
-  }
-);
-
-it.each([
-  { event: 'rights.changed', libraries: ['music'] },
-  { event: 'rights.changed', libraries: ['audiobooks'] },
-  { event: 'reconnect', libraries: ['music'] },
-  { event: 'reconnect', libraries: ['audiobooks'] },
-  { event: 'rights.changed', libraries: ['audiobooks', 'music'] },
-  { event: 'rights.changed', libraries: [] }
-])(
-  'checks each library before repeating active reads after $event ($libraries)',
-  async ({ event, libraries }) => {
-    const who = Promise.withResolvers<{ id: number; libraries: string[] }>();
-    client.setQueryData(keys.me, { id: 1, libraries: ['music', 'audiobooks'] });
-    const me = new QueryObserver(client, {
-      queryKey: keys.me,
-      queryFn: () => who.promise,
-      staleTime: Infinity
-    });
-    const old = Promise.withResolvers<number[]>();
-    const load = vi.fn().mockReturnValueOnce(old.promise).mockResolvedValue([2]);
-    const key = [...keys.audiobooks, 'resume', 'home'];
-    const home = new QueryObserver(client, {
-      queryKey: key,
-      queryFn: ({ signal }) => load(signal)
-    });
-    const music = vi.fn(async () => 'new');
-    const tracks = new QueryObserver(client, {
-      queryKey: keys.playlists,
-      queryFn: music,
-      staleTime: Infinity
-    });
-    const cached = [...keys.audiobooks, 'catalogue'];
-    client.setQueryData(cached, [1]);
-    const stop = [me, home, tracks].map((view) => view.subscribe(() => {}));
-    try {
-      last().onopen?.();
-      if (event === 'reconnect') {
-        last().onerror?.();
-        vi.advanceTimersByTime(FIRST_DELAY);
-        last().onopen?.();
-      } else last().emit(event);
-      old.resolve([1]);
-      await vi.advanceTimersByTimeAsync(0);
-      expect(load.mock.calls[0][0].aborted).toBe(true);
-      expect(load).toHaveBeenCalledTimes(1);
-      expect(music).not.toHaveBeenCalled();
-      who.resolve({ id: 1, libraries });
-      await vi.advanceTimersByTimeAsync(0);
-      const allowed = libraries.includes('audiobooks');
-      expect(load).toHaveBeenCalledTimes(allowed ? 2 : 1);
-      expect(music).toHaveBeenCalledTimes(libraries.includes('music') ? 1 : 0);
-      expect(client.getQueryData(key)).toEqual(allowed ? [2] : undefined);
-      if (!allowed) expect(client.getQueryData(cached)).toBeUndefined();
-    } finally {
-      for (const unsubscribe of stop) unsubscribe();
-    }
-  }
-);

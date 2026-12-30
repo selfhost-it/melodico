@@ -1,7 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import { menu } from '../actions/actions';
-  import Favorite from '../actions/Favorite.svelte';
+  import { can, menu } from '../actions/actions';
+  import AlbumHeart from './AlbumHeart.svelte';
   import type { components } from '../api/schema';
   import Cover from '../components/Cover.svelte';
   import DropdownMenu from '../components/DropdownMenu.svelte';
@@ -25,12 +25,14 @@
     albums,
     me,
     features,
+    grouped,
     current,
     active = $bindable(0)
   }: {
     albums: readonly Album[];
     me?: Me;
     features?: Features | null;
+    grouped: boolean;
     current?: number;
     active?: number;
   } = $props();
@@ -119,14 +121,10 @@
           >
             <Icon name={now === 'playing' ? 'pause' : 'play'} size={18} />
           </button>
+          {#if can(me).contribute && (armed.has(album.id) || (grouped && album.favorite))}
+            <AlbumHeart {album} {grouped} {tabindex} />
+          {/if}
           {#if armed.has(album.id)}
-            <Favorite
-              kind="album"
-              id={album.id}
-              title={album.title}
-              favorite={album.favorite}
-              {tabindex}
-            />
             <DropdownMenu
               label={m.action_more({ title: album.title })}
               {...menu(targetOf(album), me, features)}

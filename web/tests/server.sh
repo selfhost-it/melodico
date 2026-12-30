@@ -32,6 +32,10 @@ else
   }
   tone 1 Prima atrim=end_sample=352800
   tone 2 Seconda atrim=start_sample=352800,asetpts=PTS-STARTPTS
+  # Only the portable document supplies the year on the initial scan.
+  cat >"$dir/music/Senza pause/melodico.json" <<'JSON'
+{"format":"melodico","schemaVersion":2,"type":"album","album":{"year":{"value":1987,"source":"manual"}}}
+JSON
   "$bin/synthlib" --profile audiobooks --out "$dir/books" >/dev/null
   # Extend the last chapter for near-end completion and long skips. Keep the early file boundaries.
   last="$dir/books/The Open Road/02.mp3"
@@ -43,6 +47,14 @@ printf '%s' "$E2E_PASSWORD" >"$dir/admin-password"
 for name in "${!MELODICO_@}"; do
   unset "$name"
 done
+# Playwright starts using the server as soon as it responds. Disable online lyrics
+# before startup so concurrent playback tests can never reach the real provider.
+mkdir -p "$dir/data"
+DATABASE_URL="sqlite://$dir/data/melodico.db" sqlx database setup \
+  --source "$root/crates/melodico-core/migrations" >/dev/null
+sqlite3 -bail "$dir/data/melodico.db" <<'SQL'
+INSERT OR REPLACE INTO settings(key, value) VALUES ('lyrics.mode', '"off"');
+SQL
 # Nothing leaves the machine: radio-browser and Deezer are a closed local port, and no job starts
 # at its time (the weekly radio catalog, the nightly scan and backup). The scan and the backup of the start
 # still run once, as on a new server.

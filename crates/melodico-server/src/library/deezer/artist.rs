@@ -124,15 +124,33 @@ pub(crate) async fn image(
         .await
         .map_err(super::preview::not_found)?;
     let picture = state.deezer.picture(&deezer).await.map_err(deezer_error)?;
-    if picture.is_none() {
+    let Some(path) = picture else {
         return Err(ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "no_picture",
             "the Deezer artist has no picture",
         ));
-    }
+    };
+    let hash = crate::images::hash_file(path)
+        .await
+        .map_err(ApiError::internal)?;
+    let stamp = jiff::Timestamp::now().to_string();
     let deezer_id = i64::try_from(deezer.id).map_err(ApiError::internal)?;
-    artists::set_deezer_picture(&state.db, id, deezer_id).await?;
+    let mut tx = state.db.begin_write().await.map_err(ApiError::internal)?;
+    artists::set_deezer_picture(&mut tx, id, deezer_id).await?;
+    melodico_scanner::artists::confirm(&mut tx, id, &stamp)
+        .await
+        .map_err(ApiError::internal)?;
+    melodico_scanner::artists::portraits::select(&mut tx, id, deezer_id, &hash, &stamp, None)
+        .await
+        .map_err(ApiError::internal)?;
+    tx.commit().await.map_err(ApiError::internal)?;
+    melodico_scanner::artists::background(
+        &state.db,
+        state.music_dir.as_deref(),
+        Some(&state.data_dir),
+        Some(id),
+    );
     state.events.publish(
         "library.changed",
         Audience::All,

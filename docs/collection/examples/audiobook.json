@@ -1,0 +1,97 @@
+{
+  "format": "melodico",
+  "schemaVersion": 1,
+  "type": "audiobook",
+  "audiobook": {
+    "title": {
+      "value": "North Pier",
+      "source": "manual"
+    },
+    "authors": {
+      "value": [
+        "A. Faro",
+        "J. Bay"
+      ],
+      "source": "tags"
+    },
+    "narrators": {
+      "value": [
+        "N. Luce"
+      ],
+      "source": "tags"
+    },
+    "genres": {
+      "value": [
+        "Fiction"
+      ],
+      "source": "tags"
+    },
+    "updatedAt": "2026-03-04T15:40:00Z",
+    "openLibraryWork": {
+      "value": "OL123456789W",
+      "source": "openlibrary"
+    },
+    "openLibraryEdition": {
+      "value": "OL987654321M",
+      "source": "openlibrary"
+    },
+    "description": {
+      "value": "A short walk on the pier.",
+      "source": "openlibrary"
+    },
+    "year": {
+      "value": 2026,
+      "source": "openlibrary"
+    },
+    "publishers": {
+      "value": [
+        "Glass Press"
+      ],
+      "source": "openlibrary"
+    },
+    "isbn": {
+      "value": [
+        "9780000000002"
+      ],
+      "source": "openlibrary"
+    },
+    "languages": {
+      "value": [
+        "eng"
+      ],
+      "source": "openlibrary"
+    }
+  },
+  "files": [
+    {
+      "path": "North Pier.m4b",
+      "fingerprint": "240000:000000000000000000000000000000f0",
+      "durationMs": 60000,
+      "chapters": [
+        {
+          "title": {
+            "value": "Tide",
+            "source": "tags"
+          },
+          "startMs": 0,
+          "endMs": 25000,
+          "fileOffsetMs": 0
+        },
+        {
+          "title": {
+            "value": "Stars",
+            "source": "tags"
+          },
+          "startMs": 25000,
+          "endMs": 60000,
+          "fileOffsetMs": 25000
+        }
+      ]
+    }
+  ],
+  "cover": {
+    "path": "cover.jpg",
+    "updatedAt": "2026-03-06T10:00:00Z",
+    "source": "manual"
+  }
+}

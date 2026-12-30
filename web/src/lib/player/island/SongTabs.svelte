@@ -6,7 +6,17 @@
   import type { LyricImports } from './lyrics-query.svelte';
   import UpNext from './UpNext.svelte';
 
-  let { player, lyrics, id }: { player: Player; lyrics: LyricImports; id: number } = $props();
+  let {
+    player,
+    lyrics,
+    id,
+    onclose
+  }: {
+    player: Player;
+    lyrics: LyricImports;
+    id: number;
+    onclose: () => void;
+  } = $props();
 </script>
 
 <Tabs.Root bind:value={lyrics.view.tab} class="song-tabs">
@@ -26,7 +36,7 @@
   <Tabs.Content value="lyrics" class="song-lyrics" tabindex={-1}>
     {#if lyrics.view.tab === 'lyrics'}
       {#key id}
-        <Lyrics {id} {player} {lyrics} />
+        <Lyrics {id} {player} {lyrics} {onclose} />
       {/key}
     {/if}
   </Tabs.Content>

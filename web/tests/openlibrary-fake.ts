@@ -126,6 +126,7 @@ export async function fakeLibrary(page: Page, enabled = true, covered = false, s
     };
     await route.fulfill({
       json: {
+        revision: 'confirmed-' + imports.length,
         work_id: body.work_id,
         title: 'Il faro',
         authors: ['Ada Costa'],

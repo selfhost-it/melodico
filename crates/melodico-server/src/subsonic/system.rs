@@ -103,7 +103,7 @@ fn roles(access: Access) -> Payload {
         "downloadRole": access.permissions.contains(Permission::DownloadOriginals),
         "playlistRole": contributes,
         "commentRole": contributes,
-        "coverArtRole": access.permissions.contains(Permission::EditMetadata),
+        "coverArtRole": admin && (access.libraries.music || access.libraries.audiobooks),
         "uploadRole": false,
         "podcastRole": false,
         "jukeboxRole": false,

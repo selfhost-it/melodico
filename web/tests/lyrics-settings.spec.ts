@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { checkA11y, expect, signIn, test } from './fixtures';
 
 // Keep the shared server offline. Other browser tests can be playing music at the same time.
@@ -5,30 +6,45 @@ test.beforeEach(async ({ page }) => {
   await signIn(page);
 });
 
-test('lyrics stay local until the admin saves both choices', async ({ page }) => {
+async function captureChanges(page: Page) {
   const saved: unknown[] = [];
   await page.route('**/api/admin/settings', async (route) => {
     if (route.request().method() !== 'PUT') return route.fallback();
     const change = route.request().postDataJSON();
     saved.push(change);
     const current = await (await page.request.get('/api/admin/settings')).json();
-    await route.fulfill({ json: { ...current, ...change } });
+    if (change.lyrics) current.lyrics = change.lyrics;
+    Object.assign(current.storage.music, change.storage?.music);
+    await route.fulfill({ json: current });
   });
+  return saved;
+}
+
+test('AI and services shows the saved lyrics destination and links to configuration', async ({
+  page
+}) => {
+  const saved = await captureChanges(page);
   await page.goto('/settings/services');
   const panel = page.getByRole('region', { name: 'Song lyrics' });
   await expect(panel.getByText(/title, artist, album and track duration/)).toBeVisible();
-  await expect(panel.getByText(/lyrics_dir/)).toBeVisible();
-  await panel.getByRole('combobox', { name: 'LRCLIB Off' }).press('Enter');
-  await page.getByRole('option', { name: 'On request' }).click();
-  await panel.getByRole('combobox', { name: 'Save to Data folder' }).click();
-  await expect(page.getByRole('option')).toHaveText(['Data folder', 'Album folder']);
-  await page.getByRole('option', { name: 'Album folder' }).click();
-  await expect(panel.getByText(/Existing files are never replaced/)).toBeVisible();
+  await expect(panel.getByRole('combobox')).toHaveCount(1);
+  await expect(panel.getByText('Database', { exact: true })).toBeVisible();
+  await checkA11y(page);
+  await panel.getByRole('link', { name: 'Change in Configuration' }).press('Enter');
+  await expect(page).toHaveURL('/settings/configuration#storage');
+  await expect(page.locator('#storage')).toBeFocused();
   expect(saved).toEqual([]);
+});
+
+test('changing lookup alone leaves the destination out of the request', async ({ page }) => {
+  const saved = await captureChanges(page);
+  await page.goto('/settings/services');
+  const panel = page.getByRole('region', { name: 'Song lyrics' });
+  await panel.getByRole('combobox', { name: 'LRCLIB Off' }).click();
+  await page.getByRole('option', { name: 'On request' }).click();
   await panel.getByRole('button', { name: 'Save settings' }).click();
   await expect(page.getByText('Settings saved.')).toBeVisible();
-  expect(saved).toEqual([{ lyrics: { mode: 'on_demand', storage: 'album' } }]);
-  await checkA11y(page);
+  expect(saved).toEqual([{ lyrics: { mode: 'on_demand' } }]);
 });
 
 test.describe('Italian lyrics settings on a phone', () => {
@@ -38,7 +54,9 @@ test.describe('Italian lyrics settings on a phone', () => {
     expectedErrors: [/status of 422/]
   });
 
-  test('a rejected external destination restores both settings', async ({ page }) => {
+  test('a legacy lyrics folder stays read-only and a failed save restores the lookup mode', async ({
+    page
+  }) => {
     await page.route('**/api/server/info', async (route) => {
       const response = await route.fetch();
       const json = await response.json();
@@ -56,14 +74,19 @@ test.describe('Italian lyrics settings on a phone', () => {
     const panel = page.getByRole('region', { name: 'Testi delle canzoni' });
     await panel.getByRole('combobox', { name: 'LRCLIB Disattivato' }).click();
     await page.getByRole('option', { name: 'Durante l’ascolto' }).click();
-    await panel.getByRole('combobox', { name: 'Salva in Cartella dati' }).click();
-    await page.getByRole('option', { name: 'Cartella esterna' }).click();
-    await expect(panel.getByText(/\/srv\/lyrics/)).toBeVisible();
+    await expect(panel.getByText(/\/srv\/lyrics/)).toHaveCount(0);
     await expect(panel.getByText(/lyrics_dir/)).toHaveCount(0);
     await checkA11y(page);
     await panel.getByRole('button', { name: 'Salva impostazioni' }).click();
     await expect(page.getByText('Alcuni valori non sono validi.')).toBeVisible();
     await expect(panel.getByRole('combobox', { name: 'LRCLIB Disattivato' })).toBeVisible();
-    await expect(panel.getByRole('combobox', { name: 'Salva in Cartella dati' })).toBeVisible();
+    await expect(panel.getByText('Database', { exact: true })).toBeVisible();
+    await panel.getByRole('link', { name: 'Cambia in Configurazione' }).click();
+    const music = page.getByRole('region', { name: 'Musica', exact: true });
+    await expect(music.getByText(/lyrics_dir/)).toContainText('Scansiona ora');
+    await music.getByRole('combobox', { name: 'Testi · Musica Database' }).press('Enter');
+    await expect(page.getByRole('option')).toHaveText(['Database', 'Cartella della musica']);
+    await page.keyboard.press('Escape');
+    await checkA11y(page);
   });
 });

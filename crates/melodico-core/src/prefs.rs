@@ -19,6 +19,7 @@ pub struct Prefs {
     pub accent: Accent,
     pub cover_size: CoverSize,
     pub album_view: AlbumView,
+    pub album_favorites_first: bool,
     /// The view of the Artists page, grid or list as on Albums.
     pub artist_view: AlbumView,
     pub book_view: AlbumView,
@@ -52,6 +53,7 @@ impl Default for Prefs {
             accent: Accent::default(),
             cover_size: CoverSize::default(),
             album_view: AlbumView::default(),
+            album_favorites_first: false,
             artist_view: AlbumView::default(),
             book_view: AlbumView::default(),
             tracks_columns: Columns::default(),

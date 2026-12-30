@@ -1,3 +1,4 @@
+import { canEditCatalog, type CatalogAccess } from '../users/rights';
 import type { components } from '../api/schema';
 import { getLocale } from '../paraglide/runtime';
 import { m } from '../paraglide/messages';
@@ -10,15 +11,12 @@ export type Row = components['schemas']['DeezerField'];
 /** "Sostituisci con Deezer" or "Completa solo i campi vuoti". */
 export type Mode = components['schemas']['DeezerMode'];
 
-/**
- * Whether `me` may search Deezer for metadata: Deezer on (`features` of the server info), and the
- * permission "Modificare i metadati".
- */
+/** Metadata searches require Deezer and a music library administrator. */
 export function searchable(
-  me: { permissions: string[] } | undefined,
+  me: CatalogAccess | undefined,
   features: { deezer: boolean } | null | undefined
 ): boolean {
-  return !!features?.deezer && !!me?.permissions.includes('edit_metadata');
+  return !!features?.deezer && canEditCatalog(me, 'music');
 }
 
 /** The color of "Corrispondenza": the accent from 85 %, yellow from 50 %, else grey. */

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE albums SET file_values = json_patch(file_values,\n               json_object('cover_path', ?2, 'cover_blocked', ?3))\n         WHERE id = ?1 AND (json_extract(file_values, '$.cover_path') IS NOT ?2\n                         OR json_extract(file_values, '$.cover_blocked') IS NOT ?3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "bc4d807f4d23fa8beecce091059bdeddfe44f2ed27905c5ff73a3a7cc96331f5"
+}

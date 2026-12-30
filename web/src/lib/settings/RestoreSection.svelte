@@ -31,7 +31,7 @@
   async function close() {
     chosen = undefined;
     await tick();
-    // On success the library tab has rebuilt both forms, including this button.
+    // On success Configuration has rebuilt the forms, including this button.
     document.getElementById('restore-backup')?.focus();
   }
 
@@ -74,72 +74,85 @@
     <h3 id="{id}-title">{m.restore_title()}</h3>
     <p>{m.restore_intro()}</p>
   </div>
-  <div
-    class="source"
-    class:available={!!backups.latest}
-    role="group"
-    aria-labelledby="{id}-title {id}-source"
-    aria-disabled={!backups.latest}
-  >
-    <strong id="{id}-source">{m.restore_source()}</strong>
-    <span>
-      {backups.latest
-        ? m.restore_meta({ when: when(backups.latest), count: formatNumber(backups.count) })
-        : m.settings_no_backup()}
-    </span>
-  </div>
-  <div
-    class:progress={running}
-    class:visually-hidden={!running}
-    role="status"
-    aria-label={m.restore_title()}
-    tabindex="-1"
-    bind:this={progress}
-  >
-    {#if running}
-      <p>{m.restore_running()}</p>
-      <div class="track" role="progressbar" aria-label={m.restore_progress()}>
-        <div class="fill"></div>
+  <div class="choice">
+    <div
+      class="source"
+      class:available={!!backups.latest}
+      role="group"
+      aria-labelledby="{id}-title {id}-source"
+      aria-disabled={!backups.latest}
+    >
+      <strong id="{id}-source">{m.restore_source()}</strong>
+      <span>
+        {backups.latest
+          ? m.restore_meta({ when: when(backups.latest), count: formatNumber(backups.count) })
+          : m.settings_no_backup()}
+      </span>
+    </div>
+    <div
+      class:progress={running}
+      class:visually-hidden={!running}
+      role="status"
+      aria-label={m.restore_title()}
+      tabindex="-1"
+      bind:this={progress}
+    >
+      {#if running}
+        <p>{m.restore_running()}</p>
+        <div class="track" role="progressbar" aria-label={m.restore_progress()}>
+          <div class="fill"></div>
+        </div>
+      {/if}
+    </div>
+    {#if !running && chosen}
+      <div
+        class="confirm"
+        role="alertdialog"
+        tabindex="-1"
+        aria-labelledby="{id}-question"
+        aria-describedby="{id}-warning"
+        onkeydown={(event) => {
+          if (event.key === 'Escape') void close();
+        }}
+      >
+        <strong id="{id}-question">{m.restore_question({ when: when(chosen) })}</strong>
+        <p id="{id}-warning">{m.restore_warning()}</p>
+        <div class="actions">
+          <button class="btn btn-secondary" type="button" bind:this={cancelButton} onclick={close}>
+            {m.cancel()}
+          </button>
+          <Button class="danger" variant="primary" onclick={start}>{m.restore_now()}</Button>
+        </div>
+      </div>
+    {:else if !running}
+      <div>
+        <button
+          id="restore-backup"
+          type="button"
+          class="btn btn-secondary"
+          disabled={!canRestore(backups.latest)}
+          onclick={ask}
+        >
+          <Icon name="restore" size={18} />
+          {m.restore_open()}
+        </button>
       </div>
     {/if}
   </div>
-  {#if !running && chosen}
-    <div
-      class="confirm"
-      role="alertdialog"
-      tabindex="-1"
-      aria-labelledby="{id}-question"
-      aria-describedby="{id}-warning"
-      onkeydown={(event) => {
-        if (event.key === 'Escape') void close();
-      }}
-    >
-      <strong id="{id}-question">{m.restore_question({ when: when(chosen) })}</strong>
-      <p id="{id}-warning">{m.restore_warning()}</p>
-      <div class="actions">
-        <button class="btn btn-secondary" type="button" bind:this={cancelButton} onclick={close}>
-          {m.cancel()}
-        </button>
-        <Button class="danger" variant="primary" onclick={start}>{m.restore_now()}</Button>
-      </div>
-    </div>
-  {:else if !running}
-    <div>
-      <button
-        id="restore-backup"
-        type="button"
-        class="btn btn-secondary"
-        disabled={!canRestore(backups.latest)}
-        onclick={ask}
-      >
-        <Icon name="restore" size={18} />
-        {m.restore_open()}
-      </button>
-    </div>
-  {/if}
 </div>
 
 <style>
+  .choice {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    flex-wrap: wrap;
+  }
+  .choice > .confirm,
+  .choice > .progress {
+    flex-basis: 100%;
+  }
+
   .restore,
   .source,
   .confirm,
@@ -163,7 +176,7 @@
 
   .source {
     box-sizing: border-box;
-    max-width: 28rem;
+    flex: 1 1 16rem;
     gap: 2px;
     padding: var(--space-3) 14px;
     border: 1px solid var(--white-12);

@@ -46,6 +46,24 @@ pub struct Writer {
     refreshed: BTreeSet<i64>,
 }
 
+/// Invalidate in the same transaction, even if a scan stops before document import.
+pub(crate) async fn invalidate_documents(
+    db: &mut SqliteConnection,
+    albums: &BTreeSet<i64>,
+) -> sqlx::Result<()> {
+    if !albums.is_empty() {
+        let ids = serde_json::json!(albums).to_string();
+        sqlx::query!(
+            "UPDATE album_documents SET stamp = NULL WHERE stamp IS NOT NULL
+                 AND album_id IN (SELECT value FROM json_each(?))",
+            ids
+        )
+        .execute(&mut *db)
+        .await?;
+    }
+    Ok(())
+}
+
 impl Writer {
     pub fn new(root: PathBuf) -> Self {
         Self {
@@ -78,6 +96,7 @@ impl Writer {
     /// albums, artists and genres, and deletes those left orphan, then the search index.
     /// Call it before the transaction commits.
     pub async fn refresh(&mut self, db: &mut SqliteConnection) -> sqlx::Result<()> {
+        invalidate_documents(db, &self.touched.albums).await?;
         self.refreshed.extend(&self.touched.albums);
         refresh::refresh(db, &mut self.touched, &mut self.artists, &mut self.genres).await?;
         melodico_core::search::sync(db).await
@@ -149,6 +168,7 @@ impl Writer {
             .fetch_one(&mut *db)
             .await?;
         self.touched.albums.insert(old_album);
+        crate::lyrics::rebind(db, id, &ready.fingerprint, &file_tags, &file.path).await?;
         sqlx::query!(
             "UPDATE tracks SET
                 album_id = ?, folder_id = ?, path = ?, file_size = ?, file_mtime = ?,

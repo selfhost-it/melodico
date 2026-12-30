@@ -1,4 +1,5 @@
 mod playing;
+mod portable;
 mod positions;
 mod probe;
 mod reuse;
@@ -314,4 +315,30 @@ async fn retagged_file_keeps_its_identity_and_import() {
     let values: serde_json::Value = serde_json::from_str(&file).unwrap();
     assert_eq!(values["authors"][0], "Ada North");
     assert_ne!(values["year"], 1001);
+}
+
+#[tokio::test]
+async fn a_full_book_scan_expires_only_the_book_library_history() {
+    let root = tempfile::tempdir().unwrap();
+    synthlib::audiobooks::build(root.path()).unwrap();
+    let (_data, db) = temp_db().await;
+    let events = Events::default();
+    let books = Some((root.path().to_owned(), "ffprobe".into()));
+    let work = job::with_audiobooks(db.clone(), events.clone(), None, books);
+    let jobs = Jobs::new(db.clone(), events, [(KIND, work)]).await.unwrap();
+    sqlx::query(
+        "INSERT INTO sync_issues(library,slot,revision,summary,resolved_at) VALUES
+         ('music','root','a','{}',unixepoch('now','-31 days')),
+         ('audiobooks','root','b','{}',unixepoch('now','-31 days')),
+         ('audiobooks','root','c','{}',unixepoch('now','-29 days'))",
+    )
+    .execute(db.write())
+    .await
+    .unwrap();
+    assert_eq!(finished(&db, &jobs).await, "done");
+    let revisions = sqlx::query_scalar::<_, String>("SELECT revision FROM sync_issues ORDER BY id")
+        .fetch_all(db.read())
+        .await
+        .unwrap();
+    assert_eq!(revisions, ["a", "c"]);
 }

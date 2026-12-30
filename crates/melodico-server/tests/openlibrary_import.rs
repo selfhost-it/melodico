@@ -1,6 +1,12 @@
 mod common;
+#[path = "openlibrary/decisions.rs"]
+mod decisions;
 #[path = "openlibrary/fixture.rs"]
 mod fixture;
+#[path = "openlibrary/portable.rs"]
+mod portable;
+#[path = "openlibrary/storage.rs"]
+mod storage;
 
 use common::sse;
 use fixture::{jpeg, post, start};
@@ -108,9 +114,11 @@ async fn compares_then_imports_offline_and_refreshes() {
     let mut request = choice;
     request["use_cover"] = true.into();
     let imported = post(&app, &user, "import", 1, request.clone(), 200).await;
+    let revision = imported["revision"].as_str().unwrap();
+    assert_eq!(revision.len(), 32);
     assert_eq!(
         imported,
-        json!({"work_id":"OL1W","title":"Work","authors":["Author"],"cover":true,"cover_failed":false,"linked":1})
+        json!({"revision":revision,"work_id":"OL1W","title":"Work","authors":["Author"],"cover":true,"cover_failed":false,"linked":1})
     );
     let got = sse::read_until(&mut events, "library.changed").await;
     assert_eq!(got.last().unwrap().1, r#"{"audiobooks":[1]}"#);
@@ -322,4 +330,27 @@ async fn unavailable_covers(s: &MockServer) {
         .respond_with(ResponseTemplate::new(200).set_body_bytes(b"broken".to_vec()))
         .mount(s)
         .await;
+}
+
+#[tokio::test]
+async fn a_legacy_editor_cannot_contact_open_library_or_change_a_book() {
+    let server = MockServer::start().await;
+    let (app, _) = start(&server).await;
+    let (id, user) = app.user("maria", "user").await;
+    sqlx::query(r#"UPDATE users SET perm_overrides='{"edit_metadata":true}' WHERE id=?"#)
+        .bind(id)
+        .execute(app.db.write())
+        .await
+        .unwrap();
+    for route in ["search", "preview", "import"] {
+        let response = post(&app, &user, route, 1, json!({"work_id":"OL1W"}), 403).await;
+        assert_eq!(response["error"]["code"], "forbidden");
+    }
+    assert!(server.received_requests().await.unwrap().is_empty());
+    let title: String = sqlx::query_scalar("SELECT title FROM audiobooks WHERE id=1")
+        .fetch_one(app.db.read())
+        .await
+        .unwrap();
+    assert_eq!(title, "The Lighthouse");
+    app.stop().await;
 }

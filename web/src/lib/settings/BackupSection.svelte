@@ -43,31 +43,34 @@
   }
 </script>
 
-<Section title={m.settings_backup()}>
-  <div role="status" aria-label={m.settings_backup_status()}>
-    {server.last_backup
-      ? m.settings_last_backup({ when: formatDayTime(fromSeconds(server.last_backup)) })
-      : m.settings_no_backup()}
-  </div>
-  <div class="actions">
+<Section title={m.settings_backup()} icon="restore">
+  <div class="action">
+    <div role="status" aria-label={m.settings_backup_status()}>
+      {server.last_backup
+        ? m.settings_last_backup({ when: formatDayTime(fromSeconds(server.last_backup)) })
+        : m.settings_no_backup()}
+    </div>
+
     <Button
       disabled={!!live.jobs.backup}
       onclick={() => startJob('/api/admin/backup', m.settings_backup_started())}
     >
       {m.settings_backup_now()}
     </Button>
+  </div>
+  <div class="action">
+    {#if server.last_export}
+      <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- a download from the API, not a page -->
+      <a href="/api/admin/export" download>
+        {m.settings_export_download({ when: formatDayTime(fromSeconds(server.last_export)) })}
+      </a>
+    {:else}<span>{m.settings_no_export()}</span>{/if}
     <Button
       disabled={!!live.jobs.export}
       onclick={() => startJob('/api/admin/export', m.settings_export_started())}
     >
       {m.settings_export()}
     </Button>
-    {#if server.last_export}
-      <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- a download from the API, not a page -->
-      <a href="/api/admin/export" download>
-        {m.settings_export_download({ when: formatDayTime(fromSeconds(server.last_export)) })}
-      </a>
-    {/if}
   </div>
   <form novalidate onsubmit={save}>
     <ScheduleField type="time" label={m.settings_backup_time()} bind:value={time} />
@@ -78,38 +81,36 @@
       min={1}
       max={365}
     />
-    <div><Button type="submit" variant="primary" disabled={busy}>{m.settings_save()}</Button></div>
+    <div class="save">
+      <Button type="submit" variant="primary" disabled={busy}>{m.settings_save()}</Button>
+    </div>
   </form>
-  <div class="divider"></div>
+
   <RestoreSection {server} {onrestored} />
 </Section>
 
 <style>
-  .divider {
-    border-top: 1px solid var(--white-07);
-  }
-
-  [role='status'] {
-    color: var(--text-muted);
-  }
-
-  .actions {
+  .action {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-3);
+    justify-content: space-between;
+    gap: 10px var(--space-4);
+    min-height: 48px;
+    padding-bottom: 10px;
+    margin-bottom: calc(-1 * var(--space-4));
   }
-
+  .action + .action,
+  .save {
+    padding-top: 10px;
+    border-top: 1px solid var(--white-07);
+  }
+  .save {
+    padding-bottom: var(--space-4);
+    border-bottom: 1px solid var(--white-12);
+  }
   a {
-    flex-basis: 100%;
     color: var(--accent);
     font-weight: 600;
-  }
-
-  form {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-    max-width: 28rem;
   }
 </style>

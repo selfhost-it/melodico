@@ -1,0 +1,11 @@
+{
+  "format": "melodico",
+  "schemaVersion": 1,
+  "type": "album",
+  "album": {
+    "title": {
+      "value": "Glass Harbour",
+      "source": "tags"
+    }
+  }
+}

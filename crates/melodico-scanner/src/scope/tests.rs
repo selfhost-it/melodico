@@ -28,3 +28,33 @@ fn a_scope_holds_the_paths_under_its_folders() {
     assert!(!scope.contains("Artist/01.flac"));
     assert!(Scope::Full.contains("Artist/01.flac"));
 }
+
+#[tokio::test]
+async fn album_selection_keeps_exact_parents_and_descendants_without_siblings() {
+    let (_dir, db) = melodico_core::db::testing::temp_db().await;
+    sqlx::raw_sql(
+        "INSERT INTO folders(id,path,name,mtime) VALUES
+          (1,'A','A',0),(2,'A/Other','Other',0),(3,'B/One','One',0),
+          (4,'B2','B2',0),(5,'C','C',0),(6,'D','D',0);
+         INSERT INTO albums(id,folder_id,title,sort_title) SELECT id,id,name,name FROM folders;",
+    )
+    .execute(db.write())
+    .await
+    .unwrap();
+    let scope = partial(&["A/artist.jpg", "B", "C", "D/cover.jpg"]);
+    let ids = scope
+        .album_ids(&db, |p| p.ends_with("/artist.jpg"))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut ids: Vec<i64> = serde_json::from_str(&ids).unwrap();
+    ids.sort_unstable();
+    assert_eq!(ids, [1, 3, 5]);
+    assert!(
+        Scope::Full
+            .album_ids(&db, |_| true)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}

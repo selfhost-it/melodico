@@ -1,0 +1,87 @@
+{
+  "format": "melodico",
+  "schemaVersion": 2,
+  "type": "album",
+  "album": {
+    "title": {
+      "value": "Glass Harbour",
+      "source": "tags"
+    },
+    "year": {
+      "value": 1996,
+      "source": "deezer"
+    },
+    "genres": {
+      "value": [
+        "Ambient"
+      ],
+      "source": "manual"
+    },
+    "artists": {
+      "value": [
+        "Paper Coast"
+      ],
+      "source": "tags"
+    },
+    "updatedAt": "2026-03-04T15:40:00Z"
+  },
+  "cover": {
+    "path": "cover.jpg"
+  },
+  "tracks": [
+    {
+      "path": "01.flac",
+      "fingerprint": "12345:00000000000000000000000000000001",
+      "disc": {
+        "value": 1,
+        "source": "tags"
+      },
+      "number": {
+        "value": 1,
+        "source": "tags"
+      },
+      "title": {
+        "value": "Sails",
+        "source": "tags"
+      },
+      "artists": { "value": ["Paper Coast"], "source": "tags" },
+      "guests": { "value": ["Saffron Tide"], "source": "manual" },
+      "durationMs": 185000,
+      "lyrics": {
+        "synced": "01.lrc"
+      },
+      "trackGain": {
+        "value": -3.5,
+        "source": "tags"
+      },
+      "trackPeak": {
+        "value": 0.95,
+        "source": "tags"
+      },
+      "albumGain": {
+        "value": -4.1,
+        "source": "tags"
+      },
+      "albumPeak": {
+        "value": 1.0,
+        "source": "tags"
+      }
+    }
+  ],
+  "artist": {
+    "id": "41e5cbaa-7032-48f6-85d5-de37d3816ecd",
+    "biography": { "value": "A duo recording the sounds of imaginary harbours.", "source": "manual" },
+    "genres": { "value": ["Ambient", "Folk"], "source": "manual" },
+    "deezerId": { "value": 9090909090, "source": "deezer" },
+    "musicBrainzArtist": { "value": "00000000-0000-4000-8000-000000000003", "source": "tags" },
+    "name": {
+      "value": "Paper Coast",
+      "source": "tags"
+    },
+    "updatedAt": "2026-03-05T12:15:00Z",
+    "photo": {
+      "path": "artist.jpg",
+      "updatedAt": "2026-03-07T08:30:00Z"
+    }
+  }
+}

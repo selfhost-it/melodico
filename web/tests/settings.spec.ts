@@ -10,7 +10,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('the backup settings are saved and stay after a reload', async ({ page }) => {
-  await page.goto('/settings/library');
+  await page.goto('/settings/configuration');
   await expect(page.getByRole('heading', { level: 1, name: 'Impostazioni' })).toBeVisible();
   const backup = page.getByRole('region', { name: 'Backup' });
   await expect(backup.getByRole('button', { name: 'Esegui ora' })).toBeVisible();
@@ -34,7 +34,7 @@ test('a local error identifies the range and keeps all backup edits', async ({ p
     if (route.request().method() === 'PUT') sent = true;
     return route.fallback();
   });
-  await page.goto('/settings/library');
+  await page.goto('/settings/configuration');
   const backup = page.getByRole('region', { name: 'Backup' });
   const time = backup.getByLabel('Orario del backup');
   const copies = backup.getByLabel('Copie da tenere');
@@ -60,7 +60,7 @@ test.describe('English library settings', () => {
   test.use({ locale: 'en-US' });
 
   test('marks both invalid fields and focuses the first until corrected', async ({ page }) => {
-    await page.goto('/settings/library');
+    await page.goto('/settings/configuration');
     const library = page.getByRole('region', { name: 'Library', exact: true });
     const time = library.getByLabel('Time of the nightly scan');
     const days = library.getByLabel('Days to keep missing tracks');
@@ -88,7 +88,7 @@ test.describe('English library settings', () => {
 });
 
 test('the values of melodico.toml show without a field to change them', async ({ page }) => {
-  await page.goto('/settings/library');
+  await page.goto('/settings/configuration');
   const library = page.getByRole('region', { name: 'Libreria', exact: true });
   for (const [label, path] of [
     ['Cartella della musica', '/music'],
@@ -129,7 +129,7 @@ test('the Deezer switch saves at once', async ({ page }) => {
   await checkA11y(page);
 });
 
-test('a running scan shows its progress in Libreria, also on a phone', async ({ page }) => {
+test('a running scan shows its progress in Library health, also on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const running = { id: 8, partial: false, state: 'running', percent: 42, counters: {} };
   let started = false;
@@ -141,7 +141,7 @@ test('a running scan shows its progress in Libreria, also on a phone', async ({ 
     return route.fulfill({ json: { running: started ? running : null } });
   });
   await page.goto('/settings/library');
-  const library = page.getByRole('region', { name: 'Libreria', exact: true });
+  const library = page.getByRole('region', { name: 'Salute della libreria', exact: true });
   await library.getByRole('button', { name: 'Scansiona ora' }).click();
   await expect(page.getByText('Scansione avviata.')).toBeVisible();
   await expect(library.getByText('Scansione in corso 42%')).toBeVisible();
@@ -164,18 +164,19 @@ test('tabs follow the keyboard, show badges and check connections once', async (
   await page.goto('/settings');
   const bar = page.getByRole('tablist', { name: 'Sezioni delle impostazioni' });
   const tabs = bar.getByRole('tab');
-  await expect(tabs).toHaveCount(4);
+  await expect(tabs).toHaveCount(5);
   for (const [i, name] of [
     /^Preferenze$/,
     /^Gestione libreria$/,
-    /^Utenti \d+$/,
-    /^AI e servizi Da controllare$/
+    /^Configurazione$/,
+    /^AI e servizi Da controllare$/,
+    /^Utenti \d+$/
   ].entries()) {
     await expect(tabs.nth(i)).toHaveAccessibleName(name);
   }
   await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
   await tabs.first().focus();
-  for (const [i, name] of ['library', 'users', 'services'].entries()) {
+  for (const [i, name] of ['library', 'configuration', 'services', 'users'].entries()) {
     await page.keyboard.press('ArrowRight');
     await expect(page).toHaveURL('/settings/' + name);
     await expect(tabs.nth(i + 1)).toBeFocused();
@@ -240,7 +241,7 @@ test('Library saves only its section and resets all fields after a 422', async (
       });
     return route.fulfill({ json: { ...original, ...data } });
   });
-  await page.goto('/settings/library');
+  await page.goto('/settings/configuration');
   const library = page.getByRole('region', { name: 'Libreria', exact: true });
   const time = library.getByLabel('Orario della scansione notturna');
   const days = library.getByLabel('Giorni di conservazione dei brani mancanti');
@@ -268,7 +269,7 @@ test('Library saves only its section and resets all fields after a 422', async (
 test('Run now writes a finished snapshot', async ({ page, browserName }) => {
   // The server and its backup job are shared by all three browsers.
   test.skip(browserName !== 'chromium');
-  await page.goto('/settings/library');
+  await page.goto('/settings/configuration');
   const backup = page.getByRole('region', { name: 'Backup' });
   const before = await (await page.request.get('/api/server/info')).json();
   const started = page.waitForResponse('**/api/admin/backup');
@@ -294,7 +295,7 @@ test.describe('the scan button', () => {
 
   test('starts a scan and shows when it ended', async ({ page }) => {
     await page.goto('/settings/library');
-    const library = page.getByRole('region', { name: 'Libreria', exact: true });
+    const library = page.getByRole('region', { name: 'Salute della libreria', exact: true });
     const scan = library.getByRole('button', { name: 'Scansiona ora' });
     const started = page.waitForResponse(
       (r) => r.url().endsWith('/api/library/scan') && r.request().method() === 'POST'

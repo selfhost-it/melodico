@@ -18,7 +18,7 @@ data_dir = "/var/lib/melodico"
 # music_dir = "/srv/music"
 # audiobooks_dir = "/srv/audiobooks"
 
-# Optional separate folder for lyric files. Create it before enabling this setting.
+# Read-only source for lyric files saved in a separate folder by earlier versions.
 # lyrics_dir = "/srv/lyrics"
 
 # Reverse proxies whose X-Forwarded-For header is trusted.

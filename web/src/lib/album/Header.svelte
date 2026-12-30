@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { canEditCatalog } from '../users/rights';
   import { resolve } from '$app/paths';
   import type { Snippet } from 'svelte';
   import { can, menu, play, type Target } from '../actions/actions';
@@ -19,7 +20,7 @@
    * The top of the album page: the cover over its "ambient" background, kind and genre,
    * title, artist, year, length and format, the ratings, and the actions. `actions` adds buttons
    * after "Casuale"; `onshuffle` plays the album shuffled. "Altre azioni" ends with "Annulla
-   * importazione Deezer" on an album imported from Deezer, for a user who may edit the metadata.
+   * importazione Deezer" on an album imported from Deezer, for an admin with Music access.
    */
   let { album, onshuffle, actions }: { album: Album; onshuffle: () => void; actions?: Snippet } =
     $props();
@@ -39,9 +40,7 @@
   const seed = $derived(album.title);
 
   let undoing = $state(false);
-  const imported = $derived(
-    album.deezer_id != null && !!me.data?.permissions.includes('edit_metadata')
-  );
+  const imported = $derived(album.deezer_id != null && canEditCatalog(me.data, 'music'));
   const more = $derived.by(() => {
     const shared = menu(target, me.data, server.data?.features);
     const undo: MenuItem = {

@@ -30,20 +30,28 @@ pub(crate) async fn purge(
 ) -> sqlx::Result<u64> {
     let before = now - days * 86_400;
     let found = serde_json::to_string(found).expect("track ids serialize");
-    let removed = sqlx::query!(
+    let removed = sqlx::query_scalar!(
         "DELETE FROM tracks WHERE missing_since IS NOT NULL AND missing_since <= ?
-           AND id NOT IN (SELECT value FROM json_each(?))",
+           AND id NOT IN (SELECT value FROM json_each(?)) RETURNING album_id",
         before,
         found
     )
-    .execute(&mut *db)
-    .await?
-    .rows_affected();
-    Ok(removed)
+    .fetch_all(&mut *db)
+    .await?;
+    crate::write::invalidate_documents(db, &removed.iter().copied().collect()).await?;
+    Ok(removed.len() as u64)
+}
+
+/// Finalize the music scan in the existing catalog transaction.
+pub(crate) async fn finish(db: &mut SqliteConnection, scope: &crate::Scope) -> sqlx::Result<()> {
+    if scope.is_full() {
+        crate::sync::issues::expire_resolved(db, "music").await?;
+    }
+    drop_empty(db).await
 }
 
 /// Deletes the albums left without tracks and the folders left without albums, tracks or subfolders.
-pub(crate) async fn drop_empty(db: &mut SqliteConnection) -> sqlx::Result<()> {
+async fn drop_empty(db: &mut SqliteConnection) -> sqlx::Result<()> {
     sqlx::query!(
         "DELETE FROM albums
          WHERE NOT EXISTS (SELECT 1 FROM tracks WHERE tracks.album_id = albums.id)"

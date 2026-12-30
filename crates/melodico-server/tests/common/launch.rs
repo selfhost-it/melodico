@@ -34,7 +34,9 @@ pub(super) async fn jobs(
     data: &Path,
     music: &Path,
     audiobooks: Option<&Path>,
-) -> (Jobs, CancellationToken) {
+    mirror: Option<&Path>,
+    endpoint: url::Url,
+) -> (Jobs, CancellationToken, melodico_server::LyricsService) {
     let restart = melodico_server::restore::Restart::default();
     let stopping = restart.stopping.clone();
     let books = audiobooks.map(|root| (root.to_owned(), "ffprobe".into()));
@@ -47,13 +49,26 @@ pub(super) async fn jobs(
         None,
         restart,
     );
+    if let Some(mirror) = mirror {
+        melodico_scanner::lyrics::include_legacy(&mut kinds, db, music, mirror);
+    }
     for (kind, work) in &mut kinds {
         if *kind == "radio_catalog" {
             *work = Arc::new(|_| Box::pin(async { Ok(()) }));
         }
     }
+    let client = melodico_providers::lrclib::Lrclib::at(endpoint).unwrap();
+    let lyrics = melodico_server::LyricsService::new(
+        db,
+        Some(music.to_owned()),
+        mirror.map(Path::to_owned),
+        Arc::new(client),
+    )
+    .await
+    .unwrap();
+    kinds.push(lyrics.job());
     let jobs = Jobs::new(db.clone(), events.clone(), kinds).await.unwrap();
-    (jobs, stopping)
+    (jobs, stopping, lyrics)
 }
 
 /// The transcoder of the ffmpeg in `PATH`, which the dev shell has, with `slots` slots; none for 0.
