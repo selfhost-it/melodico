@@ -117,6 +117,34 @@ pub async fn songs(db: &Db, user: i64, selection: Selection<'_>) -> Result<Vec<S
 
 /// Update under the writer lock so a concurrent rescan cannot change the file mapping.
 pub async fn bookmark(db: &Db, user: i64, file: i64, position: Option<i64>) -> Result<(), Error> {
+    use crate::metrics::{
+        bookmarks::{Operation, Outcome},
+        delivery::Api,
+        metrics,
+    };
+    let op = if position.is_some() {
+        Operation::Create
+    } else {
+        Operation::Delete
+    };
+    let start = std::time::Instant::now();
+    let result = apply_bookmark(db, user, file, position).await;
+    let outcome = if matches!(result, Ok(false)) {
+        Outcome::Conflict
+    } else {
+        Outcome::from_result(&result)
+    };
+    metrics().bookmark(Api::Subsonic, op, outcome, start.elapsed());
+    result.map(|_| ())
+}
+
+/// False when a protected or more recent position takes precedence.
+async fn apply_bookmark(
+    db: &Db,
+    user: i64,
+    file: i64,
+    position: Option<i64>,
+) -> Result<bool, Error> {
     let auto_finish = if position.is_some() {
         crate::prefs::load(db, user)
             .await?
@@ -126,10 +154,10 @@ pub async fn bookmark(db: &Db, user: i64, file: i64, position: Option<i64>) -> R
         false
     };
     let mut tx = db.begin_write().await?;
-    let (book, end, kept, duration, start): (i64, i64, bool, i64, i64) = sqlx::query_as(
+    let (book, end, kept, duration, start, present): (i64, i64, bool, i64, i64,bool) = sqlx::query_as(
         "SELECT b.id,b.duration_ms,
             coalesce(p.position_ms>b.duration_ms OR (p.position_ms=b.duration_ms AND NOT p.finished),0),
-            f.duration_ms,c.start_ms-c.file_offset_ms
+            f.duration_ms,c.start_ms-c.file_offset_ms,p.book_id IS NOT NULL
          FROM audiobook_files f JOIN audiobooks b ON b.id=f.book_id
          JOIN audiobook_chapters c ON c.book_id=b.id AND c.file_id=f.id
          LEFT JOIN audiobook_progress p ON p.book_id=b.id AND p.user_id=?
@@ -143,7 +171,7 @@ pub async fn bookmark(db: &Db, user: i64, file: i64, position: Option<i64>) -> R
     // A position in missing files reaches the apps as the end of the book. An app that opens it
     // has nothing left to play, and deletes it or saves it again on its own: such a row is kept.
     if kept && position.is_none_or(|at| at <= duration && start + at == end) {
-        return Ok(());
+        return Ok(false);
     }
     if let Some(position) = position {
         let outside = Error::Invalid("position is outside the file");
@@ -165,11 +193,11 @@ pub async fn bookmark(db: &Db, user: i64, file: i64, position: Option<i64>) -> R
         .execute(&mut *tx)
         .await?;
         if deleted.rows_affected() == 0 {
-            return Ok(());
+            return Ok(!present);
         }
     }
     // The app is the last device used: a page still playing does not save over it on its own.
     progress::changed_by(&mut tx, user, book, &progress::NO_PAGE).await?;
     tx.commit().await?;
-    Ok(())
+    Ok(true)
 }

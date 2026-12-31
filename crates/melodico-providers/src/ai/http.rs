@@ -4,6 +4,7 @@ use std::fmt;
 use std::sync::LazyLock;
 use std::time::Duration;
 
+use melodico_core::metrics::providers::{Call, Operation, Outcome};
 use reqwest::header::{HeaderValue, RETRY_AFTER};
 use reqwest::{Client, RequestBuilder};
 use serde_json::Value;
@@ -70,22 +71,51 @@ pub(crate) fn key_header(key: &str) -> Result<HeaderValue, AiError> {
 }
 
 /// The JSON answer of `request`, or the error the provider reported.
-pub(crate) async fn send(request: RequestBuilder) -> Result<Value, AiError> {
-    let response = request.send().await.map_err(|e| network_error(&e))?;
+pub(crate) async fn send<T>(
+    call: &mut Call,
+    request: RequestBuilder,
+    parse: impl FnOnce(&Value) -> Result<T, AiError>,
+) -> Result<T, AiError> {
+    call.start();
+    let response = request
+        .send()
+        .await
+        .inspect_err(|e| crate::network(call, e))
+        .map_err(|e| network_error(&e))?;
     let status = response.status();
     let retry_after = response
         .headers()
         .get(RETRY_AFTER)
         .and_then(|v| v.to_str().ok()?.trim().parse().ok())
         .map(Duration::from_secs);
-    let body = response.text().await.map_err(|e| network_error(&e))?;
+    let body = response
+        .text()
+        .await
+        .inspect_err(|e| crate::network(call, e))
+        .map_err(|e| network_error(&e))?;
+    let reply = serde_json::from_str::<Value>(&body);
+    usage(
+        call.operation(),
+        reply.as_ref().ok().unwrap_or(&Value::Null),
+    );
     if !status.is_success() {
+        call.end(Outcome::http(status.as_u16()));
         return Err(from_status(status.as_u16(), retry_after, &body));
     }
-    serde_json::from_str(&body).map_err(|_| AiError::Provider {
-        status: status.as_u16(),
-        message: "the answer is not JSON".to_owned(),
-    })
+    let reply = reply
+        .map_err(|_| AiError::Provider {
+            status: status.as_u16(),
+            message: "the answer is not JSON".to_owned(),
+        })
+        .inspect_err(|_| call.end(Outcome::Invalid))?;
+    let result = parse(&reply);
+    call.end(match &result {
+        Err(AiError::Refused) => Outcome::Other,
+        Err(_) => Outcome::Invalid,
+        Ok(_) if matches!(call.operation(), Operation::Text(_)) => return result,
+        Ok(_) => Outcome::Ok,
+    });
+    result
 }
 
 fn network_error(error: &reqwest::Error) -> AiError {
@@ -107,4 +137,21 @@ pub(crate) fn unexpected(what: &str) -> AiError {
         status: 200,
         message: format!("the answer has no {what}"),
     }
+}
+
+/// Generation endpoints differ even within one provider. Check each declared
+/// count independently and keep absent or malformed directions unknown.
+fn usage(operation: Operation, reply: &Value) {
+    let (input, output) = if operation == Operation::GoogleImage {
+        let data = &reply["usageMetadata"];
+        (&data["promptTokenCount"], &data["candidatesTokenCount"])
+    } else {
+        let data = &reply["usage"];
+        (
+            data.get("input_tokens").unwrap_or(&data["prompt_tokens"]),
+            data.get("output_tokens")
+                .unwrap_or(&data["completion_tokens"]),
+        )
+    };
+    operation.usage(input.as_u64(), output.as_u64());
 }

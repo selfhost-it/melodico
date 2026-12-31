@@ -6,6 +6,7 @@
 
 use super::{Station, place};
 use crate::db::Db;
+use tokio_util::sync::CancellationToken;
 
 /// The table of `radio_stations` in the migration 0005, under the name of the new table. A test
 /// checks that both have the same columns.
@@ -117,6 +118,11 @@ impl Import {
                 || station.uuid.is_empty()
                 || (station.url.is_empty() && station.url_resolved.is_empty())
             {
+                crate::metrics::metrics().catalog_entry(if station.hls != 0 {
+                    "unsupported"
+                } else {
+                    "invalid"
+                });
                 self.skipped += 1;
                 continue;
             }
@@ -152,6 +158,11 @@ impl Import {
                 .execute(&mut *tx)
                 .await
                 .map_err(failed)?;
+            crate::metrics::metrics().catalog_entry(if added.rows_affected() == 0 {
+                "duplicate"
+            } else {
+                "accepted"
+            });
             self.stations += added.rows_affected();
         }
         tx.commit().await.map_err(failed)
@@ -171,8 +182,22 @@ impl Import {
     /// and the coordinates of the places are worked out again, in one transaction. Returns the number of stations. On an error the new table is dropped:
     /// the catalog stays as it was.
     pub async fn finish(self) -> Result<u64, String> {
-        match self.swap().await {
-            Ok(()) => Ok(self.stations),
+        self.finish_with(&CancellationToken::new(), async { Ok(()) })
+            .await
+    }
+
+    /// The archive is installed after preparing coordinates and before commit.
+    /// The caller can restore the old file if cancellation or commit fails.
+    pub async fn finish_with(
+        self,
+        stop: &CancellationToken,
+        publish: impl Future<Output = Result<(), String>>,
+    ) -> Result<u64, String> {
+        match self.swap(stop, publish).await {
+            Ok(()) => {
+                crate::metrics::metrics().catalog_stations(self.stations);
+                Ok(self.stations)
+            }
             Err(e) => {
                 self.abort().await;
                 Err(e)
@@ -180,12 +205,19 @@ impl Import {
         }
     }
 
-    async fn swap(&self) -> Result<(), String> {
+    async fn swap(
+        &self,
+        stop: &CancellationToken,
+        publish: impl Future<Output = Result<(), String>>,
+    ) -> Result<(), String> {
         sqlx::query(PLACES_BY_COORDINATES)
             .execute(self.db.write())
             .await
             .map_err(failed)?;
         let mut tx = self.db.begin_write().await.map_err(failed)?;
+        if stop.is_cancelled() {
+            return Err("cancelled".to_owned());
+        }
         for statement in [
             "DROP TABLE radio_stations",
             "ALTER TABLE radio_stations_new RENAME TO radio_stations",
@@ -200,6 +232,13 @@ impl Import {
             .execute(&mut *tx)
             .await
             .map_err(failed)?;
+        if stop.is_cancelled() {
+            return Err("cancelled".to_owned());
+        }
+        publish.await?;
+        if stop.is_cancelled() {
+            return Err("cancelled".to_owned());
+        }
         tx.commit().await.map_err(failed)
     }
 

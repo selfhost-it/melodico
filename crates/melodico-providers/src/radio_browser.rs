@@ -8,6 +8,7 @@ mod discovery;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use melodico_core::metrics::providers::{Call, Operation, Outcome};
 use url::Url;
 
 pub use clicks::Clicks;
@@ -80,6 +81,40 @@ impl RadioBrowser {
     /// from the last one that did. A server that cannot be reached, times out or answers with a
     /// server error passes the request to the next; a client error (4xx) ends it.
     pub async fn get(&self, path: &str, query: &[(&str, &str)]) -> Result<Vec<u8>, String> {
+        self.get_with(path, query, |body| {
+            // A rejected click must not trigger another dispatch.
+            let outcome = if path.starts_with("json/url/") {
+                match serde_json::from_slice::<serde_json::Value>(body)
+                    .ok()
+                    .and_then(|reply| {
+                        let ok = &reply["ok"];
+                        ok.as_bool().or_else(|| ok.as_str()?.parse::<bool>().ok())
+                    }) {
+                    Some(true) => Outcome::Ok,
+                    Some(false) => Outcome::Other,
+                    None => Outcome::Invalid,
+                }
+            } else {
+                Outcome::Ok
+            };
+            Ok(((), outcome))
+        })
+        .await
+        .map(|(body, ())| body)
+    }
+
+    async fn get_with<T>(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+        parse: impl FnOnce(&[u8]) -> Result<(T, Outcome), String>,
+    ) -> Result<(Vec<u8>, T), String> {
+        let operation = if path.starts_with("json/url/") {
+            Operation::Click
+        } else {
+            Operation::Catalog
+        };
+        let mut call = Call::new(operation);
         let first = self.current.load(Ordering::Relaxed);
         let mut error = String::new();
         for i in 0..self.servers.len() {
@@ -89,10 +124,24 @@ impl RadioBrowser {
                 .join(path)
                 .map_err(|e| format!("radio-browser: {path}: {e}"))?;
             url.query_pairs_mut().extend_pairs(query);
-            match self.fetch(url).await {
+            if let Some(previous) = call.start()
+                && path == "json/stations"
+            {
+                let reason = match previous {
+                    Outcome::Timeout => "timeout",
+                    Outcome::Network => "network",
+                    Outcome::Invalid => "invalid",
+                    _ => "other",
+                };
+                melodico_core::metrics::metrics().catalog_failover(reason);
+            }
+            match self.fetch(url, &mut call).await {
                 Ok(body) => {
                     self.current.store(index, Ordering::Relaxed);
-                    return Ok(body);
+                    let (data, result) =
+                        parse(&body).inspect_err(|_| call.end(Outcome::Invalid))?;
+                    call.end(result);
+                    return Ok((body, data));
                 }
                 Err(Failure::Final(e)) => return Err(e),
                 Err(Failure::Next(e)) => {
@@ -104,10 +153,19 @@ impl RadioBrowser {
         Err(format!("radio-browser: no server answered: {error}"))
     }
 
-    async fn fetch(&self, url: Url) -> Result<Vec<u8>, Failure> {
+    async fn fetch(&self, url: Url, call: &mut Call) -> Result<Vec<u8>, Failure> {
         let next = |e: reqwest::Error| Failure::Next(e.without_url().to_string());
-        let response = self.http.get(url).send().await.map_err(next)?;
+        let response = self
+            .http
+            .get(url)
+            .send()
+            .await
+            .inspect_err(|e| crate::network(call, e))
+            .map_err(next)?;
         let status = response.status();
+        if !status.is_success() {
+            call.end(Outcome::http(status.as_u16()));
+        }
         if status.is_client_error() {
             return Err(Failure::Final(format!("radio-browser: {status}")));
         }
@@ -117,8 +175,14 @@ impl RadioBrowser {
         // The servers are run by volunteers: an answer is read up to a bound, not whole.
         let mut response = response;
         let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(next)? {
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .inspect_err(|e| crate::network(call, e))
+            .map_err(next)?
+        {
             if body.len() + chunk.len() > MAX_ANSWER {
+                call.end(Outcome::Invalid);
                 return Err(Failure::Next(format!("an answer over {MAX_ANSWER} bytes")));
             }
             body.extend_from_slice(&chunk);

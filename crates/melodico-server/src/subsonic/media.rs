@@ -32,7 +32,7 @@ pub(super) async fn answer(
 ) -> Option<Result<Response, Error>> {
     let answer = match method {
         "stream" => play(state, me, params, (headers, head)).await,
-        "download" => save(state, me, params, headers).await,
+        "download" => save(state, me, params, headers, head).await,
         "getCoverArt" => cover::cover_art(state, me, params, headers).await,
         "hls.m3u8" => Err(Error::new(
             Code::Generic,
@@ -63,6 +63,7 @@ async fn play(
 /// What `params` ask of a stream, and whether only for its headers (`head`).
 pub(super) fn asked(params: &Params, head: bool) -> Result<Play, Error> {
     Ok(Play {
+        api: melodico_core::metrics::delivery::Api::Subsonic,
         request: Request {
             max_bitrate: number(params, "maxBitRate")?,
             format: params.get("format").and_then(format),
@@ -81,6 +82,7 @@ async fn save(
     me: &CurrentUser,
     params: &Params,
     headers: &HeaderMap,
+    head: bool,
 ) -> Result<Response, Error> {
     music(me)?;
     if !me
@@ -94,8 +96,8 @@ async fn save(
         ));
     }
     let saved = match Id::parse(params.require("id")?)? {
-        Id::Song(id) => download::track_file(state, id, headers).await,
-        Id::Album(id) => download::album_zip(state, id).await,
+        Id::Song(id) => download::track_file(state, id, headers, head).await,
+        Id::Album(id) => download::album_zip(state, id, head).await,
         Id::Artist(_) | Id::Playlist(_) => return Err(not_found()),
     };
     saved.map_err(subsonic)
@@ -146,5 +148,12 @@ pub(super) fn subsonic(error: ApiError) -> Error {
         StatusCode::FORBIDDEN => Code::NotAuthorized,
         _ => Code::Generic,
     };
-    Error::new(code, error.message)
+    Error {
+        outcome: if error.code == "transcode_unavailable" {
+            super::SubsonicResult::Internal
+        } else {
+            super::outcome(error.status)
+        },
+        ..Error::new(code, error.message)
+    }
 }

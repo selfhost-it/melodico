@@ -12,6 +12,7 @@ use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
+use melodico_core::metrics::caches::{Cache as Kind, Completion, Reuse};
 use tokio::sync::Semaphore;
 
 pub use render::{BACKGROUND_DECODES, MAX_PIXELS, background_permit, decode, dimensions, permit};
@@ -35,6 +36,20 @@ impl Format {
         match self {
             Format::WebP => "webp",
             Format::Jpeg => "jpg",
+        }
+    }
+
+    // Check framing in constant time without decoding a hit again.
+    fn framed(self, data: &[u8]) -> bool {
+        match self {
+            Self::Jpeg => data.starts_with(&[255, 216, 255]) && data.ends_with(&[255, 217]),
+            Self::WebP => {
+                data.len() >= 12
+                    && data.starts_with(b"RIFF")
+                    && &data[8..12] == b"WEBP"
+                    && u32::from_le_bytes(data[4..8].try_into().expect("checked length")) as usize
+                        == data.len() - 8
+            }
         }
     }
 
@@ -108,6 +123,21 @@ impl Images {
     where
         F: FnOnce() -> io::Result<Vec<u8>> + Send + 'static,
     {
+        self.get_for(Kind::Cover, hash, size, format, load).await
+    }
+
+    /// The caller identifies the use. Keys and publication remain shared by hash.
+    pub async fn get_for<F>(
+        &self,
+        kind: Kind,
+        hash: &str,
+        size: u32,
+        format: Format,
+        load: F,
+    ) -> Result<Vec<u8>, Error>
+    where
+        F: FnOnce() -> io::Result<Vec<u8>> + Send + 'static,
+    {
         // The hash names a file: hex only, so the path stays in the cache.
         if hash.is_empty() || !hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
             return Err(Error::Invalid(format!("hash {hash:?}")));
@@ -118,17 +148,28 @@ impl Images {
         let internal = |e: &dyn fmt::Display| Error::Internal(e.to_string());
         let cache = self.cache.clone();
         let name = format!("{hash}-{size}.{}", format.extension());
-        let read = || {
+        let read = |last: bool| {
             let (cache, name) = (cache.clone(), name.clone());
-            tokio::task::spawn_blocking(move || cache.read(&name))
+            tokio::task::spawn_blocking(move || {
+                let found = cache.load(&name);
+                let result = match &found {
+                    Ok(bytes) if format.framed(bytes) => Reuse::Hit,
+                    Ok(_) => Reuse::Invalid,
+                    Err(_) if !last => return None,
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => Reuse::Miss,
+                    Err(_) => Reuse::Error,
+                };
+                kind.lookup(result);
+                found.ok()
+            })
         };
-        if let Some(bytes) = read().await.map_err(|e| internal(&e))? {
+        if let Some(bytes) = read(false).await.map_err(|e| internal(&e))? {
             return Ok(bytes);
         }
-        let writer = cache.writer(&name).await;
+        let writer = kind.wait_for(cache.writer(&name)).await;
         // A previous producer may have filled the cache. Check once at the head of the
         // queue, before taking a miss permit. Only this writer can publish the variant now.
-        if let Some(bytes) = read().await.map_err(|e| internal(&e))? {
+        if let Some(bytes) = read(true).await.map_err(|e| internal(&e))? {
             return Ok(bytes);
         }
         // A request dropped while it waits here starts no work.
@@ -138,10 +179,17 @@ impl Images {
             // A cancelled request leaves both guards with the work until publication.
             let _writer = writer;
             let _turn = turn;
-            let source = load().map_err(Error::Source)?;
-            let bytes = render::render(&source, size, format)?;
-            cache.store(&name, &bytes);
-            Ok(bytes)
+            let build = kind.build();
+            let result = load()
+                .map_err(Error::Source)
+                .and_then(|source| render::render(&source, size, format))
+                .inspect(|bytes| cache.store(&name, bytes));
+            build.finish(if result.is_ok() {
+                Completion::Ok
+            } else {
+                Completion::Error
+            });
+            result
         })
         .await
         .map_err(|e| internal(&e))?

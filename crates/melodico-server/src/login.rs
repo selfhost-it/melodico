@@ -8,6 +8,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use melodico_core::access::{Library, Permission, Quality, Role};
+use melodico_core::metrics::{AuthChannel, AuthResult, metrics};
 use melodico_core::password::{self, Verified};
 use melodico_core::sessions::{self, NewSession};
 use melodico_core::users;
@@ -49,6 +50,23 @@ pub(crate) async fn login(
     ClientIp(ip): ClientIp,
     headers: HeaderMap,
     Json(login): Json<Login>,
+) -> Result<Response, ApiError> {
+    let response = password_sign_in(state, ip, headers, login).await;
+    let result = match &response {
+        Ok(response) if response.status() == StatusCode::TOO_MANY_REQUESTS => AuthResult::Limited,
+        Ok(_) => AuthResult::Ok,
+        Err(error) if error.status == StatusCode::UNAUTHORIZED => AuthResult::Denied,
+        Err(_) => AuthResult::Error,
+    };
+    metrics().authentication(AuthChannel::Web, result);
+    response
+}
+
+async fn password_sign_in(
+    state: AppState,
+    ip: IpAddr,
+    headers: HeaderMap,
+    login: Login,
 ) -> Result<Response, ApiError> {
     if let Err(refused) = state.limits.admit("sign-in", ip, &login.username).await {
         return Ok(refused);

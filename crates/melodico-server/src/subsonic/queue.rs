@@ -95,6 +95,6 @@ pub(super) async fn save(
         sequence: None,
         automatic: false,
     };
-    queue::save(&state.db, user, &new, client).await?;
+    queue::save_from_app(&state.db, user, &new, client).await?;
     Ok(Payload::new())
 }

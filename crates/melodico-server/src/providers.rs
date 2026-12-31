@@ -14,7 +14,7 @@ type Providers = (
     Arc<Lrclib>,
 );
 /// The logos and the streams of the radio stations, and metadata archives.
-pub(super) fn providers(db: &Db, config: &Config) -> Result<Providers, ExitCode> {
+pub(super) async fn providers(db: &Db, config: &Config) -> Result<Providers, ExitCode> {
     let logos = Logos::new(&config.data_dir).map_err(|e| {
         tracing::error!("radio logos: {e}");
         ExitCode::FAILURE
@@ -23,6 +23,10 @@ pub(super) fn providers(db: &Db, config: &Config) -> Result<Providers, ExitCode>
         tracing::error!("radio streams: {e}");
         ExitCode::FAILURE
     })?;
+    if config.metrics.enabled {
+        let limit = melodico_core::radio::max_streams(db, melodico_media::radio::MAX_STREAMS).await;
+        melodico_core::metrics::radio::capacity(limit);
+    }
     let books =
         openlibrary::Archive::from_config(db.clone(), &config.openlibrary, &config.data_dir)
             .map_err(|e| {

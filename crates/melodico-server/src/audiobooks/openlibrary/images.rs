@@ -5,6 +5,7 @@ use axum::{
     http::HeaderMap,
     response::Response,
 };
+use melodico_core::metrics::caches::Cache;
 use melodico_core::{
     books::{
         import::{Cover, Image},
@@ -48,9 +49,15 @@ pub(crate) async fn cover(
     let hash = images::hash_file(file.clone())
         .await
         .map_err(ApiError::internal)?;
-    images::respond(&state, &hash, size, true, &headers, move || {
-        std::fs::read(file)
-    })
+    images::respond(
+        &state,
+        Cache::BookCover,
+        &hash,
+        size,
+        true,
+        &headers,
+        move || std::fs::read(file),
+    )
     .await
 }
 

@@ -69,3 +69,24 @@ async fn leaving_during_the_final_read_releases_the_slot() {
     drop(writer);
     assert!(slot.is_ok(), "final read still holds the slot");
 }
+
+#[tokio::test]
+async fn a_delayed_reap_does_not_hold_the_timeout_response() {
+    use std::io::{Error, ErrorKind};
+    let (chunks, taken) = tokio::sync::mpsc::channel(1);
+    drop(chunks);
+    let (finished, receiver) = tokio::sync::oneshot::channel();
+    let failure = Err(Error::from(ErrorKind::TimedOut));
+    let mut pump = std::pin::pin!(super::notify_then_wait(
+        finished,
+        failure,
+        std::future::pending()
+    ));
+    assert!(futures_util::poll!(&mut pump).is_pending());
+    let item = tokio::time::timeout(Duration::from_secs(1), super::next(Some((taken, receiver))))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(item.0.unwrap_err().kind(), ErrorKind::TimedOut);
+    assert!(item.1.is_none());
+}

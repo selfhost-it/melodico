@@ -245,3 +245,37 @@ async fn every_country_code_has_a_continent() {
             .unwrap();
     assert_eq!(italy, "EU");
 }
+
+#[tokio::test]
+async fn cancelled_swaps_keep_the_published_table_even_when_waiting_on_the_writer() {
+    use tokio_util::sync::CancellationToken;
+    let (_dir, db) = temp_db().await;
+    import(&db, &[station("old", "IT", "", None)]).await;
+    let previous = catalog(&db).await;
+    for while_waiting in [true, false] {
+        let mut candidate = Import::begin(&db).await.unwrap();
+        candidate
+            .add(&[station("new", "IT", "", None)])
+            .await
+            .unwrap();
+        let writer = db.begin_write().await.unwrap();
+        let token = CancellationToken::new();
+        let finish = candidate.finish_with(&token, async {
+            assert!(!while_waiting);
+            token.cancel();
+            Ok(())
+        });
+        let mut finish = std::pin::pin!(finish);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(10), &mut finish)
+                .await
+                .is_err()
+        );
+        if while_waiting {
+            token.cancel();
+        }
+        writer.rollback().await.unwrap();
+        assert_eq!(finish.await.unwrap_err(), "cancelled");
+        assert_eq!(catalog(&db).await, previous);
+    }
+}

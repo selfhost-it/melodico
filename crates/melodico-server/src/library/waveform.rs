@@ -5,6 +5,7 @@ use crate::error::ApiError;
 use axum::Json;
 use axum::extract::{Path, State};
 use melodico_core::library::waveform::{self, Source};
+use melodico_core::metrics::caches::{Cache, Reuse};
 use std::path::PathBuf;
 
 #[derive(serde::Serialize, utoipa::ToSchema)]
@@ -52,11 +53,12 @@ pub(crate) async fn show(
         return Ok(Json(Waveform { bars: None }));
     };
     if item.bars.is_some() {
+        Cache::Waveform.lookup(Reuse::Hit);
         return Ok(Json(Waveform { bars: item.bars }));
     }
     let guard = tokio::select! {
         () = state.stopping.cancelled() => return Ok(Json(Waveform { bars: None })),
-        guard = state.waveforms.clone().lock_owned() => guard,
+        guard = Cache::Waveform.wait_for(state.waveforms.clone().lock_owned()) => guard,
     };
     tokio::spawn(async move {
         let _guard = guard;
@@ -64,8 +66,10 @@ pub(crate) async fn show(
             return Ok(Json(Waveform { bars: None }));
         };
         if item.bars.is_some() {
+            Cache::Waveform.lookup(Reuse::Hit);
             return Ok(Json(Waveform { bars: item.bars }));
         }
+        Cache::Waveform.lookup(Reuse::Miss);
         let calculate =
             melodico_media::waveform::calculate(&state.ffmpeg_path, &path, item.duration_ms);
         let calculated = tokio::select! {

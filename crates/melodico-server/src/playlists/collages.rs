@@ -15,6 +15,7 @@ use std::time::{Duration, SystemTime};
 
 use melodico_core::db::Db;
 use melodico_core::events::{Audience, Event, Events};
+use melodico_core::metrics::caches::{Cache, Completion, Reuse, collage_invalidated};
 use melodico_core::playlists::{self, AlbumCover, CoverFile};
 use melodico_media::images::playlist;
 use melodico_scanner::covers;
@@ -147,7 +148,9 @@ impl Worker {
             .await
             .map_err(|e| format!("{e:?}"))?
         else {
-            made.remove(&id);
+            if made.remove(&id).is_some() {
+                collage_invalidated();
+            }
             return Ok(());
         };
         let key = inputs(&albums);
@@ -156,14 +159,30 @@ impl Worker {
             .filter(|(k, _)| *k == key)
             .map(|(_, c)| c.clone());
         let cover = match same {
-            Some(cover) if self.kept(cover.as_ref()).await => cover,
+            Some(cover) if self.kept(cover.as_ref()).await => {
+                Cache::Collage.lookup(if cover.is_some() {
+                    Reuse::Hit
+                } else {
+                    Reuse::Negative
+                });
+                cover
+            }
             _ => {
+                Cache::Collage.lookup(if made.contains_key(&id) {
+                    Reuse::Invalid
+                } else {
+                    Reuse::Miss
+                });
                 let Rendered { cover, complete } = self.render(albums).await?;
                 if complete {
-                    made.insert(id, (key, cover.clone()));
+                    if made.insert(id, (key, cover.clone())).is_some() {
+                        collage_invalidated();
+                    }
                 } else {
                     // A skipped source can return with the same hash before the next scan.
-                    made.remove(&id);
+                    if made.remove(&id).is_some() {
+                        collage_invalidated();
+                    }
                 }
                 cover
             }
@@ -194,6 +213,7 @@ impl Worker {
     async fn render(&self, albums: Vec<AlbumCover>) -> Result<Rendered, String> {
         let (music_dir, data_dir) = (self.music_dir.clone(), self.data_dir.clone());
         tokio::task::spawn_blocking(move || {
+            let build = Cache::Collage.build();
             let mut complete = true;
             let images = albums.iter().filter_map(|a| {
                 let read = read_cover(
@@ -210,11 +230,11 @@ impl Worker {
                 .ok()
             });
             let cover = playlist::collage(images)
-                .map_err(|e| e.to_string())?
-                .map(|jpeg| save(&data_dir.join(COVERS_DIR), &jpeg))
-                .transpose()
-                .map_err(|e| e.to_string())?;
-            Ok(Rendered { cover, complete })
+                .map_err(|e| e.to_string())
+                .and_then(|jpeg| jpeg.map(|jpeg| save(&data_dir.join(COVERS_DIR), &jpeg))
+                .transpose().map_err(|e|e.to_string()));
+            build.finish(if cover.is_ok() && complete { Completion::Ok } else { Completion::Error });
+            Ok(Rendered { cover:cover?, complete })
         })
         .await
         .map_err(|e| e.to_string())?

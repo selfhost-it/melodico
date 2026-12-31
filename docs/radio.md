@@ -43,6 +43,13 @@ Steps:
    or cancelled update leaves it as it was. An answer with no station, or with fewer than half of the
    stations of the old catalog (a server that is resyncing), fails the update too.
 
+The job checks for cancellation before committing the new catalog, including
+after computing coordinates. It installs the compressed file before commit.
+A same-day refresh keeps a temporary hard link to its predecessor for rollback.
+An installation error aborts the database swap. Cleanup errors after commit
+are logged and can leave older files behind. The database and filesystem
+have no shared crash transaction.
+
 Skipped stations: HLS streams (`hls = 1`, not played in the MVP), stations whose last check failed,
 stations without an id or a URL. A station listed twice keeps its first row.
 

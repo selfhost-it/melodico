@@ -8,6 +8,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::Response,
 };
+use melodico_core::metrics::caches::Cache;
 use melodico_core::{
     ai::{Function, usage},
     playlists::{
@@ -247,8 +248,14 @@ pub(crate) async fn thumbnail(
     let path =
         images::cover_path(&state.data_dir, &cover.reference).ok_or(playlists::Error::NotFound)?;
     let immutable = params.v.as_deref() == Some(cover.hash.as_str());
-    images::respond(&state, &cover.hash, size, immutable, &headers, move || {
-        std::fs::read(path)
-    })
+    images::respond(
+        &state,
+        Cache::Cover,
+        &cover.hash,
+        size,
+        immutable,
+        &headers,
+        move || std::fs::read(path),
+    )
     .await
 }

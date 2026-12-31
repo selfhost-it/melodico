@@ -102,13 +102,18 @@ impl Ask {
 
 /// Why the track cannot play for this user: 503 `transcode_unavailable` when their maximum quality
 /// needs ffmpeg and the server has none; 403 `forbidden` for a raw file above it (Subsonic).
-pub(crate) fn refused(refusal: Refusal) -> ApiError {
+pub(crate) fn refused(refusal: Refusal, head: bool) -> ApiError {
     match refusal {
-        Refusal::NoTranscoding => ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "transcode_unavailable",
-            "your maximum quality needs a transcode, and the server cannot transcode (no ffmpeg)",
-        ),
+        Refusal::NoTranscoding => {
+            if !head {
+                metrics().transcode_unavailable();
+            }
+            ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "transcode_unavailable",
+                "your maximum quality needs a transcode, and the server cannot transcode (no ffmpeg)",
+            )
+        }
         Refusal::RawNeedsOriginal => ApiError::new(
             StatusCode::FORBIDDEN,
             "forbidden",
@@ -142,7 +147,10 @@ pub(crate) async fn send(
     length: Option<u64>,
     stopping: CancellationToken,
 ) -> Result<Response, ApiError> {
-    let chunks = match transcoder.start_input(user, file, profile, offset).await {
+    let chunks = match transcoder
+        .playback(user, file, profile, offset, stopping.clone())
+        .await
+    {
         Ok(chunks) => chunks,
         Err(Refused::Busy) => {
             let error = ApiError::new(

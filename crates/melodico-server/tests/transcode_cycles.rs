@@ -160,5 +160,29 @@ async fn fifty_seeks_and_interruptions_leave_nothing_behind() {
         interrupted.get(),
         left.elapsed()
     );
+    let metrics = melodico_core::metrics::metrics().render(&app.db);
+    for expected in [
+        "melodico_transcode_slots_in_use 0",
+        "melodico_transcode_waiting 0",
+        r#"melodico_transcode_processes_active{profile="mp3_320"} 0"#,
+    ] {
+        assert!(metrics.lines().any(|line| line == expected), "{expected}");
+    }
+    let count = |prefix: &str| {
+        metrics
+            .lines()
+            .filter(|line| line.starts_with(prefix))
+            .map(|line| line.rsplit_once(' ').unwrap().1.parse::<u64>().unwrap())
+            .sum::<u64>()
+    };
+    let started = count("melodico_transcode_admissions_total{result=\"admitted\"}");
+    assert!(started >= 2);
+    assert_eq!(count("melodico_transcode_processes_total{"), started);
+    assert_eq!(count("melodico_transcode_process_seconds_count{"), started);
+    assert!(count("melodico_transcode_first_output_seconds_count{") >= 2);
+    assert_eq!(
+        count("melodico_transcode_processes_total{profile=\"mp3_320\",result=\"exit_error\"}"),
+        0
+    );
     app.stop().await;
 }

@@ -19,6 +19,7 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use axum::http::header::RETRY_AFTER;
 use axum::response::{IntoResponse, Response};
+use melodico_core::metrics::{RateLimit, metrics};
 use tokio::time::Instant;
 use tracing::warn;
 
@@ -145,6 +146,11 @@ impl Limits {
     ) -> Result<(), Response> {
         match self.check(ip, username) {
             Verdict::Refuse(retry) => {
+                metrics().rate_limited(match what {
+                    "sign-in" => RateLimit::Login,
+                    "setup" => RateLimit::Other,
+                    _ => RateLimit::Api,
+                });
                 warn!(
                     username = ?username,
                     client_ip = %ip,

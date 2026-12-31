@@ -7,6 +7,7 @@ use axum::{
     http::StatusCode,
 };
 use melodico_core::audiobooks::bookmarks::{self, AudiobookBookmark, RecentAudiobookBookmark};
+use melodico_core::metrics::{bookmarks::Operation, delivery::Api, metrics};
 use serde::Deserialize;
 
 #[derive(Deserialize, utoipa::ToSchema)]
@@ -33,7 +34,15 @@ pub(crate) async fn recent(
     State(state): State<AppState>,
     viewer: CurrentUser,
 ) -> Result<Json<Vec<RecentAudiobookBookmark>>, ApiError> {
-    Ok(Json(bookmarks::recent(&state.db, viewer.user_id).await?))
+    Ok(Json(
+        metrics()
+            .observe_bookmark(
+                Api::Rest,
+                Operation::Read,
+                bookmarks::recent(&state.db, viewer.user_id),
+            )
+            .await?,
+    ))
 }
 
 /// Personal bookmarks in playback order.
@@ -47,7 +56,15 @@ pub(crate) async fn list(
     viewer: CurrentUser,
     Path(id): Path<i64>,
 ) -> Result<Json<Vec<AudiobookBookmark>>, ApiError> {
-    Ok(Json(bookmarks::list(&state.db, viewer.user_id, id).await?))
+    Ok(Json(
+        metrics()
+            .observe_bookmark(
+                Api::Rest,
+                Operation::Read,
+                bookmarks::list(&state.db, viewer.user_id, id),
+            )
+            .await?,
+    ))
 }
 
 /// Bookmark a book position without changing progress.
@@ -62,14 +79,19 @@ pub(crate) async fn create(
     Path(id): Path<i64>,
     Json(input): Json<NewAudiobookBookmark>,
 ) -> Result<(StatusCode, Json<AudiobookBookmark>), ApiError> {
-    let saved = bookmarks::create(
-        &state.db,
-        viewer.user_id,
-        id,
-        input.position_ms,
-        input.note.as_deref(),
-    )
-    .await?;
+    let saved = metrics()
+        .observe_bookmark(
+            Api::Rest,
+            Operation::Create,
+            bookmarks::create(
+                &state.db,
+                viewer.user_id,
+                id,
+                input.position_ms,
+                input.note.as_deref(),
+            ),
+        )
+        .await?;
     Ok((StatusCode::CREATED, Json(saved)))
 }
 
@@ -86,14 +108,19 @@ pub(crate) async fn edit(
     Json(input): Json<AudiobookNote>,
 ) -> Result<Json<AudiobookBookmark>, ApiError> {
     Ok(Json(
-        bookmarks::edit(
-            &state.db,
-            viewer.user_id,
-            id,
-            bookmark,
-            input.note.as_deref(),
-        )
-        .await?,
+        metrics()
+            .observe_bookmark(
+                Api::Rest,
+                Operation::Update,
+                bookmarks::edit(
+                    &state.db,
+                    viewer.user_id,
+                    id,
+                    bookmark,
+                    input.note.as_deref(),
+                ),
+            )
+            .await?,
     ))
 }
 
@@ -108,6 +135,12 @@ pub(crate) async fn delete(
     viewer: CurrentUser,
     Path((id, bookmark)): Path<(i64, i64)>,
 ) -> Result<StatusCode, ApiError> {
-    bookmarks::delete(&state.db, viewer.user_id, id, bookmark).await?;
+    metrics()
+        .observe_bookmark(
+            Api::Rest,
+            Operation::Delete,
+            bookmarks::delete(&state.db, viewer.user_id, id, bookmark),
+        )
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }

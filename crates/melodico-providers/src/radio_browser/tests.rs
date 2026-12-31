@@ -90,6 +90,9 @@ async fn a_server_that_does_not_answer_passes_the_request_to_the_next() {
         "the silent server timed out"
     );
     assert_eq!(failures.load(Ordering::SeqCst), 1);
+    let (_dir, db) = melodico_core::db::testing::temp_db().await;
+    let text = melodico_core::metrics::metrics().render(&db);
+    assert!(text.contains(r#"provider_retries_total{service="radio_browser",reason="timeout"}"#));
     // The next request goes straight to the server that answered.
     stations(&client).await.unwrap();
     assert_eq!(failures.load(Ordering::SeqCst), 1);

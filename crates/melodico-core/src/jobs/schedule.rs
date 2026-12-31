@@ -275,6 +275,11 @@ async fn read(db: &Db, plan: &Plan) -> Schedule {
 /// the last one is older than a day, then a check every [`TICK`], which starts nothing unless
 /// `config.scheduled`.
 pub async fn run(jobs: Jobs, stop: CancellationToken, config: config::Jobs, restored: bool) {
+    for plan in &PLANS {
+        if jobs.0.kinds.contains_key(plan.kind) {
+            crate::metrics::metrics().scheduled(plan.kind, config.scheduled);
+        }
+    }
     let now = ZonedDateTime::now();
     let mut scheduler = Scheduler {
         jobs,

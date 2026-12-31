@@ -7,6 +7,8 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use melodico_core::app_keys::{self, Refused, Use};
+use melodico_core::metrics::RateLimit;
+use melodico_core::metrics::{AuthChannel, AuthResult, metrics};
 use tracing::warn;
 
 pub use melodico_core::app_keys::{Credentials, Verified};
@@ -35,6 +37,26 @@ pub enum AuthError {
 /// not lock out the other apps at its address. A key of 24 letters and digits cannot be guessed, so
 /// right credentials always pass.
 pub async fn authenticate(
+    state: &AppState,
+    credentials: Credentials<'_>,
+    ip: IpAddr,
+    client: Option<&str>,
+) -> Result<Verified, AuthError> {
+    let verified = verify(state, credentials, ip, client).await;
+    let result = match &verified {
+        Ok(_) => AuthResult::Ok,
+        Err(AuthError::Wrong | AuthError::Forbidden) => AuthResult::Denied,
+        Err(AuthError::TooManyAttempts(_)) => {
+            metrics().rate_limited(RateLimit::App);
+            AuthResult::Limited
+        }
+        Err(AuthError::Internal) => AuthResult::Error,
+    };
+    metrics().authentication(AuthChannel::App, result);
+    verified
+}
+
+async fn verify(
     state: &AppState,
     credentials: Credentials<'_>,
     ip: IpAddr,

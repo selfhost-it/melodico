@@ -30,7 +30,7 @@ pub(super) async fn sign_in(
                 retry_after: Some(retry),
                 ..Error::new(Code::Generic, "too many failed attempts: try again later")
             },
-            AuthError::Internal => Error::new(Code::Generic, "internal error"),
+            AuthError::Internal => Error::internal_error(),
         })
 }
 

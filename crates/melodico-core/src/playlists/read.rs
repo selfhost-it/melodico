@@ -1,5 +1,6 @@
 //! The playlists a user sees: their own and those shared by others.
 
+use crate::metrics::Sql;
 use std::collections::{HashMap, HashSet};
 
 use futures_util::stream::FuturesUnordered;
@@ -122,14 +123,17 @@ async fn summaries(
     user: i64,
     id: Option<i64>,
 ) -> Result<Vec<Summary>, Error> {
-    let rows = summary_query!(
-        "FROM playlists AS p JOIN users AS u ON u.id = p.owner_id
+    let rows = Sql::Playlist
+        .query(
+            summary_query!(
+                "FROM playlists AS p JOIN users AS u ON u.id = p.owner_id
            WHERE (p.owner_id = ?1 OR p.shared = 1) AND (?2 IS NULL OR p.id = ?2)",
-        user,
-        id
-    )
-    .fetch_all(conn)
-    .await?;
+                user,
+                id
+            )
+            .fetch_all(conn),
+        )
+        .await?;
     Ok(rows)
 }
 
@@ -261,6 +265,7 @@ pub async fn page(
     offset: Option<i64>,
     count: i64,
 ) -> Result<Playlist, Error> {
+    let _operation = Sql::Playlist.operation();
     // Counts, entry states and playable tracks must agree even if the scanner commits mid-read.
     let mut tx = db.read().begin().await?;
     let summary = summary(&mut tx, user, id).await?;

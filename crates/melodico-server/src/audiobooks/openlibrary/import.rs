@@ -16,6 +16,7 @@ use melodico_core::{
         import::{self, CoverChoice, Mode, Plan},
     },
     events::Audience,
+    metrics::providers::{CoverChoice as Artwork, metadata_import},
 };
 use melodico_providers::openlibrary::Fetch;
 use melodico_scanner::{book_sync, credits};
@@ -57,6 +58,15 @@ pub(crate) async fn import(
     viewer: CurrentUser,
     Path(id): Path<i64>,
     Json(req): Json<ImportRequest>,
+) -> Result<Json<Imported>, ApiError> {
+    metadata_import(apply(state, viewer, id, req)).await
+}
+
+async fn apply(
+    state: AppState,
+    viewer: CurrentUser,
+    id: i64,
+    req: ImportRequest,
 ) -> Result<Json<Imported>, ApiError> {
     import::file_values(&state.db, id).await?;
     let archive = &state.openlibrary;
@@ -108,6 +118,14 @@ pub(crate) async fn import(
     .await?
     .ok_or_else(denied)?;
     let cover_failed = matches!(plan.cover, CoverChoice::Unavailable);
+    match plan.cover {
+        _ if !req.use_cover => Artwork::Skipped,
+        CoverChoice::NoOffer => Artwork::NoOffer,
+        CoverChoice::Files => Artwork::Skipped,
+        CoverChoice::Unavailable => Artwork::Failed,
+        CoverChoice::Imported(_) => Artwork::Imported,
+    }
+    .record();
     state.events.publish(
         "library.changed",
         Audience::All,

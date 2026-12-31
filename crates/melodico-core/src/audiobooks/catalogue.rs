@@ -1,4 +1,5 @@
 //! One card projection for the list and the detail, with shared filters for page and count.
+use crate::metrics::Sql;
 use sqlx::{QueryBuilder, Row, Sqlite, SqliteConnection, sqlite::SqliteRow};
 
 use super::{
@@ -133,10 +134,14 @@ pub async fn list(db: &Db, user: i64, query: &AudiobookQuery) -> Result<Audioboo
     if !(1..=200).contains(&limit) {
         return Err(Error::Invalid("limit must be between 1 and 200"));
     }
+    let _operation = Sql::Books.operation();
     let mut tx = db.read().begin().await?;
-    let total = select(QueryBuilder::new("SELECT count(*)"), user, query)
-        .build_query_scalar()
-        .fetch_one(&mut *tx)
+    let total = Sql::Books
+        .query(
+            select(QueryBuilder::new("SELECT count(*)"), user, query)
+                .build_query_scalar()
+                .fetch_one(&mut *tx),
+        )
         .await?;
     let mut sql = select(cards(user), user, query);
     sql.push(" ORDER BY ")
@@ -158,7 +163,7 @@ pub async fn list(db: &Db, user: i64, query: &AudiobookQuery) -> Result<Audioboo
         .push_bind(i64::from(limit))
         .push(" OFFSET ")
         .push_bind(i64::from(query.offset.unwrap_or_default()));
-    let rows = sql.build().fetch_all(&mut *tx).await?;
+    let rows = Sql::Books.query(sql.build().fetch_all(&mut *tx)).await?;
     let items = rows.iter().map(book).collect::<Result<_, _>>()?;
     Ok(AudiobookPage { items, total })
 }

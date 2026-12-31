@@ -135,6 +135,10 @@ async fn an_app_plays_its_stations_from_signed_addresses_until_the_key_is_revoke
         .unwrap();
     assert_eq!(revoked.status(), 204);
     assert_eq!(status(&url).await, 403);
+    let text = melodico_core::metrics::metrics().render(&app.db);
+    assert!(text.contains(r#"radio_opens_total{api="subsonic",result="ok"}"#));
+    assert!(text.contains(r#"radio_opens_total{api="subsonic",result="denied"}"#));
+    assert!(!text.contains(sig));
     app.stop().await;
 }
 

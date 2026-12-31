@@ -104,7 +104,10 @@ data_dir = "/var/lib/melodico"
 # [jobs]
 # scheduled = true
 
-# Prometheus metrics, apart from the main port.
+# Optional unauthenticated Prometheus listener. Keep it private.
+# MELODICO_METRICS__ENABLED=true or false overrides enabled on restart.
+# An empty variable leaves this file in effect. Container loopback is local
+# to its network namespace. See docs/metrics.md for scrape checks.
 # [metrics]
 # enabled = false
 # listen = "127.0.0.1:9747"

@@ -1,8 +1,14 @@
 //! Book positions are absolute. Keep them across rescans, even when chapter rows are rebuilt.
 //! A book that lost files can end before a saved position: every reader limits it to the
 //! duration, and the row keeps it for when the files come back.
+use crate::metrics::Sql;
+use crate::metrics::{
+    book_progress::{Operation, Outcome},
+    metrics,
+};
 use serde::Serialize;
 use sqlx::SqliteConnection;
+use std::time::Instant;
 
 use crate::{db::Db, library::Error};
 
@@ -91,7 +97,12 @@ pub struct AudiobookFilePosition {
 }
 
 /// The point in the book as it is now: `position_ms` as sent if the file is gone, or ends sooner.
-async fn place(conn: &mut SqliteConnection, id: i64, at: &AudiobookPosition) -> Result<i64, Error> {
+async fn place(
+    conn: &mut SqliteConnection,
+    id: i64,
+    at: &AudiobookPosition,
+    outcome: &mut Outcome,
+) -> Result<i64, Error> {
     let Some(file) = &at.file else {
         return Ok(at.position_ms);
     };
@@ -105,7 +116,10 @@ async fn place(conn: &mut SqliteConnection, id: i64, at: &AudiobookPosition) -> 
     .bind(file.position_ms)
     .fetch_optional(conn)
     .await?;
-    Ok(place.unwrap_or(at.position_ms))
+    Ok(place.unwrap_or_else(|| {
+        *outcome = Outcome::FileFallback;
+        at.position_ms
+    }))
 }
 
 /// None for an automatic save that comes after a change made on another device.
@@ -116,6 +130,34 @@ pub async fn save(
     at: &AudiobookPosition,
     auto_finish: bool,
 ) -> Result<Option<AudiobookProgress>, Error> {
+    let start = Instant::now();
+    let mut op = if at.order.as_ref().is_some_and(|order| order.automatic) {
+        Operation::Auto
+    } else {
+        Operation::Explicit
+    };
+    let mut outcome = Outcome::Accepted;
+    let result = save_ordered(db, user, id, at, auto_finish, &mut outcome).await;
+    if result.is_err() && !matches!(outcome, Outcome::Stale) {
+        outcome = Outcome::from_result(&result);
+    } else if matches!(outcome, Outcome::Accepted)
+        && matches!(&result,Ok(Some(saved)) if saved.finished)
+    {
+        op = Operation::Finish;
+    }
+    metrics().book_progress(op, outcome, start.elapsed());
+    result
+}
+
+async fn save_ordered(
+    db: &Db,
+    user: i64,
+    id: i64,
+    at: &AudiobookPosition,
+    auto_finish: bool,
+    outcome: &mut Outcome,
+) -> Result<Option<AudiobookProgress>, Error> {
+    let _operation = Sql::Progress.operation();
     // Under the writer lock, so neither another save nor a scan comes in between.
     let mut tx = db.begin_write().await?;
     // The user can always resume or rewind on any device.
@@ -130,6 +172,7 @@ pub async fn save(
         .await?;
         // A page that wakes up, or plays on, does not take the book back from the last device used.
         if order.automatic && pages.first().is_some_and(|last| last.0 != order.client_id) {
+            *outcome = Outcome::OtherDevice;
             return Ok(None);
         }
         // A final keepalive request may reach the server before an earlier periodic save.
@@ -149,10 +192,11 @@ pub async fn save(
             .fetch_optional(&mut *tx)
             .await?;
             tx.commit().await?;
+            *outcome = Outcome::Stale;
             return saved.map(Some).ok_or(Error::NotFound);
         }
     }
-    let position = place(&mut tx, id, at).await?;
+    let position = place(&mut tx, id, at, outcome).await?;
     let result = write(&mut tx, user, id, position, auto_finish).await?;
     changed_by(&mut tx, user, id, at.order.as_ref().unwrap_or(&NO_PAGE)).await?;
     tx.commit().await?;
@@ -198,8 +242,10 @@ pub(super) async fn write(
     let (idx, finished) = locate(conn, id, position, auto_finish).await?;
     // A replacement gets a fresh rowid so 'recent' orders even writes within one second.
     // A position in missing files reads as the end of the book: a save of that end keeps it.
-    Ok(sqlx::query_as(
-        "INSERT OR REPLACE INTO audiobook_progress
+    Ok(Sql::Progress
+        .query(
+            sqlx::query_as(
+                "INSERT OR REPLACE INTO audiobook_progress
         (user_id,book_id,chapter_idx,position_ms,finished,started_at)
         VALUES(?1,?2,?3,max(?4,coalesce((SELECT p.position_ms FROM audiobook_progress p
             JOIN audiobooks b ON b.id=p.book_id
@@ -209,14 +255,15 @@ pub(super) async fn write(
         RETURNING chapter_idx,
             min(position_ms,(SELECT duration_ms FROM audiobooks WHERE id=book_id)) AS position_ms,
             started_at,updated_at,finished",
-    )
-    .bind(user)
-    .bind(id)
-    .bind(idx)
-    .bind(position)
-    .bind(finished)
-    .fetch_one(conn)
-    .await?)
+            )
+            .bind(user)
+            .bind(id)
+            .bind(idx)
+            .bind(position)
+            .bind(finished)
+            .fetch_one(conn),
+        )
+        .await?)
 }
 
 /// Leave save order intact so an older retry cannot undo the reset, nor can a page still playing.

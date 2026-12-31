@@ -18,6 +18,7 @@ use tokio_util::task::TaskTracker;
 
 use crate::db::Db;
 use crate::events::Events;
+use crate::metrics::metrics;
 
 /// The error of the jobs that a stop of the server interrupted.
 pub const INTERRUPTED: &str = "interrupted by a restart";
@@ -130,10 +131,12 @@ impl Jobs {
                 "jobs interrupted by the restart are failed"
             );
         }
+        let kinds: HashMap<_, _> = kinds.into_iter().collect();
+        metrics().job_history(&db, kinds.keys().copied()).await;
         Ok(Self(Arc::new(Inner {
             db,
             events,
-            kinds: kinds.into_iter().collect(),
+            kinds,
             running: Mutex::default(),
             tasks: TaskTracker::new(),
             shutdown: CancellationToken::new(),
@@ -163,6 +166,7 @@ impl Jobs {
         prepare: Option<Prepare>,
     ) -> Result<i64, StartError> {
         let Some((&kind, work)) = self.0.kinds.get_key_value(kind) else {
+            metrics().job_rejected(kind, "disabled");
             return Err(StartError::Unknown);
         };
         let mut running = self.0.running.lock().await;
@@ -174,10 +178,22 @@ impl Jobs {
             _ => kind,
         };
         if let Some(job) = running.get(kind).or_else(|| running.get(conflicts)) {
+            metrics().job_rejected(
+                kind,
+                if running.contains_key(kind) {
+                    "duplicate"
+                } else {
+                    "busy"
+                },
+            );
             return Err(StartError::AlreadyRunning(job.id));
         }
+        let origin = trigger;
         let trigger = trigger.to_string();
-        let fail = |e: sqlx::Error| StartError::Db(e.to_string());
+        let fail = |e: sqlx::Error| {
+            metrics().job_rejected(kind, "other");
+            StartError::Db(e.to_string())
+        };
         let mut tx = self.0.db.begin_write().await.map_err(fail)?;
         let id = sqlx::query_scalar!(
             "INSERT INTO jobs (kind, state, started_at, triggered_by)
@@ -191,6 +207,7 @@ impl Jobs {
         if let Some(prepare) = prepare
             && !prepare(&mut tx, id).await.map_err(fail)?
         {
+            metrics().job_rejected(kind, "other");
             return Err(StartError::Unknown);
         }
         tx.commit().await.map_err(fail)?;
@@ -207,6 +224,7 @@ impl Jobs {
             kind,
             id,
             (cancel, params),
+            origin,
             work.clone(),
         ));
         Ok(id)

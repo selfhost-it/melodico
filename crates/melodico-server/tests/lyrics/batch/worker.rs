@@ -193,6 +193,10 @@ async fn stop_during_retry_after_then_resume_even_after_restart_and_skip_complet
     assert!(started.elapsed() >= Duration::from_secs(3));
     assert_eq!(job["counters"]["missing"], 1);
     assert_eq!(job["counters"]["plain"], 1);
+    let text = melodico_core::metrics::metrics().render(&app.db);
+    assert!(text.contains(r#"enrichment_items_total{kind="lyrics",result="empty"}"#));
+    assert!(text.contains(r#"enrichment_items_total{kind="lyrics",result="ok"}"#));
+    assert!(text.contains(r#"provider_throttle_seconds_count{service="lrclib"}"#));
     assert!(!app.music_dir().join(AUDIO).with_file_name("5.txt").exists());
     app.stop().await;
 }

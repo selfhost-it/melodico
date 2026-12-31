@@ -1,5 +1,7 @@
 //! Image generation with the Images API of `OpenAI`.
 
+use melodico_core::ai::Provider;
+use melodico_core::metrics::providers::{Call, Operation};
 use reqwest::Client;
 use serde_json::json;
 
@@ -36,29 +38,38 @@ impl OpenAiImages {
             body["response_format"] = "b64_json".into();
         }
         let post = self.http.post(format!("{}/images/generations", self.api));
-        let answer = http::send(self.auth.apply(post).timeout(request.timeout).json(&body)).await?;
-        let data = answer["data"][0]["b64_json"]
-            .as_str()
-            .ok_or_else(|| unexpected("image"))?;
-        Image::from_base64(data)
+        http::send(
+            &mut Call::new(Operation::OpenAiImage),
+            self.auth.apply(post).timeout(request.timeout).json(&body),
+            |answer| {
+                let data = answer["data"][0]["b64_json"]
+                    .as_str()
+                    .ok_or_else(|| unexpected("image"))?;
+                Image::from_base64(data)
+            },
+        )
+        .await
     }
 
     async fn list_models(&self) -> Result<Vec<String>, AiError> {
-        let answer = http::send(
+        http::send(
+            &mut Call::new(Operation::Models(Provider::OpenAi)),
             self.auth
                 .apply(self.http.get(format!("{}/models", self.api))),
+            |answer| {
+                let mut ids: Vec<String> = answer["data"]
+                    .as_array()
+                    .ok_or_else(|| unexpected("list of models"))?
+                    .iter()
+                    .filter_map(|m| m["id"].as_str())
+                    .filter(|id| id.starts_with("gpt-image") || id.starts_with("dall-e"))
+                    .map(str::to_owned)
+                    .collect();
+                ids.sort();
+                Ok(ids)
+            },
         )
-        .await?;
-        let mut ids: Vec<String> = answer["data"]
-            .as_array()
-            .ok_or_else(|| unexpected("list of models"))?
-            .iter()
-            .filter_map(|m| m["id"].as_str())
-            .filter(|id| id.starts_with("gpt-image") || id.starts_with("dall-e"))
-            .map(str::to_owned)
-            .collect();
-        ids.sort();
-        Ok(ids)
+        .await
     }
 }
 

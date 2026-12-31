@@ -52,8 +52,15 @@ The browser of a user who signs in with OIDC also visits the identity provider: 
   (`data_dir/melodico.db`) and in `data_dir`. Your music files are only read.
 - The logs go to stderr (the journal with systemd), never elsewhere. They never hold a password, a key or
   the query of a request, where Subsonic apps send their credentials.
-- Prometheus metrics are off by default; when on, they listen on a port of their own
-  ([metrics.md](metrics.md)).
+- [Prometheus metrics](metrics.md) are off by default. When enabled, a collector
+  can read aggregate technical data on a separate port without signing in.
+  Limit access to a private network. The server uses route templates and
+  fixed categories. Labels exclude usernames, client addresses, titles,
+  station URLs, bookmark text, SQL, AI prompts and credentials. Counts and
+  times can still reveal activity in a small installation. Protect reports
+  and choose retention with that in mind. The browser sends no additional
+  playback telemetry. Disabling the listener leaves past collector data
+  under the collector operator's control.
 - Only an admin can export user data. The JSON file includes all users ([export.md](export.md)).
 
 ## Listening history

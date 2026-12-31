@@ -25,6 +25,7 @@ async fn evicts_oldest_and_expires() {
             Answer {
                 body: i.into(),
                 path: String::new(),
+                outcome: Outcome::Invalid,
             },
         );
     }

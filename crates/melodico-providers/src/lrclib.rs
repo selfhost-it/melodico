@@ -1,6 +1,7 @@
 //! Exact lookup by the local file's tags. Requests share one server-wide rate limit.
 use std::time::{Duration, SystemTime};
 
+use melodico_core::metrics::providers::{Call, Operation, Outcome};
 use reqwest::{StatusCode, header::RETRY_AFTER};
 use serde::Deserialize;
 use tokio::{sync::Mutex, time::Instant};
@@ -88,6 +89,20 @@ impl Lrclib {
         album: Option<&str>,
         seconds: i64,
     ) -> Result<Option<Record>, Unavailable> {
+        let mut call = Call::new(Operation::Lyrics);
+        self.lookup_attempt(artist, title, album, seconds, &mut call)
+            .await
+    }
+
+    /// A batch reuses one observation across automatic retries of one item.
+    pub async fn lookup_attempt(
+        &self,
+        artist: &str,
+        title: &str,
+        album: Option<&str>,
+        seconds: i64,
+        call: &mut Call,
+    ) -> Result<Option<Record>, Unavailable> {
         let mut url = self.endpoint.clone();
         {
             let mut query = url.query_pairs_mut();
@@ -101,19 +116,31 @@ impl Lrclib {
                 query.append_pair("duration", &seconds.to_string());
             }
         }
+        let wait = Operation::Lyrics.throttle();
         let mut next = self.next.lock().await;
         if *next > Instant::now() + INTERVAL {
             return Err(Unavailable::Retry(*next));
         }
         tokio::time::sleep_until(*next).await;
         *next = Instant::now() + INTERVAL;
+        drop(wait);
+        call.start();
         let mut response = self
             .http
             .get(url)
             .send()
             .await
+            .inspect_err(|e| crate::network(call, e))
             .map_err(|_| Unavailable::Temporary)?;
-        match response.status() {
+        let status = response.status();
+        if status != StatusCode::OK {
+            call.end(match status {
+                StatusCode::NOT_FOUND => Outcome::Empty,
+                code if code.is_success() => Outcome::Invalid,
+                code => Outcome::http(code.as_u16()),
+            });
+        }
+        match status {
             StatusCode::NOT_FOUND => return Ok(None),
             status
                 if status == StatusCode::TOO_MANY_REQUESTS
@@ -133,13 +160,21 @@ impl Lrclib {
             _ => return Err(Unavailable::Temporary),
         }
         let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| Unavailable::Temporary)? {
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .inspect_err(|e| crate::network(call, e))
+            .map_err(|_| Unavailable::Temporary)?
+        {
             if chunk.len() > MAX_BYTES - bytes.len() {
+                call.end(Outcome::Invalid);
                 return Err(Unavailable::Temporary);
             }
             bytes.extend_from_slice(&chunk);
         }
         serde_json::from_slice(&bytes)
+            .inspect(|_| call.end(Outcome::Ok))
+            .inspect_err(|_| call.end(Outcome::Invalid))
             .map(Some)
             .map_err(|_| Unavailable::Temporary)
     }

@@ -18,7 +18,10 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use futures_util::Stream;
+use melodico_core::metrics::encoder::Encoding;
+use melodico_core::metrics::metrics;
 use tokio::sync::{AcquireError, Semaphore};
+use tokio_util::sync::CancellationToken;
 
 use source::Source;
 
@@ -161,6 +164,7 @@ impl Transcoder {
     }
 
     fn new(ffmpeg: &Path, max_concurrent: NonZeroUsize, wait: Duration, idle: Duration) -> Self {
+        metrics().playback_capacity(max_concurrent.get());
         Transcoder {
             ffmpeg: ffmpeg.to_path_buf(),
             slots: Arc::new(Semaphore::new(max_concurrent.get())),
@@ -201,15 +205,38 @@ impl Transcoder {
         profile: Profile,
         offset: f64,
     ) -> Result<impl Stream<Item = io::Result<Bytes>> + Send + 'static, Refused> {
+        self.playback(user, input, profile, offset, CancellationToken::new())
+            .await
+    }
+
+    /// Like [`Self::start_input`], with the server shutdown signal for distinguishing
+    /// a receiver closed by shutdown from a regular disconnection.
+    pub async fn playback(
+        &self,
+        user: i64,
+        input: Input<'_>,
+        profile: Profile,
+        offset: f64,
+        stopping: CancellationToken,
+    ) -> Result<impl Stream<Item = io::Result<Bytes>> + Send + 'static, Refused> {
         let mine = self.user_slots(user);
+        let mut admission = metrics().admission();
         let slots = async {
             let mine = mine.acquire_owned().await?;
+            admission.global();
             Ok::<_, AcquireError>([self.slots.clone().acquire_owned().await?, mine])
         };
-        let slots = tokio::time::timeout(self.wait, slots)
-            .await
-            .map_err(|_| Refused::Busy)?
-            .map_err(|_| Refused::Busy)?;
+        let Ok(Ok(slots)) = tokio::time::timeout(self.wait, slots).await else {
+            admission.busy();
+            return Err(Refused::Busy);
+        };
+        let slots = (slots, admission.admitted());
+        let encoding = match profile {
+            Profile::Mp3_128 => Encoding::Mp3_128,
+            Profile::Mp3_320 => Encoding::Mp3_320,
+            Profile::Opus128(_) => Encoding::Opus128,
+        };
+        let encoder = metrics().encoder(encoding, stopping);
         let (args, input) = match input {
             Input::Path(path) => {
                 let source = Source::Path(path.to_path_buf());
@@ -224,7 +251,7 @@ impl Transcoder {
             }
         };
         let limits = (self.idle, self.stalled);
-        process::run(&self.ffmpeg, args, input, slots, limits).map_err(Refused::Spawn)
+        process::run(&self.ffmpeg, args, input, slots, limits, encoder).map_err(Refused::Spawn)
     }
 
     /// The slots of `user`.

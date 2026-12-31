@@ -216,6 +216,9 @@ async fn an_import_shows_deezer_and_a_restore_gives_back_the_files() {
     )
     .await;
     assert_eq!(status, 200, "{imported}");
+    let text = melodico_core::metrics::metrics().render(&app.db);
+    assert!(text.contains(r#"enrichment_items_total{kind="metadata",result="ok"}"#));
+    assert!(text.contains(r#"enrichment_items_total{kind="cover",result="ok"}"#));
     assert_eq!(
         imported,
         json!({"deezer_album_id": 2, "title": "Night Lines (Remastered)", "cover": true, "tracks": 2})

@@ -19,6 +19,7 @@ use std::time::Instant;
 use melodico_core::db::Db;
 use melodico_core::events::{Audience, Events};
 use melodico_core::jobs::Job;
+use melodico_core::metrics::LibraryKind::Audiobook;
 
 use crate::{Scope, changes::is_under, covers, guard, portable::Document, walk, write};
 use cache::Cache;
@@ -71,7 +72,11 @@ fn read(
     mut cache: Cache,
     cancelled: impl Fn() -> bool,
 ) -> Catalog {
-    let walk = walk::walk_audiobooks(root, scope);
+    let walk = {
+        let _walk = Audiobook.phase("walk");
+        walk::walk_audiobooks(root, scope)
+    };
+    let _read = Audiobook.phase("read");
     let mut groups = BTreeMap::<String, Vec<String>>::new();
     let mut catalog = Catalog {
         files: walk.files.len(),
@@ -101,6 +106,7 @@ fn read(
                 Ok(pair) => pair,
                 Err(error) => {
                     tracing::warn!(%error, "audiobook scan could not read a book");
+                    Audiobook.files("failed", 1);
                     catalog.failures.insert(folder);
                     continue 'books;
                 }
@@ -211,6 +217,44 @@ async fn documents(
     .map_err(|e| e.to_string())
 }
 
+fn observe_root(catalog: &Catalog, scope: &Scope) -> usize {
+    let observed_files = if scope.is_full() || catalog.empty_root {
+        catalog.files
+    } else {
+        catalog.files.max(1)
+    };
+    Audiobook.access(if !catalog.root_readable {
+        "unavailable"
+    } else if observed_files == 0 {
+        "empty"
+    } else if !catalog.unreadable.is_empty() {
+        "partial"
+    } else {
+        "accessible"
+    });
+    observed_files
+}
+
+async fn discover(
+    db: &Db,
+    root: Arc<Path>,
+    ffprobe: Arc<Path>,
+    scope: &Scope,
+    job: &Job,
+) -> Result<Catalog, String> {
+    let stop = job.token();
+    let walked = scope.clone();
+    let mut cache = Cache::load(db, scope).await.map_err(|e| e.to_string())?;
+    tokio::task::spawn_blocking(move || {
+        probe_available(&ffprobe, &mut cache)?;
+        Ok::<_, String>(read(&root, &ffprobe, &walked, cache, || {
+            stop.is_cancelled()
+        }))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 pub(super) async fn scan(
     db: &Db,
     events: &Events,
@@ -220,27 +264,18 @@ pub(super) async fn scan(
     allow_confirmation: bool,
     job: &Job,
 ) -> Result<(), String> {
+    let timer = Audiobook.scan(scope.is_full());
     let approved = guard::Root::Audiobooks.approved(db, job).await?;
     let start = Instant::now();
     let media = root.clone();
-    let root = root.clone();
-    let ffprobe = ffprobe.clone();
-    let stop = job.token();
-    let walked = scope.clone();
-    let mut cache = Cache::load(db, scope).await.map_err(|e| e.to_string())?;
-    let catalog = tokio::task::spawn_blocking(move || {
-        probe_available(&ffprobe, &mut cache)?;
-        Ok::<_, String>(read(&root, &ffprobe, &walked, cache, || {
-            stop.is_cancelled()
-        }))
-    })
-    .await
-    .map_err(|error| error.to_string())??;
+    let catalog = discover(db, root.clone(), ffprobe.clone(), scope, job).await?;
     if job.is_cancelled() {
+        timer.finish("cancelled");
         return Ok(());
     }
+    let observed_files = observe_root(&catalog, scope);
     let read_us = start.elapsed().as_micros();
-    let _guard = crate::book_sync::GATE.lock().await;
+    let gate = crate::book_sync::GATE.lock().await;
     // The gate stabilizes recording identities while we match moved books and
     // verify their preferred images, leaving the database writer available.
     let old = {
@@ -252,6 +287,7 @@ pub(super) async fn scan(
     let match_us = matching.elapsed().as_micros();
     let (catalog, documents) = documents(db, catalog, media.clone(), &plan.matches).await?;
     let mut tx = db.begin_write().await.map_err(|error| error.to_string())?;
+    let write = Audiobook.phase("write");
     let writer = Instant::now();
     let before = change_count(&mut tx).await;
     let confirmed = allow_confirmation
@@ -260,11 +296,7 @@ pub(super) async fn scan(
             .map_err(|error| error.to_string())?;
     if let Some(refusal) = guard::check(
         catalog.root_readable,
-        if scope.is_full() || catalog.empty_root {
-            catalog.files
-        } else {
-            catalog.files.max(1)
-        },
+        observed_files,
         plan.missing,
         plan.present,
     ) && (!catalog.root_readable
@@ -275,6 +307,8 @@ pub(super) async fn scan(
         // A full scan consumes its confirmation even when the root cannot be read.
         // No catalog rows have been written yet.
         tx.commit().await.map_err(|error| error.to_string())?;
+        Audiobook.stopped(refusal.reason.label());
+        timer.finish("guard");
         guard::Root::Audiobooks.record(db, job, refusal).await?;
         events.publish("audiobooks.unmounted", Audience::Admins, &refusal);
         return Err("the audiobook folder seems empty or not mounted".to_owned());
@@ -290,6 +324,7 @@ pub(super) async fn scan(
     let mut queue = vec![];
     for ((matched, book), doc) in plan.matches.into_iter().zip(catalog.books).zip(documents) {
         if job.is_cancelled() {
+            timer.finish("cancelled");
             return Ok(());
         }
         portable::save(&mut tx, matched, book, doc, &now, &mut queue)
@@ -297,6 +332,7 @@ pub(super) async fn scan(
             .map_err(|error| error.to_string())?;
     }
     if job.is_cancelled() {
+        timer.finish("cancelled");
         return Ok(());
     }
     if scope.is_full() {
@@ -306,13 +342,20 @@ pub(super) async fn scan(
     }
     let changes = change_count(&mut tx).await - before;
     tx.commit().await.map_err(|error| error.to_string())?;
+    drop(write);
+    Audiobook.files("missing", plan.missing);
+    let publish = Audiobook.phase("publish");
     for id in queue {
         let _settings = db.transfer_gate.lock().await;
         crate::book_sync::flush(db, &media, id)
             .await
             .map_err(|e| e.to_string())?;
     }
+    drop(gate);
+    drop(publish);
+    timer.finish("ok");
     tracing::debug!(%read_us, %match_us, writer_us = %writer.elapsed().as_micros(), changes, "audiobook scan");
+    Audiobook.published(db).await;
     Ok(())
 }
 

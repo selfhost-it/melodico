@@ -10,6 +10,7 @@ use axum::http::header::{COOKIE, SET_COOKIE};
 use axum::http::{HeaderMap, HeaderValue};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use melodico_core::metrics::{AuthChannel, AuthResult, metrics};
 use melodico_core::sessions;
 use tokio_util::sync::CancellationToken;
 
@@ -91,7 +92,14 @@ pub(crate) async fn authenticate(
     };
     let id = sessions::id_of(&token);
     let now = now();
-    let active = match sessions::active(&state.db, &id, now).await {
+    let active = sessions::active(&state.db, &id, now).await;
+    let result = match &active {
+        Ok(Some(_)) => AuthResult::Ok,
+        Ok(None) => AuthResult::Denied,
+        Err(_) => AuthResult::Error,
+    };
+    metrics().authentication(AuthChannel::Session, result);
+    let active = match active {
         Ok(Some(active)) => active,
         Ok(None) => return next.run(request).await,
         Err(e) => return ApiError::internal(e).into_response(),

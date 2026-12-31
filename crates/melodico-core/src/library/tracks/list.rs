@@ -1,5 +1,6 @@
 //! The list of the Tracks page: every column sorts, with the filters of the page.
 
+use crate::metrics::Sql;
 use serde::{Deserialize, Serialize};
 use sqlx::QueryBuilder;
 use sqlx::Sqlite;
@@ -178,11 +179,17 @@ pub async fn count(db: &Db, user: i64, query: &TrackQuery) -> Result<i64, Error>
     }
     q.push(" WHERE t.missing_since IS NULL");
     filter(&mut q, query);
-    Ok(q.build_query_scalar().fetch_one(db.read()).await?)
+    Ok(Sql::Tracks
+        .query(
+            q.build_query_scalar()
+                .fetch_one(&mut *db.read().acquire().await?),
+        )
+        .await?)
 }
 
 /// A page of the tracks of `query`, for `user`; with `random`, a draw from all of them.
 pub async fn list(db: &Db, user: i64, query: &TrackQuery) -> Result<Page<Track>, Error> {
+    let _operation = Sql::Tracks.operation();
     let order = query.sort.order(query.order);
     let after = query
         .cursor
@@ -210,10 +217,13 @@ pub async fn list(db: &Db, user: i64, query: &TrackQuery) -> Result<Page<Track>,
         order.push_sort(&mut q, "t.id", limit);
     }
     q.push("))");
-    let (total, page) = tokio::try_join!(
-        count(db, user, query),
-        order.page::<Track>(db, q, "t.id", limit, 0),
-    )?;
+    let (total, page) = tokio::try_join!(count(db, user, query), async {
+        order.push_sort(&mut q, "t.id", limit);
+        let rows = Sql::Tracks
+            .query(q.build().fetch_all(&mut *db.read().acquire().await?))
+            .await?;
+        order.collect::<Track>(&rows, limit, 0)
+    },)?;
     let mut page = Page { total, ..page };
     if query.random {
         page.total = i64::try_from(page.items.len()).unwrap_or(i64::MAX);

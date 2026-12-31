@@ -11,78 +11,15 @@ mod review;
 #[path = "lyrics/switch.rs"]
 mod switch;
 
-use common::{Launch, TestApp, library};
-use melodico_core::settings;
+#[path = "lyrics/helpers.rs"]
+mod helpers;
+
+use common::TestApp;
+use helpers::{AUDIO, SONG, configure, expect_one, request, setup};
 use reqwest::Client;
 use serde_json::{Value, json};
 use std::fs;
-use std::path::PathBuf;
-use wiremock::matchers::{method, path, query_param};
-use wiremock::{Mock, MockServer, ResponseTemplate};
-
-const SONG: &str = "/api/tracks/1/lyrics";
-const AUDIO: &str = "Synthetic/Collection/01 Test.flac";
-
-async fn setup(server: &MockServer, mirror: Option<PathBuf>) -> (TestApp, i64, Client) {
-    let app = TestApp::launch(Launch {
-        lrclib: format!("{}/api/get", server.uri()).parse().unwrap(),
-        lyrics_dir: mirror,
-        ..Launch::default()
-    })
-    .await;
-    library::load(&app.db).await;
-    let audio = app.music_dir().join(AUDIO);
-    fs::create_dir_all(audio.parent().unwrap()).unwrap();
-    fs::write(&audio, b"synthetic").unwrap();
-    sqlx::query("UPDATE tracks SET path=?,file_tags=? WHERE id=1")
-        .bind(AUDIO)
-        .bind(json!({"title":"Test","artists":["Original"],"album":"Collection"}).to_string())
-        .execute(app.db.write())
-        .await
-        .unwrap();
-    let (id, client) = app.user("ada", "listener").await;
-    (app, id, client)
-}
-
-async fn configure(app: &TestApp, mode: &str, storage: &str) {
-    settings::save(
-        &app.db,
-        &[
-            ("lyrics.mode", json!(mode).to_string()),
-            ("storage.music.lyrics", json!(storage).to_string()),
-        ],
-    )
-    .await
-    .unwrap();
-}
-
-async fn request(app: &TestApp, client: &Client, method: &str) -> Value {
-    let req = match method {
-        "read" => client.get(app.url(SONG)),
-        "play" => client.post(app.url(&format!("{SONG}?trigger=play"))),
-        _ => client.post(app.url(SONG)),
-    };
-    let answer = req
-        .header("sec-fetch-site", "same-origin")
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(answer.status(), 200);
-    answer.json().await.unwrap()
-}
-
-async fn expect_one(server: &MockServer, response: ResponseTemplate) {
-    Mock::given(method("GET"))
-        .and(path("/api/get"))
-        .and(query_param("artist_name", "Original"))
-        .and(query_param("track_name", "Test"))
-        .and(query_param("album_name", "Collection"))
-        .and(query_param("duration", "540"))
-        .respond_with(response)
-        .expect(1)
-        .mount(server)
-        .await;
-}
+use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
 
 #[tokio::test]
 async fn first_play_looks_up_missing_lyrics_once_without_writing_to_the_album() {
@@ -203,6 +140,7 @@ async fn concurrent_listeners_share_a_lookup_and_local_edits_take_priority() {
         request(&app, &client, "play")
     );
     assert_eq!(a, b);
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
     assert_eq!(a["source"], "lrclib");
     assert_eq!(a["lines"], json!([{"start":2000,"value":"example"}]));
     let path = app.music_dir().join(AUDIO).with_extension("lrc");
@@ -294,6 +232,8 @@ async fn misses_and_instrumentals_are_cached_but_transient_errors_are_not() {
             assert_eq!(request(&app, &client, "fetch").await, answer);
         }
         if status == "missing" {
+            let text = melodico_core::metrics::metrics().render(&app.db);
+            assert!(text.contains(r#"cache_lookups_total{cache="lyrics",result="negative"}"#));
             let days: i64 =
                 sqlx::query_scalar("SELECT (retry_at-unixepoch()+60)/86400 FROM track_lyrics")
                     .fetch_one(app.db.read())

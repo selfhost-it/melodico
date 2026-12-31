@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
-use melodico_core::metrics::metrics;
+use melodico_core::metrics::{caches::image_evicted, metrics};
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
 /// Past the ceiling, images go until the cache is down to this share of it, so that the next
@@ -88,18 +88,23 @@ impl Cache {
     }
 
     /// The image `name`, if the cache has it; it counts as used now.
+    #[cfg(test)]
     pub(super) fn read(&self, name: &str) -> Option<Vec<u8>> {
+        self.load(name).ok()
+    }
+
+    pub(super) fn load(&self, name: &str) -> io::Result<Vec<u8>> {
         let path = self.dir.join(name);
         #[cfg(test)]
         self.reads.fetch_add(1, Ordering::Relaxed);
-        let mut file = File::open(&path).ok()?;
+        let mut file = File::open(&path)?;
         let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes).ok()?;
+        file.read_to_end(&mut bytes)?;
         // Touch the file we read, even if an eviction has since reused the name.
         if let Err(e) = file.set_modified(SystemTime::now()) {
             tracing::warn!(path = %path.display(), error = %e, "cannot touch a cached image");
         }
-        Some(bytes)
+        Ok(bytes)
     }
 
     /// Keeps `bytes` as the image `name`, then evicts past the ceiling. A failure is logged: the
@@ -161,7 +166,10 @@ impl Cache {
                 break;
             }
             match fs::remove_file(&path) {
-                Ok(()) => total -= bytes,
+                Ok(()) => {
+                    total -= bytes;
+                    image_evicted();
+                }
                 Err(e) => {
                     tracing::warn!(path = %path.display(), error = %e, "cannot evict an image");
                 }

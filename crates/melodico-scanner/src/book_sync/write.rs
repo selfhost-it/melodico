@@ -99,7 +99,7 @@ pub(crate) async fn cover(
                 return Ok(Some(hash));
             }
             let bytes = picture(&data, &reference, &hash)?;
-            publish::write(&root, &path, Target::Cover, &bytes, expected.as_deref()).map(Some)
+            publish::write(&root, &path, Target::BookCover, &bytes, expected.as_deref()).map(Some)
         } else {
             if let Some(hash) = expected {
                 publish::remove_cover(&root, &path, &hash)?;

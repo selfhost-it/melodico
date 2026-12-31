@@ -190,3 +190,39 @@ fn snapshots_list_only_finished_files_in_utc_order() {
     assert_eq!(list[0].at, 60);
     assert_eq!(list[1].file, "melodico-20261201-0330.db");
 }
+
+#[tokio::test]
+async fn inventory_ignores_partial_corrupt_and_deleted_snapshots() {
+    let (dir, db) = temp_db().await;
+    let backups = dir.path().join("backups");
+    let file = snapshot(&db, &backups, 7, &CancellationToken::new())
+        .await
+        .unwrap();
+    let older = backups.join("melodico-20000101-0101.db");
+    std::fs::rename(file, &older).unwrap();
+    let partial = backups.join("melodico-20000101-0102.db.part");
+    std::fs::copy(&older, &partial).unwrap();
+    let invalid = backups.join("melodico-20000101-0103.db");
+    std::fs::write(&invalid, b"wrong").unwrap();
+    let truncated = backups.join("melodico-20000101-0104.db");
+    std::fs::copy(&older, &truncated).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(truncated)
+        .unwrap()
+        .set_len(512)
+        .unwrap();
+    let registry = crate::metrics::metrics();
+    let (count, at, size) = super::inventory(&backups).unwrap();
+    assert_eq!((count, at), (1, 946_688_460));
+    assert_eq!(
+        u64::try_from(size).unwrap(),
+        older.metadata().unwrap().len()
+    );
+    assert!(check(&invalid, &CancellationToken::new()).await.is_err());
+    let text = registry.render(&db);
+    assert!(text.contains(r#"backup_verifications_total{result="corrupt"} "#));
+    assert!(!text.contains("melodico-2000"));
+    std::fs::remove_file(older).unwrap();
+    assert_eq!(super::inventory(&backups).unwrap(), (0, 0, 0));
+}

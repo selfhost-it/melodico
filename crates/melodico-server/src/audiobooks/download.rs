@@ -1,8 +1,11 @@
+use crate::metrics::body;
+use axum::http::Method;
 use axum::{
     extract::{Path, State},
     http::{HeaderMap, header::CONTENT_DISPOSITION},
     response::Response,
 };
+use melodico_core::metrics::downloads::Download;
 use melodico_core::{audiobooks, library::Error};
 use melodico_media::{
     download::{self, Entry},
@@ -35,10 +38,14 @@ pub(crate) async fn book(
     State(state): State<AppState>,
     viewer: CurrentUser,
     Path(id): Path<i64>,
+    method: Method,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let detail = audiobooks::detail(&state.db, viewer.user_id, id).await?;
+    let detail = audiobooks::detail(&state.db, viewer.user_id, id)
+        .await
+        .inspect_err(media::selection)?;
     if state.audiobooks_dir.is_none() || detail.files.is_empty() {
+        media::selection(&Error::NotFound);
         return Err(Error::NotFound.into());
     }
     let book = detail.book;
@@ -48,7 +55,7 @@ pub(crate) async fn book(
     });
     if let [file] = detail.files.as_slice() {
         let name = download::track_name(None, None, &folder, &file.name);
-        let source = media::open(&state, &file.path).await?;
+        let source = media::open_audio(&state, &file.path).await?;
         let mut response = stream::original(
             &state,
             Input::Open(source),
@@ -60,7 +67,12 @@ pub(crate) async fn book(
         response
             .headers_mut()
             .insert(CONTENT_DISPOSITION, attachment(&name));
-        return Ok(response);
+        return Ok(body::download(
+            response,
+            Download::Book,
+            method == Method::HEAD,
+            &state.stopping,
+        ));
     }
     let names = download::unique(
         detail
@@ -79,7 +91,7 @@ pub(crate) async fn book(
         })
         .collect();
     let source = state.clone();
-    Ok(zip_response(
+    let response = zip_response(
         &state,
         Archive::Book(id),
         &folder,
@@ -87,12 +99,18 @@ pub(crate) async fn book(
             let source = &source;
             download::zip_with(entries, writer, |path| async move {
                 // A missing chapter must fail the whole download.
-                media::open(source, path)
+                media::open_audio(source, path)
                     .await
                     .map(tokio::fs::File::from_std)
                     .map_err(|_| std::io::Error::other("cannot open audiobook file"))
             })
             .await
         },
+    );
+    Ok(body::download(
+        response,
+        Download::BookZip,
+        method == Method::HEAD,
+        &state.stopping,
     ))
 }

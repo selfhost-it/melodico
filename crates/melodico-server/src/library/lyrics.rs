@@ -11,6 +11,7 @@ use melodico_core::library::{
     Error,
     lyrics::{self, ResultKind, Source},
 };
+use melodico_core::metrics::caches::Reuse;
 use melodico_core::settings::storage::Destination;
 use melodico_providers::lrclib::Lrclib;
 use melodico_providers::lrclib::Record;
@@ -194,13 +195,20 @@ fn local(
         };
         result.set(origin, lines);
     } else if let Some(lines) = cached {
+        Reuse::Hit.lyrics();
         result.set(saved_source, lines);
     } else if item.instrumental {
+        Reuse::Hit.lyrics();
         result.source = Some(saved_source);
         result.status = LyricsStatus::Instrumental;
     } else {
         if item.waiting {
+            Reuse::Negative.lyrics();
             result.source = Some(LyricsSource::Lrclib);
+        } else if item.body.is_some() {
+            Reuse::Invalid.lyrics();
+        } else {
+            Reuse::Miss.lyrics();
         }
         result.can_fetch =
             mode != LyricsMode::Off && !item.waiting && !item.ambiguous && item.searchable();

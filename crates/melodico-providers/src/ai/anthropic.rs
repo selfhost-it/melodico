@@ -1,5 +1,7 @@
 //! Text models of Anthropic, through its own Messages API.
 
+use melodico_core::ai::Provider;
+use melodico_core::metrics::providers::{Call, Operation};
 use reqwest::Client;
 use serde_json::{Value, json};
 
@@ -55,7 +57,7 @@ impl Anthropic {
             .header("anthropic-version", VERSION))
     }
 
-    async fn message(&self, request: &TextRequest) -> Result<String, AiError> {
+    async fn message(&self, request: &TextRequest, call: &mut Call) -> Result<String, AiError> {
         let body = json!({
             "model": self.model,
             "max_tokens": request.max_tokens,
@@ -64,18 +66,24 @@ impl Anthropic {
             "output_config": {"format": {"type": "json_schema", "schema": request.schema}},
         });
         let post = self.http.post(format!("{}/v1/messages", self.base));
-        let answer = http::send(self.headers(post)?.timeout(request.timeout).json(&body)).await?;
-        if answer["stop_reason"] == "refusal" {
-            return Err(AiError::Refused);
-        }
-        let blocks = answer["content"]
-            .as_array()
-            .ok_or_else(|| unexpected("content"))?;
-        Ok(blocks
-            .iter()
-            .filter(|b| b["type"] == "text")
-            .filter_map(|b| b["text"].as_str())
-            .collect())
+        http::send(
+            call,
+            self.headers(post)?.timeout(request.timeout).json(&body),
+            |answer| {
+                if answer["stop_reason"] == "refusal" {
+                    return Err(AiError::Refused);
+                }
+                let blocks = answer["content"]
+                    .as_array()
+                    .ok_or_else(|| unexpected("content"))?;
+                Ok(blocks
+                    .iter()
+                    .filter(|b| b["type"] == "text")
+                    .filter_map(|b| b["text"].as_str())
+                    .collect())
+            },
+        )
+        .await
     }
 
     async fn list_models(&self) -> Result<Vec<String>, AiError> {
@@ -87,20 +95,29 @@ impl Anthropic {
                 Some(after) => format!("/v1/models?limit=1000&after_id={after}"),
                 None => "/v1/models?limit=1000".to_owned(),
             };
-            let page = http::send(self.get(&path)?).await?;
-            let models = page["data"]
-                .as_array()
-                .ok_or_else(|| unexpected("list of models"))?;
-            ids.extend(
-                models
-                    .iter()
-                    .filter_map(|m| m["id"].as_str().map(str::to_owned)),
-            );
-            match page["last_id"].as_str() {
-                Some(last) if page["has_more"] == Value::Bool(true) => {
-                    after = Some(last.to_owned());
-                }
-                _ => break,
+            after = http::send(
+                &mut Call::new(Operation::Models(Provider::Anthropic)),
+                self.get(&path)?,
+                |page| {
+                    let models = page["data"]
+                        .as_array()
+                        .ok_or_else(|| unexpected("list of models"))?;
+                    ids.extend(
+                        models
+                            .iter()
+                            .filter_map(|m| m["id"].as_str().map(str::to_owned)),
+                    );
+                    match page["last_id"].as_str() {
+                        Some(last) if page["has_more"] == Value::Bool(true) => {
+                            Ok(Some(last.to_owned()))
+                        }
+                        _ => Ok(None),
+                    }
+                },
+            )
+            .await?;
+            if after.is_none() {
+                break;
             }
         }
         ids.sort();
@@ -109,8 +126,16 @@ impl Anthropic {
 }
 
 impl TextModel for Anthropic {
-    fn complete<'a>(&'a self, request: &'a TextRequest) -> BoxFuture<'a, Result<String, AiError>> {
-        Box::pin(self.message(request))
+    fn provider(&self) -> Provider {
+        Provider::Anthropic
+    }
+
+    fn attempt<'a>(
+        &'a self,
+        request: &'a TextRequest,
+        call: &'a mut Call,
+    ) -> BoxFuture<'a, Result<String, AiError>> {
+        Box::pin(self.message(request, call))
     }
 
     fn models(&self) -> BoxFuture<'_, Result<Vec<String>, AiError>> {

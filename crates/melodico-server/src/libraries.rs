@@ -19,6 +19,12 @@ pub async fn start(
     ),
     String,
 > {
+    melodico_core::metrics::LibraryKind::Music.configured(config.music_dir.is_some());
+    melodico_core::metrics::LibraryKind::Audiobook.configured(config.audiobooks_dir.is_some());
+    if config.metrics.enabled {
+        melodico_core::metrics::CollectionHistory::monitor(db.clone(), restart.stopping.clone())
+            .await;
+    }
     let mut kinds = melodico_server::job_kinds_with_audiobooks(
         db,
         events,
@@ -42,6 +48,16 @@ pub async fn start(
     )
     .await?;
     kinds.push(lyrics.job());
+    if config.metrics.enabled
+        && let Ok(count) = melodico_core::radio::count(db).await
+    {
+        melodico_core::metrics::metrics().catalog_stations(count);
+    }
+    if config.metrics.enabled {
+        melodico_core::metrics::metrics()
+            .observe_libraries(db)
+            .await;
+    }
     let jobs = Jobs::new(db.clone(), events.clone(), kinds).await?;
     let setup = melodico_server::setup::first_start(db, config.initial_admin.as_ref()).await?;
     Ok((jobs, setup, lyrics))

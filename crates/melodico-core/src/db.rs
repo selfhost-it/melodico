@@ -3,6 +3,9 @@
 
 mod checkpoint;
 mod migrate;
+mod pool;
+
+pub use pool::Pool;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 
@@ -15,7 +18,7 @@ use sqlx::migrate::Migrator;
 use sqlx::sqlite::{
     SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous,
 };
-use sqlx::{Sqlite, Transaction};
+use sqlx::{SqlSafeStr, Sqlite, Transaction};
 use tokio::sync::{RwLock, Semaphore, SemaphorePermit};
 
 pub use checkpoint::CHECKPOINT_PERIOD;
@@ -50,13 +53,13 @@ pub(crate) async fn check_snapshot(conn: &mut sqlx::SqliteConnection) -> sqlx::R
 /// The database. Clones share the pools.
 #[derive(Clone, Debug)]
 pub struct Db {
-    read: SqlitePool,
+    read: Pool,
     large_reads: Arc<Semaphore>,
     /// Serialize a single export item with changes to its selected categories.
     pub transfer_gate: Arc<tokio::sync::Mutex<()>>,
     /// Serializes changes of storage destinations with actual library file writes.
     pub(crate) storage_writes: Arc<RwLock<()>>,
-    write: SqlitePool,
+    write: Pool,
     /// Calls of `write()`, to tell when the database is idle.
     writes: Arc<AtomicU64>,
 }
@@ -125,9 +128,9 @@ impl Db {
             .await
             .map_err(failed)?;
         let db = Self {
-            read,
+            read: Pool::new(read, "read"),
             large_reads: Arc::new(Semaphore::new((READERS / 2) as usize)),
-            write,
+            write: Pool::new(write, "write"),
             writes: Arc::default(),
             storage_writes: Arc::default(),
             transfer_gate: Arc::default(),
@@ -136,7 +139,7 @@ impl Db {
     }
 
     /// The read-only connections. In WAL mode the writer never blocks them.
-    pub fn read(&self) -> &SqlitePool {
+    pub fn read(&self) -> &Pool {
         &self.read
     }
 
@@ -147,7 +150,7 @@ impl Db {
     }
 
     /// The single writer connection: every write to the database goes through it.
-    pub fn write(&self) -> &SqlitePool {
+    pub fn write(&self) -> &Pool {
         self.writes.fetch_add(1, Ordering::Relaxed);
         &self.write
     }
@@ -157,7 +160,9 @@ impl Db {
     /// `BEGIN` reads first, and its first write fails with `SQLITE_BUSY_SNAPSHOT` if another process
     /// (the `sqlite3` shell, say) wrote in between.
     pub async fn begin_write(&self) -> Result<Transaction<'static, Sqlite>, sqlx::Error> {
-        self.write().begin_with("BEGIN IMMEDIATE").await
+        self.write()
+            .transaction(Some("BEGIN IMMEDIATE".into_sql_str()))
+            .await
     }
 
     /// The pools by name, for the metrics. Unlike `write()`, it does not count as a write.

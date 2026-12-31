@@ -5,6 +5,8 @@
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+use melodico_core::metrics::caches::Reuse;
+use melodico_core::metrics::providers::{Call, Operation, Outcome};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use url::Url;
@@ -59,7 +61,9 @@ impl Archive {
 
     /// The album `id` and its tracks if the archive has them; Deezer is not called.
     pub async fn saved_album(&self, id: u64) -> Option<(Album, Vec<Track>)> {
-        read_json(&self.album_file(id), album_from).await
+        read_json(&self.album_file(id), album_from)
+            .await
+            .inspect(|_| Reuse::Hit.metadata())
     }
 
     fn album_file(&self, id: u64) -> PathBuf {
@@ -82,13 +86,20 @@ impl Archive {
 
     /// The artist `id` if the archive has it; Deezer is not called.
     pub async fn saved_artist(&self, id: u64) -> Option<Artist> {
-        read_json(&self.artist_file(id), |raw| Artist::deserialize(raw)).await
+        read_json(&self.artist_file(id), |raw| Artist::deserialize(raw))
+            .await
+            .inspect(|_| Reuse::Hit.metadata())
     }
 
     /// The artists that match `query` (`/search/artist?q=`), each saved as `artist(id)` saves it,
     /// so its picture can be shown and chosen without asking Deezer for the artist again.
     pub async fn find_artists(&self, query: &str) -> Result<Vec<Artist>, Error> {
-        let page: Page<Value> = self.deezer.get("search/artist", &[("q", query)]).await?;
+        let page: Page<Value> = self
+            .deezer
+            .get_with("search/artist", &[("q", query)], |page: &Page<Value>| {
+                page.data.is_empty()
+            })
+            .await?;
         let mut found = Vec::new();
         for raw in page.data {
             let Ok(artist) = Artist::deserialize(&raw) else {
@@ -145,16 +156,38 @@ impl Deezer {
             return Err(Error::Disabled);
         }
         let url = Url::parse(url).map_err(|e| Error::Invalid(e.to_string()))?;
-        self.limiter.acquire().await;
-        let mut response = self.http.get(url).send().await.map_err(Error::network)?;
-        check_status(response.status())?;
+        let mut call = Call::new(Operation::DeezerImport);
+        {
+            let _wait = call.operation().throttle();
+            self.limiter.acquire().await;
+        }
+        call.start();
+        let mut response = self
+            .http
+            .get(url)
+            .send()
+            .await
+            .inspect_err(|e| crate::network(&mut call, e))
+            .map_err(Error::network)?;
+        check_status(response.status(), &mut call)?;
         let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(Error::network)? {
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .inspect_err(|e| crate::network(&mut call, e))
+            .map_err(Error::network)?
+        {
             if bytes.len() + chunk.len() > MAX_IMAGE {
+                call.end(Outcome::Invalid);
                 return Err(Error::Invalid("the image is larger than 10 MiB".to_owned()));
             }
             bytes.extend_from_slice(&chunk);
         }
+        call.end(if is_jpeg(&bytes) {
+            Outcome::Ok
+        } else {
+            Outcome::Invalid
+        });
         Ok(bytes)
     }
 }

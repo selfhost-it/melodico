@@ -5,14 +5,18 @@
 
 mod icy;
 mod playlist;
+mod response;
 mod shoutcast;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bytes::Bytes;
+use melodico_core::metrics::radio::{Decision, End, Relay, Slot, capacity};
 use reqwest::Response;
-use reqwest::header::{CONTENT_TYPE, HeaderMap};
+use reqwest::header::HeaderMap;
+use response::{audio_type, kind, read, resolve};
+use std::time::Instant;
 use url::Url;
 
 use crate::outbound::Outbound;
@@ -90,22 +94,45 @@ impl Streams {
         max: usize,
         on_title: impl Fn(String) + Send + 'static,
     ) -> Result<Live, Error> {
-        let permit = Permit::take(&self.open, max).ok_or(Error::Busy)?;
-        let url = Url::parse(url.trim()).map_err(|e| Error::Failed(format!("{url}: {e}")))?;
+        self.open_observed(url, local, max, on_title, &mut Decision::Other)
+            .await
+    }
+
+    /// Keep the service error for the API and classify the failure at its source.
+    pub async fn open_observed(
+        &self,
+        url: &str,
+        local: bool,
+        max: usize,
+        on_title: impl Fn(String) + Send + 'static,
+        outcome: &mut Decision,
+    ) -> Result<Live, Error> {
+        capacity(max);
+        let permit = Permit::take(&self.open, max).ok_or_else(|| {
+            *outcome = Decision::Capacity;
+            Error::Busy
+        })?;
+        let url = Url::parse(url.trim()).map_err(|e| {
+            *outcome = Decision::InvalidSource;
+            Error::Failed(format!("{url}: {e}"))
+        })?;
         let outbound = if local { &self.local } else { &self.public };
-        let mut response = request(outbound, &url).await?;
+        let mut response = request(outbound, &url, outcome).await?;
         if playlist::is_playlist(&url, &kind(response.headers())) {
-            let text = read(&mut response, playlist::MAX_BYTES).await?;
-            let stream = playlist::first(Some(&url), &text)?;
-            response = request(outbound, &stream).await?;
+            let text = read(&mut response, playlist::MAX_BYTES, outcome).await?;
+            let stream = resolve(&url, &text, outcome)?;
+            response = request(outbound, &stream, outcome).await?;
             if playlist::is_playlist(&stream, &kind(response.headers())) {
                 // An HLS stream behind a wrapper still gets its own error.
-                let text = read(&mut response, playlist::MAX_BYTES).await?;
-                playlist::first(Some(&stream), &text)?;
+                let text = read(&mut response, playlist::MAX_BYTES, outcome).await?;
+                resolve(&stream, &text, outcome)?;
+                *outcome = Decision::InvalidSource;
                 return Err(Error::Failed("a playlist in a playlist".to_owned()));
             }
         }
-        let content_type = audio_type(response.headers())?;
+        let content_type =
+            audio_type(response.headers()).inspect_err(|_| *outcome = Decision::Unsupported)?;
+        *outcome = Decision::Ok;
         let icy = response
             .headers()
             .get("icy-metaint")
@@ -114,6 +141,7 @@ impl Streams {
             .map(Icy::new);
         Ok(Live {
             response,
+            relay: None,
             icy,
             on_title: Box::new(on_title),
             content_type,
@@ -125,6 +153,7 @@ impl Streams {
 /// A stream being played. Dropping it closes the connection to the station.
 pub struct Live {
     response: Answer,
+    relay: Option<Relay>,
     icy: Option<Icy>,
     on_title: Box<dyn Fn(String) + Send>,
     content_type: String,
@@ -132,6 +161,11 @@ pub struct Live {
 }
 
 impl Live {
+    /// Attach only to playback bodies. A station probe reads no live audio.
+    pub fn observe(&mut self, relay: Relay) {
+        self.relay = Some(relay);
+    }
+
     /// The type of the audio, as the station gave it, without parameters.
     pub fn content_type(&self) -> &str {
         &self.content_type
@@ -141,10 +175,30 @@ impl Live {
     /// the station fails or sends nothing for 15 seconds.
     pub async fn next(&mut self) -> Option<Result<Bytes, String>> {
         loop {
-            let chunk = match self.response.chunk().await {
+            let started = Instant::now();
+            let result = self.response.chunk().await;
+            if !matches!(result, Ok(Some(_)))
+                && let Some(icy) = self.icy.as_mut()
+            {
+                icy.finish();
+            }
+            if let Some(relay) = self.relay.as_mut() {
+                let bytes = match &result {
+                    Ok(Some(chunk)) => chunk.len(),
+                    _ => 0,
+                };
+                relay.read(started.elapsed(), bytes);
+                match &result {
+                    Ok(Some(_)) => {}
+                    Ok(None) => relay.finish(End::Eof),
+                    Err(error) if error.timeout => relay.finish(End::Idle),
+                    Err(_) => relay.finish(End::Error),
+                }
+            }
+            let chunk = match result {
                 Ok(Some(chunk)) => chunk,
                 Ok(None) => return None,
-                Err(e) => return Some(Err(e)),
+                Err(e) => return Some(Err(e.message)),
             };
             let Some(icy) = &mut self.icy else {
                 return Some(Ok(chunk));
@@ -166,6 +220,21 @@ enum Answer {
     Shoutcast(Shoutcast),
 }
 
+struct ReadError {
+    message: String,
+    timeout: bool,
+}
+
+impl ReadError {
+    fn decision(&self) -> Decision {
+        if self.timeout {
+            Decision::Timeout
+        } else {
+            Decision::Network
+        }
+    }
+}
+
 impl Answer {
     fn headers(&self) -> &HeaderMap {
         match self {
@@ -175,16 +244,22 @@ impl Answer {
     }
 
     /// The next bytes of the body; `None` at its end.
-    async fn chunk(&mut self) -> Result<Option<Bytes>, String> {
+    async fn chunk(&mut self) -> Result<Option<Bytes>, ReadError> {
         match self {
-            Self::Http(response) => response.chunk().await.map_err(|e| causes(&e)),
+            Self::Http(response) => response.chunk().await.map_err(|e| ReadError {
+                timeout: e.is_timeout(),
+                message: causes(&e),
+            }),
             Self::Shoutcast(answer) => answer.chunk().await,
         }
     }
 }
 
 /// One stream open: counted until dropped.
-struct Permit(Arc<AtomicUsize>);
+struct Permit {
+    open: Arc<AtomicUsize>,
+    _slot: Slot,
+}
 
 impl Permit {
     fn take(open: &Arc<AtomicUsize>, max: usize) -> Option<Self> {
@@ -192,21 +267,25 @@ impl Permit {
             (n < max).then_some(n + 1)
         })
         .ok()?;
-        Some(Self(open.clone()))
+        Some(Self {
+            open: open.clone(),
+            _slot: Slot::acquired(),
+        })
     }
 }
 
 impl Drop for Permit {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
+        self.open.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
 /// A GET of `url` asking for ICY metadata; an error unless it succeeds. A Shoutcast v1 answer,
 /// which reqwest refuses, is asked again with [`shoutcast::request`].
-async fn request(outbound: &Outbound, url: &Url) -> Result<Answer, Error> {
+async fn request(outbound: &Outbound, url: &Url, outcome: &mut Decision) -> Result<Answer, Error> {
     let sent = outbound
         .get(url)
+        .inspect_err(|_| *outcome = Decision::Denied)
         .map_err(Error::Failed)?
         .header("icy-metadata", "1")
         .send()
@@ -216,62 +295,26 @@ async fn request(outbound: &Outbound, url: &Url) -> Result<Answer, Error> {
         Err(e) if causes(&e).contains(shoutcast::REFUSED) => {
             // After redirects, the URL that answered.
             let url = e.url().unwrap_or(url);
-            let answer = shoutcast::request(outbound, url).await;
+            let answer = shoutcast::request(outbound, url, outcome).await;
+            melodico_core::metrics::radio::shoutcast_fallback(answer.is_ok());
             return answer.map(Answer::Shoutcast).map_err(Error::Failed);
         }
-        Err(e) => return Err(Error::Failed(causes(&e))),
+        Err(e) => {
+            *outcome = if e.is_timeout() {
+                Decision::Timeout
+            } else if e.is_redirect() {
+                Decision::Denied
+            } else {
+                Decision::Network
+            };
+            return Err(Error::Failed(causes(&e)));
+        }
     };
     if !response.status().is_success() {
+        *outcome = Decision::Network;
         return Err(Error::Failed(format!("{url}: {}", response.status())));
     }
     Ok(Answer::Http(response))
-}
-
-/// The type of an answer without parameters, in lower case; empty without one.
-fn kind(headers: &HeaderMap) -> String {
-    let value = headers.get(CONTENT_TYPE);
-    let value = value.and_then(|v| v.to_str().ok()).unwrap_or_default();
-    value
-        .split(';')
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase()
-}
-
-/// The type to send to the listener: audio only, so a station cannot serve a page from the
-/// server's origin. A stream without a type is sent as bytes, for the player to recognize.
-/// Only the type checked is sent, never the station's header: browsers read the last type of a
-/// list such as `audio/mpeg, text/html`.
-fn audio_type(headers: &HeaderMap) -> Result<String, Error> {
-    let kind = kind(headers);
-    if kind.is_empty() {
-        return Ok("application/octet-stream".to_owned());
-    }
-    let audio = kind.strip_prefix("audio/").is_some_and(token);
-    if !(audio || kind == "application/ogg") {
-        return Err(Error::Failed(format!("{kind}: not audio")));
-    }
-    Ok(kind)
-}
-
-/// True for an HTTP token (RFC 9110): no comma, space or slash.
-fn token(s: &str) -> bool {
-    !s.is_empty()
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
-}
-
-/// The body of `response`, as text, if it holds at most `max` bytes.
-async fn read(response: &mut Answer, max: usize) -> Result<String, Error> {
-    let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(Error::Failed)? {
-        body.extend_from_slice(&chunk);
-        if body.len() > max {
-            return Err(Error::Failed("a playlist too large".to_owned()));
-        }
-    }
-    Ok(String::from_utf8_lossy(&body).into_owned())
 }
 
 /// An error with its causes: reqwest keeps the reason of a refused redirect in a source.

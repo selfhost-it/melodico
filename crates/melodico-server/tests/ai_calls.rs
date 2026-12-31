@@ -117,6 +117,9 @@ async fn a_user_needs_the_permission_and_a_function_with_a_usable_provider() {
     assert_eq!(match_tracks(&app, &anna).await, Err("ai_unavailable"));
     ai::unassign(&app.db, Function::TrackMatch).await.unwrap();
     assert_eq!(match_tracks(&app, &anna).await, Err("ai_unavailable"));
+    let text = melodico_core::metrics::metrics().render(&app.db);
+    assert!(text.contains(r#"ai_rejections_total{feature="text",reason="configuration"} 2"#));
+    assert!(text.contains(r#"ai_rejections_total{feature="text",reason="other"} 1"#));
     // Refused before any call: only the first one counts.
     assert_eq!(
         usage::used(&app.db, anna.user_id, Function::TrackMatch, DAY)
@@ -149,6 +152,8 @@ async fn the_daily_limits_of_the_user_and_of_the_server_stop_the_calls() {
     assert!(match_tracks(&app, &bruno).await.is_ok());
     assert_eq!(match_tracks(&app, &bruno).await, Err("ai_server_limit"));
     assert_eq!(server.received_requests().await.unwrap().len(), 3);
+    let text = melodico_core::metrics::metrics().render(&app.db);
+    assert!(text.contains(r#"ai_rejections_total{feature="text",reason="quota"} 2"#));
     app.stop().await;
 }
 

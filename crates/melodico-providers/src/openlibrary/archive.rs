@@ -10,6 +10,7 @@ use melodico_core::{
     books::model::{Author, Edition, Page, Rating, Work, WorkRef},
     config,
     db::Db,
+    metrics::caches::Reuse,
 };
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -128,11 +129,12 @@ impl Archive {
                         id: current,
                         aliases,
                     };
-                    return usable(&file, convert(&entity));
+                    return usable(&file, convert(&entity), |_| false);
                 }
                 _ => break,
             }
         }
+        Reuse::Invalid.metadata();
         tracing::warn!(record, "invalid Open Library record, downloading again");
         None
     }
@@ -161,7 +163,11 @@ impl Archive {
         let file = self.dir.join(format!("isbn/{isbn}.json"));
         let _lock = self.lock(&file).await;
         if let Some((stub, _)) = read(&file).await
-            && let Some(record) = key(&stub["location"]).and_then(|k| id(k, 'M'))
+            && let Some(record) = usable(
+                &file,
+                required(key(&stub["location"]).and_then(|k| id(k, 'M'))),
+                |_| false,
+            )
             && let Some(edition) = self.saved(&record, 'M', normalize::edition).await
         {
             return Ok(Some(edition));
@@ -176,9 +182,14 @@ impl Archive {
     }
 
     pub async fn ratings(&self, work: &str, fetch: Fetch) -> Result<Option<Rating>, Error> {
-        self.related(work, 'W', "ratings", None, fetch, |v, _| {
-            normalize::rating(v)
-        })
+        self.related(
+            (work, 'W'),
+            "ratings",
+            None,
+            fetch,
+            |v, _| normalize::rating(v),
+            Option::is_none,
+        )
         .await
     }
     pub async fn editions(
@@ -188,12 +199,12 @@ impl Archive {
         fetch: Fetch,
     ) -> Result<Page<Edition>, Error> {
         self.related(
-            work,
-            'W',
+            (work, 'W'),
             "editions",
             Some(offset),
             fetch,
             normalize::editions,
+            |page| page.items.is_empty(),
         )
         .await
     }
@@ -203,20 +214,25 @@ impl Archive {
         offset: u32,
         fetch: Fetch,
     ) -> Result<Page<WorkRef>, Error> {
-        self.related(author, 'A', "works", Some(offset), fetch, |v, _| {
-            normalize::page(v, "size", "entries", normalize::work_ref)
-        })
+        self.related(
+            (author, 'A'),
+            "works",
+            Some(offset),
+            fetch,
+            |v, _| normalize::page(v, "size", "entries", normalize::work_ref),
+            |page| page.items.is_empty(),
+        )
         .await
     }
 
     async fn related<T>(
         &self,
-        record: &str,
-        kind: char,
+        (record, kind): (&str, char),
         resource: &str,
         offset: Option<u32>,
         fetch: Fetch,
         convert: fn(&Value, i64) -> Result<T, Error>,
+        empty: fn(&T) -> bool,
     ) -> Result<T, Error> {
         let record = required(id(record, kind))?;
         let suffix = offset.map_or_default(|n| format!("-{n}"));
@@ -226,7 +242,7 @@ impl Archive {
         let _lock = self.lock(&file).await;
         if fetch == Fetch::Saved
             && let Some((body, time)) = read(&file).await
-            && let Some(result) = usable(&file, convert(&body, time))
+            && let Some(result) = usable(&file, convert(&body, time), empty)
         {
             return Ok(result);
         }
@@ -249,16 +265,27 @@ impl Archive {
     }
 }
 
-fn usable<T>(file: &Path, result: Result<T, Error>) -> Option<T> {
-    if let Err(e) = &result {
-        tracing::warn!(file=%file.display(),error=%e,"invalid Open Library data, downloading again");
+fn usable<T>(file: &Path, result: Result<T, Error>, empty: fn(&T) -> bool) -> Option<T> {
+    match &result {
+        Ok(value) if empty(value) => Reuse::Negative.metadata(),
+        Ok(_) => Reuse::Hit.metadata(),
+        Err(e) => {
+            Reuse::Invalid.metadata();
+            tracing::warn!(file=%file.display(),error=%e,"invalid Open Library data, downloading again");
+        }
     }
     result.ok()
 }
 
 async fn read(file: &Path) -> Option<(Value, i64)> {
     let value = files::read_json(file, |v| Ok(v.clone())).await?;
-    Some((value, modified(file).await.ok()?))
+    Some((
+        value,
+        modified(file)
+            .await
+            .inspect_err(|_| Reuse::Error.metadata())
+            .ok()?,
+    ))
 }
 
 async fn modified(file: &Path) -> Result<i64, Error> {

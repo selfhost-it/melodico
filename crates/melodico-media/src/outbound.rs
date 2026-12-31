@@ -119,33 +119,34 @@ impl Outbound {
     /// A TCP connection to the host of `url`, checked as [`Outbound::get`] checks it: for the
     /// answers the client cannot read (Shoutcast v1).
     pub async fn connect(&self, url: &Url) -> Result<TcpStream, String> {
+        self.connect_checked(url).await.map_err(|e| e.to_string())
+    }
+
+    /// Keep the last address's error kind for the radio opening decision.
+    pub(crate) async fn connect_checked(&self, url: &Url) -> io::Result<TcpStream> {
         if !self.local {
-            check(url)?;
+            check(url).map_err(io::Error::other)?;
         }
         let port = url.port_or_known_default().unwrap_or(80);
         let addresses = match url.host() {
-            None => return Err("a URL without a host".to_owned()),
+            None => return Err(io::Error::other("a URL without a host")),
             Some(Host::Ipv4(ip)) => vec![SocketAddr::new(ip.into(), port)],
             Some(Host::Ipv6(ip)) => vec![SocketAddr::new(ip.into(), port)],
             Some(Host::Domain(name)) => match (&self.pinned, &self.public_only) {
                 (Some((host, address)), _) if host == name => vec![*address],
-                (_, Some(public_only)) => public_only
-                    .addresses(name)
-                    .await
-                    .map_err(|e| e.to_string())?,
+                (_, Some(public_only)) => public_only.addresses(name).await?,
                 (_, None) => tokio::net::lookup_host((name, 0))
                     .await
-                    .map_err(|e| format!("{name}: {e}"))?
+                    .map_err(|e| io::Error::new(e.kind(), format!("{name}: {e}")))?
                     .collect(),
             },
         };
-        let mut error = "no address".to_owned();
+        let mut error = io::Error::other("no address");
         for address in addresses {
             let address = SocketAddr::new(address.ip(), port);
-            match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(address)).await {
-                Ok(Ok(stream)) => return Ok(stream),
-                Ok(Err(e)) => error = format!("{address}: {e}"),
-                Err(_) => error = format!("{address}: no connection in time"),
+            match dial(TcpStream::connect(address), CONNECT_TIMEOUT).await {
+                Ok(stream) => return Ok(stream),
+                Err(e) => error = io::Error::new(e.kind(), format!("{address}: {e}")),
             }
         }
         Err(error)
@@ -179,6 +180,15 @@ impl Outbound {
             pinned: None,
         }
     }
+}
+
+async fn dial(
+    connect: impl Future<Output = io::Result<TcpStream>>,
+    limit: Duration,
+) -> io::Result<TcpStream> {
+    tokio::time::timeout(limit, connect)
+        .await
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "no connection in time"))?
 }
 
 /// A client that resolves names with `public_only`, or with the system and to any address

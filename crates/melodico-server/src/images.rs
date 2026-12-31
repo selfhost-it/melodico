@@ -2,16 +2,19 @@
 //! `GET /api/images/artist/{id}`, and of the playlists: `GET /api/images/playlist/{id}`.
 //! See docs/images.md.
 
+mod response;
+pub(crate) use response::{fresh, respond};
+
 use std::io;
 use std::path::PathBuf;
 
 use axum::extract::{Path, Query, State};
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_NONE_MATCH};
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use melodico_core::library::artists;
+use melodico_core::metrics::caches::Cache;
 use melodico_core::playlists::{self, CoverFile};
-use melodico_media::images::{Error, Format, SIZES};
+use melodico_media::images::SIZES;
 use melodico_scanner::covers::{self, Saved};
 use serde::Deserialize;
 
@@ -72,7 +75,7 @@ pub(crate) async fn album(
     };
     let immutable = params.v.as_deref() == Some(hash.as_str());
     let load = loader(&state, folder, source, reference, hash.clone());
-    respond(&state, &hash, size, immutable, &headers, load).await
+    respond(&state, Cache::Cover, &hash, size, immutable, &headers, load).await
 }
 
 /// `GET /api/images/playlist/{id}?size=…&v=…`: the cover of a playlist the user sees, as
@@ -106,9 +109,15 @@ pub(crate) async fn playlist(
     };
     let path = cover_path(&state.data_dir, &reference).ok_or_else(no_cover)?;
     let immutable = params.v.as_deref() == Some(hash.as_str());
-    respond(&state, &hash, size, immutable, &headers, move || {
-        std::fs::read(path)
-    })
+    respond(
+        &state,
+        Cache::Cover,
+        &hash,
+        size,
+        immutable,
+        &headers,
+        move || std::fs::read(path),
+    )
     .await
 }
 
@@ -144,7 +153,16 @@ pub(crate) async fn artist(
         return Err(no_cover());
     };
     let immutable = params.v.as_deref() == Some(reference.as_str());
-    respond(&state, &hash, size, immutable, &headers, load).await
+    respond(
+        &state,
+        Cache::Portrait,
+        &hash,
+        size,
+        immutable,
+        &headers,
+        load,
+    )
+    .await
 }
 
 type Picture = (
@@ -231,9 +249,15 @@ pub(crate) async fn deezer_album(
     let file = file.ok_or_else(no_cover)?;
     let hash = hash_file(file.clone()).await.map_err(ApiError::internal)?;
     // The archive never changes a saved cover.
-    respond(&state, &hash, size, true, &headers, move || {
-        std::fs::read(file)
-    })
+    respond(
+        &state,
+        Cache::Cover,
+        &hash,
+        size,
+        true,
+        &headers,
+        move || std::fs::read(file),
+    )
     .await
 }
 
@@ -262,9 +286,15 @@ pub(crate) async fn deezer_artist(
     let file = state.deezer.picture(&artist).await.map_err(deezer_error)?;
     let file = file.ok_or_else(no_cover)?;
     let hash = hash_file(file.clone()).await.map_err(ApiError::internal)?;
-    respond(&state, &hash, size, true, &headers, move || {
-        std::fs::read(file)
-    })
+    respond(
+        &state,
+        Cache::Portrait,
+        &hash,
+        size,
+        true,
+        &headers,
+        move || std::fs::read(file),
+    )
     .await
 }
 
@@ -286,44 +316,6 @@ pub(crate) fn size(params: &Params) -> Result<u32, ApiError> {
                 "size is one of 64, 128, 256, 512, 1024",
             )
         })
-}
-
-/// The image of `hash` at `size` as a WebP, with its `ETag`: `immutable` when `v` names the
-/// version of the image, 304 when the client has it. `load` reads the source if the cache lacks the image.
-pub(crate) async fn respond(
-    state: &AppState,
-    hash: &str,
-    size: u32,
-    immutable: bool,
-    headers: &HeaderMap,
-    load: impl FnOnce() -> io::Result<Vec<u8>> + Send + 'static,
-) -> Result<Response, ApiError> {
-    let etag = format!("\"{hash}-{size}\"");
-    let cache = if immutable { IMMUTABLE } else { "no-cache" };
-    if fresh(headers, &etag) {
-        return Ok((
-            StatusCode::NOT_MODIFIED,
-            [(ETAG, etag.as_str()), (CACHE_CONTROL, cache)],
-        )
-            .into_response());
-    }
-    let image = match state.images.get(hash, size, Format::WebP, load).await {
-        Ok(image) => image,
-        Err(Error::Internal(e)) => return Err(ApiError::internal(e)),
-        Err(e) => {
-            tracing::warn!(hash, error = %e, "no image for a cover");
-            return Err(no_cover());
-        }
-    };
-    Ok((
-        [
-            (CONTENT_TYPE, Format::WebP.content_type()),
-            (ETAG, etag.as_str()),
-            (CACHE_CONTROL, cache),
-        ],
-        image,
-    )
-        .into_response())
 }
 
 /// The path of the playlist cover `reference` in `data_dir`: `None` for a name that is not
@@ -380,15 +372,4 @@ pub(crate) fn read_cover(
         ));
     }
     Ok(bytes)
-}
-
-/// Whether `If-None-Match` names `etag`: the client has the image already.
-pub(crate) fn fresh(headers: &HeaderMap, etag: &str) -> bool {
-    headers
-        .get_all(IF_NONE_MATCH)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(','))
-        .map(|tag| tag.trim().trim_start_matches("W/"))
-        .any(|tag| tag == etag || tag == "*")
 }

@@ -7,6 +7,7 @@ use std::io;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, ETAG};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use melodico_core::metrics::caches::Cache;
 use melodico_core::playlists::{self, CoverFile};
 use melodico_media::images::{Error as ImageError, Format, SIZES};
 use melodico_scanner::covers::{self, Saved};
@@ -39,7 +40,13 @@ pub(super) async fn cover_art(
     music(me)?;
     let id = params.require("id")?;
     let size = requested_size(params)?;
-    let source = match Id::parse(id)? {
+    let id = Id::parse(id)?;
+    let kind = if matches!(id, Id::Artist(_)) {
+        Cache::Portrait
+    } else {
+        Cache::Cover
+    };
+    let source = match id {
         Id::Album(album) => {
             let saved = covers::album(&state.db, album).await;
             cover(state, saved.map_err(Error::internal)?)
@@ -52,7 +59,7 @@ pub(super) async fn cover_art(
         Id::Playlist(playlist) => playlist_cover(state, me.user_id, playlist).await?,
     };
     let Source { hash, load } = source.ok_or_else(no_image)?;
-    respond(state, size, headers, hash, load).await
+    respond(state, kind, size, headers, hash, load).await
 }
 
 pub(super) fn requested_size(params: &Params) -> Result<u32, Error> {
@@ -61,6 +68,7 @@ pub(super) fn requested_size(params: &Params) -> Result<u32, Error> {
 
 pub(super) async fn respond(
     state: &AppState,
+    kind: Cache,
     size: u32,
     headers: &HeaderMap,
     hash: String,
@@ -71,7 +79,11 @@ pub(super) async fn respond(
     if fresh(headers, &etag) {
         return Ok((StatusCode::NOT_MODIFIED, validators).into_response());
     }
-    let image = match state.images.get(&hash, size, Format::Jpeg, load).await {
+    let image = match state
+        .images
+        .get_for(kind, &hash, size, Format::Jpeg, load)
+        .await
+    {
         Ok(image) => image,
         Err(ImageError::Internal(e)) => return Err(Error::internal(e)),
         Err(e) => {

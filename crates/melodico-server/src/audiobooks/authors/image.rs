@@ -7,6 +7,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::Response,
 };
+use melodico_core::metrics::caches::Cache;
 use melodico_core::{audiobooks::authors, library::Error as LibraryError, playlists::CoverFile};
 use melodico_media::images::{Error, playlist};
 use melodico_scanner::covers;
@@ -58,13 +59,21 @@ pub(crate) async fn get(
     };
     let immutable = params.v.as_ref() == Some(&file.hash);
     let expected = file.hash.clone();
-    images::respond(&state, &file.hash, size, immutable, &headers, move || {
-        let bytes = std::fs::read(path)?;
-        if covers::hash(&bytes) != expected {
-            return Err(io::ErrorKind::NotFound.into());
-        }
-        Ok(bytes)
-    })
+    images::respond(
+        &state,
+        Cache::Portrait,
+        &file.hash,
+        size,
+        immutable,
+        &headers,
+        move || {
+            let bytes = std::fs::read(path)?;
+            if covers::hash(&bytes) != expected {
+                return Err(io::ErrorKind::NotFound.into());
+            }
+            Ok(bytes)
+        },
+    )
     .await
 }
 

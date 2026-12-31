@@ -18,7 +18,7 @@ pub fn valid_name(name: &str) -> bool {
 
 /// The backup directory may point at another disk. Open a regular file within it without
 /// following a file symlink. A hard-linked snapshot is safe to read into a private copy.
-fn source(dir: &Path, name: &str) -> io::Result<File> {
+pub(super) fn source(dir: &Path, name: &str) -> io::Result<File> {
     if !valid_name(name) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -50,7 +50,14 @@ pub async fn prepare(
     cancel: &CancellationToken,
 ) -> Result<(), String> {
     let backups = data.join("backups");
-    let source = source(&backups, name).map_err(|e| format!("cannot open the backup: {e}"))?;
+    let source = source(&backups, name).map_err(|e| {
+        crate::metrics::metrics().verified(if e.kind() == io::ErrorKind::NotFound {
+            "missing"
+        } else {
+            "error"
+        });
+        format!("cannot open the backup: {e}")
+    })?;
     let pending = data.join(format!("restore-{name}"));
     let part = data.join(format!("restore-{name}.part"));
     remove(&part)
@@ -129,7 +136,9 @@ fn apply(data: &Path) -> io::Result<Option<String>> {
         fs::remove_file(data.join(format!("restore-{old}")))?;
     }
     let pending = data.join(format!("restore-{name}"));
-    if let Err(error) = replace(data, &pending) {
+    let installed = replace(data, &pending);
+    crate::metrics::metrics().applied(installed.is_ok());
+    if let Err(error) = installed {
         fs::rename(&pending, data.join(format!("restore-{name}.failed")))?;
         return Err(error);
     }

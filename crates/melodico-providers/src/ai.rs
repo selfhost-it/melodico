@@ -13,6 +13,11 @@ mod openai_images;
 use std::pin::Pin;
 use std::time::Duration;
 
+use melodico_core::{
+    ai::Provider,
+    metrics::providers::{Call, Operation, Outcome},
+};
+
 pub use anthropic::Anthropic;
 pub use error::AiError;
 pub use gemini::GeminiImages;
@@ -47,7 +52,23 @@ pub struct TextRequest {
 pub trait TextModel: Send + Sync {
     /// The text of the answer, which should be JSON matching `request.schema`. [`complete_json`]
     /// parses and validates it.
-    fn complete<'a>(&'a self, request: &'a TextRequest) -> BoxFuture<'a, Result<String, AiError>>;
+    fn complete<'a>(&'a self, request: &'a TextRequest) -> BoxFuture<'a, Result<String, AiError>> {
+        Box::pin(async move {
+            let mut call = Call::new(Operation::Text(self.provider()));
+            let text = self.attempt(request, &mut call).await?;
+            call.end(Outcome::Ok);
+            Ok(text)
+        })
+    }
+
+    fn provider(&self) -> Provider;
+
+    /// A successful text reply stays open until the caller validates its schema.
+    fn attempt<'a>(
+        &'a self,
+        request: &'a TextRequest,
+        call: &'a mut Call,
+    ) -> BoxFuture<'a, Result<String, AiError>>;
 
     /// The ids of the models the key can use, read from the provider.
     fn models(&self) -> BoxFuture<'_, Result<Vec<String>, AiError>>;

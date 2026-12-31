@@ -8,6 +8,7 @@ use axum::extract::{Query, State};
 use axum::http::header::{LOCATION, SET_COOKIE};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
+use melodico_core::metrics::{AuthChannel, AuthResult, metrics};
 use melodico_core::users::oidc::{self as accounts, Identity, SignIn};
 use openidconnect::core::{CoreAuthenticationFlow, CoreGenderClaim};
 use openidconnect::{
@@ -142,6 +143,7 @@ pub(crate) async fn callback(
         None => to_sign_in_page(Failure::Unavailable),
         Some(client) => match sign_in(&state, inner, client, ip, &headers, query).await {
             Ok((session, next)) => {
+                metrics().authentication(AuthChannel::Oidc, AuthResult::Ok);
                 let mut response = redirect_to(&next);
                 response.headers_mut().append(SET_COOKIE, session);
                 response
@@ -185,7 +187,7 @@ async fn sign_in(
     }
     let code = query.code.ok_or_else(|| failed("no code"))?;
     let redirect = redirect_uri(state).ok_or(Failure::Unavailable)?;
-    let call = |request| send(inner.http.clone(), request);
+    let call = |request| send(inner.http.clone(), request, super::Operation::OidcAuth);
     let token = client
         .exchange_code(AuthorizationCode::new(code))
         .map_err(|e| failed(&chain(&e)))?
@@ -325,10 +327,16 @@ fn redirect_to(location: &str) -> Response {
 
 /// To the sign-in page of the app, with the code of `failure`.
 fn to_sign_in_page(failure: Failure) -> Response {
+    let result = match failure {
+        Failure::Denied | Failure::NoAccount | Failure::Disabled => AuthResult::Denied,
+        Failure::Unavailable | Failure::Failed => AuthResult::Error,
+    };
+    metrics().authentication(AuthChannel::Oidc, result);
     redirect_to(&format!("/login?oidc_error={}", failure.code()))
 }
 
 fn not_configured() -> Response {
+    metrics().authentication(AuthChannel::Oidc, AuthResult::Error);
     ApiError::new(
         StatusCode::NOT_FOUND,
         "not_found",

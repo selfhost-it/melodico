@@ -1,5 +1,6 @@
 //! Search answers in insertion order. Other responses belong in the archive.
-use super::Answer;
+use super::{Answer, Outcome};
+use melodico_core::metrics::caches::{Reuse, search_evicted};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Weak};
 use tokio::sync::Mutex;
@@ -27,10 +28,24 @@ impl Cache {
     }
 
     pub(super) fn get(&self, key: &Url) -> Option<Answer> {
-        self.answers
-            .iter()
-            .find(|(url, when, _)| url == key && when.elapsed() < TTL)
-            .map(|(_, _, answer)| answer.clone())
+        let mut outcome = Reuse::Miss;
+        let found = self.answers.iter().find_map(|(url, when, answer)| {
+            if url != key {
+                return None;
+            }
+            if when.elapsed() >= TTL {
+                outcome = Reuse::Invalid;
+                return None;
+            }
+            outcome = match answer.outcome {
+                Outcome::Empty => Reuse::Negative,
+                Outcome::Ok => Reuse::Hit,
+                _ => Reuse::Invalid,
+            };
+            Some(answer.clone())
+        });
+        outcome.metadata();
+        found
     }
     pub(super) fn insert(&mut self, key: Url, answer: Answer) {
         while self.answers.len() >= 64
@@ -39,7 +54,9 @@ impl Cache {
                 .front()
                 .is_some_and(|(_, time, _)| time.elapsed() >= TTL)
         {
-            self.answers.pop_front();
+            if let Some((_, time, _)) = self.answers.pop_front() {
+                search_evicted(time.elapsed() >= TTL);
+            }
         }
         self.answers.push_back((key, Instant::now(), answer));
     }

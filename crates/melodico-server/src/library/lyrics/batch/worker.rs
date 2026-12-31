@@ -11,6 +11,7 @@ use melodico_core::{
             batch::{LyricsProgress, Outcome},
         },
     },
+    metrics::providers::{Call, Operation, lyrics_checkpoint},
     settings::storage::Destination,
     users,
 };
@@ -69,10 +70,13 @@ impl LyricsService {
             .ok_or(Failure::Internal)?
             .counters;
         job.report(counters.report());
+        let mut call = Call::new(Operation::Lyrics);
+        let mut cooldown = None;
         while !job.is_cancelled() {
             if counters.retry_at > 0 {
                 let ms = u64::try_from(counters.retry_at - now()).unwrap_or_default();
                 if ms > 0 {
+                    cooldown.get_or_insert_with(|| Operation::Lyrics.throttle());
                     tokio::select! {
                         ()=job.cancelled()=>break,
                         ()=time::sleep(Duration::from_millis(ms.min(1000)))=>{}
@@ -80,6 +84,7 @@ impl LyricsService {
                     self.ensure_enabled(user).await?;
                     continue;
                 }
+                cooldown = None;
                 counters.retry_at = 0;
                 queue::defer(&self.db, 0).await?;
                 job.report(counters.report());
@@ -97,6 +102,7 @@ impl LyricsService {
                 if ready > Instant::now() + Duration::from_secs(1) {
                     self.defer(job, &mut counters, ready).await?;
                 } else {
+                    let _wait = Operation::Lyrics.throttle();
                     tokio::select! {
                         ()=job.cancelled()=>break,
                         ()=time::sleep_until(ready)=>{}
@@ -104,9 +110,12 @@ impl LyricsService {
                 }
                 continue;
             }
-            let outcome = self.search(job, user, id, &version, &mut counters).await?;
+            let outcome = self
+                .search(job, user, id, &version, &mut counters, &mut call)
+                .await?;
             drop(guard);
             if let Some(result) = outcome {
+                call = Call::new(Operation::Lyrics);
                 counters.advance(result);
                 job.report(counters.report());
             }
@@ -165,7 +174,7 @@ impl LyricsService {
         } else {
             Outcome::Skipped
         };
-        Ok(Err(queue::skip(&self.db, id, outcome).await?))
+        Ok(Err(self.skip(id, outcome).await?))
     }
 
     async fn search(
@@ -175,6 +184,7 @@ impl LyricsService {
         id: i64,
         version: &str,
         counters: &mut LyricsProgress,
+        call: &mut Call,
     ) -> Result<Option<Outcome>, Failure> {
         let item = match self.candidate(id, version).await? {
             Ok(item) => item,
@@ -188,14 +198,16 @@ impl LyricsService {
         // Retry-After, before honoring a stop. A resume must never replay it.
         let response = self
             .lrclib
-            .lookup(
+            .lookup_attempt(
                 item.artist.as_deref().ok_or(Failure::Internal)?,
                 item.title.as_deref().ok_or(Failure::Internal)?,
                 item.album.as_deref(),
                 (item.duration_ms + 500) / 1000,
+                call,
             )
             .await;
         if let Err(Unavailable::Retry(until)) = response {
+            call.backoff();
             self.defer(job, counters, until).await?;
             return Ok(None);
         }
@@ -205,11 +217,17 @@ impl LyricsService {
             Err(outcome) => return Ok(Some(outcome)),
         };
         if current.album_id != item.album_id || current.path != item.path {
-            return Ok(Some(queue::skip(&self.db, id, Outcome::Skipped).await?));
+            return Ok(Some(self.skip(id, Outcome::Skipped).await?));
         }
         let record = response.map_err(|_| Failure::Offline)?;
         let outcome = self.save(&current, record, counters).await?;
         Ok(Some(outcome))
+    }
+
+    async fn skip(&self, id: i64, outcome: Outcome) -> Result<Outcome, Failure> {
+        let skipped = queue::skip(&self.db, id, outcome).await?;
+        lyrics_checkpoint(skipped);
+        Ok(skipped)
     }
 
     async fn save(
@@ -227,7 +245,7 @@ impl LyricsService {
                 let Some(lines) = provider_lines(rec) else {
                     // A valid record with no usable text says nothing about
                     // provider availability. Only 404 is a cached absence.
-                    return Ok(queue::skip(&self.db, item.id, Outcome::Unusable).await?);
+                    return self.skip(item.id, Outcome::Unusable).await;
                 };
                 synced = lines.first().is_some_and(|line| line.start.is_some());
                 encoded = serde_json::to_string(&lines).map_err(|_| Failure::Internal)?;
@@ -240,6 +258,7 @@ impl LyricsService {
             .storage
             == Destination::Album;
         let outcome = queue::save(&self.db, item, result, folder, synced).await?;
+        lyrics_checkpoint(outcome);
         if folder && !matches!(outcome, Outcome::Skipped | Outcome::Missing) {
             let root = self.music_dir.as_deref().ok_or(Failure::Internal)?;
             melodico_scanner::lyrics::flush(&self.db, root, item.id)

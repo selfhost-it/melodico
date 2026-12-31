@@ -150,6 +150,17 @@ fn snapshot(preliminary: Preliminary, history: &pending::History) -> MediaAccess
     let partial = affected_works > 0
         && preliminary.access == RootAccess::AppearsWritable
         && history.last_probe.is_none_or(|p| p.writable);
+    let library = match preliminary.root {
+        MediaRoot::Music => melodico_core::metrics::LibraryKind::Music,
+        MediaRoot::Audiobooks => melodico_core::metrics::LibraryKind::Audiobook,
+    };
+    library.access(match preliminary.access {
+        RootAccess::Unconfigured => "unconfigured",
+        RootAccess::Unreachable | RootAccess::Unreadable => "unavailable",
+        RootAccess::Inconclusive => "unknown",
+        RootAccess::AppearsWritable if partial => "partial",
+        RootAccess::ReadOnly | RootAccess::AppearsWritable => "accessible",
+    });
     MediaAccess {
         preliminary,
         last_probe: history.last_probe,

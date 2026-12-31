@@ -9,6 +9,7 @@ use melodico_core::access::Permission;
 use melodico_core::ai::usage::{self, Reached};
 use melodico_core::ai::{self, Function};
 use melodico_core::db::Db;
+use melodico_core::metrics::providers::Rejection;
 use melodico_providers::ai::{AiError, ImageModel, TextModel};
 
 use crate::AppState;
@@ -43,6 +44,7 @@ impl Reservation {
                 .await
                 .map_err(ApiError::internal)?;
             if let Err(reached) = taken {
+                Rejection::Quota.record(function);
                 let (code, message) = match reached {
                     Reached::User => (
                         "ai_user_limit",
@@ -105,10 +107,12 @@ where
     Fut: Future<Output = Result<T, AiError>>,
 {
     if !user.access.permissions.contains(Permission::UseAi) {
+        Rejection::Other.record(function);
         let message = "you may not use the AI features";
         return Err(ApiError::new(StatusCode::FORBIDDEN, "forbidden", message));
     }
     let unavailable = || {
+        Rejection::Configuration.record(function);
         let message = "this AI function is not set up: an admin picks its provider in Settings";
         ApiError::new(StatusCode::CONFLICT, "ai_unavailable", message)
     };

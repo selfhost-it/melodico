@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use melodico_core::db::Db;
+use melodico_core::metrics::providers::{Call, Operation, Outcome};
 use reqwest::StatusCode;
 use serde::de::DeserializeOwned;
 use url::Url;
@@ -65,6 +66,15 @@ impl Deezer {
         path: &str,
         query: &[(&str, &str)],
     ) -> Result<T, Error> {
+        self.get_with(path, query, |_| false).await
+    }
+
+    async fn get_with<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+        empty: impl Fn(&T) -> bool,
+    ) -> Result<T, Error> {
         if !enabled(&self.db).await {
             return Err(Error::Disabled);
         }
@@ -75,37 +85,70 @@ impl Deezer {
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query);
         }
+        let mut call = Call::new(if path.starts_with("search/") {
+            Operation::DeezerSearch
+        } else {
+            Operation::DeezerImport
+        });
         let mut attempt = 1;
         loop {
-            self.limiter.acquire().await;
-            let result = self.once(&url).await;
+            {
+                let _wait = call.operation().throttle();
+                self.limiter.acquire().await;
+            }
+            call.start();
+            let result = self.once(&url, &mut call).await;
+            call.end(match &result {
+                Ok(data) if empty(data) => Outcome::Empty,
+                Ok(_) => Outcome::Ok,
+                Err(Error::Quota) => Outcome::RateLimit,
+                Err(Error::NotFound) => Outcome::Empty,
+                Err(Error::Invalid(_)) => Outcome::Invalid,
+                Err(_) => Outcome::Other,
+            });
             if !matches!(result, Err(Error::Quota)) || attempt == ATTEMPTS {
                 return result;
             }
+            call.backoff();
             let wait = BACKOFF * 2u32.pow(attempt - 1);
             tracing::warn!(path, attempt, ?wait, "Deezer quota exceeded: trying again");
-            tokio::time::sleep(wait).await;
+            {
+                let _wait = call.operation().throttle();
+                tokio::time::sleep(wait).await;
+            }
             attempt += 1;
         }
     }
 
     /// One attempt of `get`.
-    async fn once<T: DeserializeOwned>(&self, url: &Url) -> Result<T, Error> {
+    async fn once<T: DeserializeOwned>(&self, url: &Url, call: &mut Call) -> Result<T, Error> {
         let response = self
             .http
             .get(url.clone())
             .send()
             .await
+            .inspect_err(|e| crate::network(call, e))
             .map_err(Error::network)?;
-        check_status(response.status())?;
-        let body = response.bytes().await.map_err(Error::network)?;
+        check_status(response.status(), call)?;
+        let body = response
+            .bytes()
+            .await
+            .inspect_err(|e| crate::network(call, e))
+            .map_err(Error::network)?;
         error::check(&body)?;
         serde_json::from_slice(&body).map_err(|e| Error::Invalid(e.to_string()))
     }
 }
 
 /// The error of an HTTP status that is not a success.
-fn check_status(status: StatusCode) -> Result<(), Error> {
+fn check_status(status: StatusCode, call: &mut Call) -> Result<(), Error> {
+    if !status.is_success() {
+        call.end(if status == StatusCode::NOT_FOUND {
+            Outcome::Empty
+        } else {
+            Outcome::http(status.as_u16())
+        });
+    }
     if status == StatusCode::NOT_FOUND {
         return Err(Error::NotFound);
     }

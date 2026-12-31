@@ -23,3 +23,10 @@ pub fn install_crypto_provider() {
     // Err: a provider is installed already.
     let _ = provider.install_default();
 }
+
+/// Inspect request failures while reqwest still distinguishes timeout from transport errors.
+fn network(call: &mut melodico_core::metrics::providers::Call, error: &reqwest::Error) {
+    call.end(melodico_core::metrics::providers::Outcome::transport(
+        error.is_timeout(),
+    ));
+}

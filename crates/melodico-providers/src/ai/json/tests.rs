@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
+use melodico_core::{ai::Provider, metrics::providers::Call};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -26,7 +27,15 @@ impl Scripted {
 }
 
 impl TextModel for Scripted {
-    fn complete<'a>(&'a self, _: &'a TextRequest) -> BoxFuture<'a, Result<String, AiError>> {
+    fn provider(&self) -> Provider {
+        Provider::OpenAi
+    }
+
+    fn attempt<'a>(
+        &'a self,
+        _: &'a TextRequest,
+        _: &'a mut Call,
+    ) -> BoxFuture<'a, Result<String, AiError>> {
         let answer = self.0.lock().unwrap().pop().expect("an answer left");
         Box::pin(async move { answer })
     }

@@ -13,6 +13,7 @@ use futures_util::{Stream, StreamExt, stream};
 use melodico_core::access::Access;
 use melodico_core::db::Db;
 use melodico_core::events::{Audience, Event};
+use melodico_core::metrics::{SseEnd, metrics};
 use melodico_core::sessions;
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
@@ -44,11 +45,16 @@ const NO_BUFFERING: (HeaderName, HeaderValue) = (
     responses((status = 200, description = "The events of the user (docs/architecture.md)", body = String, content_type = "text/event-stream"))
 )]
 pub(crate) async fn stream(
+    method: axum::http::Method,
     viewer: CurrentUser,
     Extension(session): Extension<Session>,
     State(state): State<AppState>,
 ) -> Result<impl IntoResponse, ApiError> {
     let token = sign_out_token(&state.db, &state.signouts, &session).await?;
+    if method == axum::http::Method::HEAD {
+        let empty = stream::empty::<Result<sse::Event, Infallible>>();
+        return Ok(([NO_BUFFERING], Sse::new(empty)).into_response());
+    }
     let watch = Watch {
         db: state.db.clone(),
         signouts: state.signouts.clone(),
@@ -63,7 +69,7 @@ pub(crate) async fn stream(
     // app the server answers, before the first event or heartbeat.
     let hello = stream::once(async { Ok(sse::Event::default().comment("ready")) });
     let stream = Sse::new(hello.chain(events)).keep_alive(KeepAlive::new().interval(HEARTBEAT));
-    Ok(([NO_BUFFERING], stream))
+    Ok(([NO_BUFFERING], stream).into_response())
 }
 
 /// The token that the next sign-out of the user of `session` cancels. The middleware checked the
@@ -102,16 +108,26 @@ pub(crate) struct Watch {
 
 impl Watch {
     /// After a sign-out of the user: what the user may do now if this session goes on, with a new
-    /// token; `None` if it has ended or the server stops. So signing out one window, or changing the
+    /// token or the cause of the disconnection. So signing out one window, or changing the
     /// rights of the user, does not cut the streams of the others. A second sign-out during the check cancels
     /// the new token too: it is kept, so [`visible`] wakes at once and checks the session again.
-    async fn renew(&mut self) -> Option<Access> {
-        let (token, access) = renew(&self.db, &self.signouts, &self.session).await.ok()?;
+    async fn renew(&mut self) -> Result<Access, SseEnd> {
         if self.signouts.stopping() {
-            return None;
+            return Err(SseEnd::Shutdown);
         }
+        let renewed = renew(&self.db, &self.signouts, &self.session).await;
+        if self.signouts.stopping() {
+            return Err(SseEnd::Shutdown);
+        }
+        let (token, access) = renewed.map_err(|error| {
+            if error.status == axum::http::StatusCode::UNAUTHORIZED {
+                SseEnd::SessionEnded
+            } else {
+                SseEnd::Error
+            }
+        })?;
         self.token = token;
-        Some(access)
+        Ok(access)
     }
 }
 
@@ -124,14 +140,20 @@ fn visible(
     watch: Watch,
 ) -> impl Stream<Item = Event> {
     stream::unfold(
-        (receiver, watch, viewer),
-        move |(mut receiver, mut watch, mut viewer)| async move {
+        (receiver, watch, viewer, metrics().subscribe()),
+        move |(mut receiver, mut watch, mut viewer, subscription)| async move {
             loop {
                 // The sign-out first: an event sent after a change of rights goes by the new rights.
                 let outcome = tokio::select! {
                     biased;
                     () = watch.token.cancelled() => {
-                        let access = watch.renew().await?;
+                        let access = match watch.renew().await {
+                            Ok(access) => access,
+                            Err(reason) => {
+                                subscription.finish(reason);
+                                return None;
+                            }
+                        };
                         if access == viewer.access {
                             continue;
                         }
@@ -142,20 +164,24 @@ fn visible(
                             data: "{}".into(),
                             audience: Audience::User(viewer.user_id),
                         };
-                        return Some((changed, (receiver, watch, viewer)));
+                        return Some((changed, (receiver, watch, viewer, subscription)));
                     }
                     outcome = receiver.recv() => outcome,
                 };
                 match outcome {
                     Ok(event) if event.audience.admits(viewer.user_id, viewer.is_admin()) => {
-                        return Some((event, (receiver, watch, viewer)));
+                        return Some((event, (receiver, watch, viewer, subscription)));
                     }
                     Ok(_) => {}
                     Err(RecvError::Lagged(missed)) => {
-                        tracing::debug!(missed, user = viewer.user_id, "a slow client lost events");
+                        subscription.finish(SseEnd::Lagged(missed));
+                        tracing::debug!(missed, "a slow client lost events");
                         return None;
                     }
-                    Err(RecvError::Closed) => return None,
+                    Err(RecvError::Closed) => {
+                        subscription.finish(SseEnd::Unknown);
+                        return None;
+                    }
                 }
             }
         },

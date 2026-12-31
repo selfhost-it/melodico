@@ -1,6 +1,9 @@
 //! Downloads of the original files: a track as it is on disk, an album as a ZIP written
 //! while it is sent. Both need the permission `download_originals`. See docs/streaming.md.
 
+use crate::metrics::body;
+use axum::http::Method;
+use melodico_core::metrics::downloads::Download;
 use std::io;
 
 use axum::body::{Body, Bytes};
@@ -45,9 +48,10 @@ use crate::error::ApiError;
 pub(crate) async fn track(
     State(state): State<AppState>,
     Path(id): Path<i64>,
+    method: Method,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    track_file(&state, id, &headers).await
+    track_file(&state, id, &headers, method == Method::HEAD).await
 }
 
 /// The original file of the track `id` as an attachment: see [`track`]. The web app and the apps
@@ -56,6 +60,7 @@ pub(crate) async fn track_file(
     state: &AppState,
     id: i64,
     headers: &HeaderMap,
+    head: bool,
 ) -> Result<Response, ApiError> {
     let track = tracks::file(&state.db, id).await?;
     let name = download::track_name(None, track.number, &track.title, &track.path);
@@ -63,7 +68,12 @@ pub(crate) async fn track_file(
     response
         .headers_mut()
         .insert(CONTENT_DISPOSITION, attachment(&name));
-    Ok(response)
+    Ok(body::download(
+        response,
+        Download::Track,
+        head,
+        &state.stopping,
+    ))
 }
 
 /// `GET /api/albums/{id}/download`: the present tracks of the album in a ZIP, as
@@ -85,13 +95,14 @@ pub(crate) async fn track_file(
 pub(crate) async fn album(
     State(state): State<AppState>,
     Path(id): Path<i64>,
+    method: Method,
 ) -> Result<Response, ApiError> {
-    album_zip(&state, id).await
+    album_zip(&state, id, method == Method::HEAD).await
 }
 
 /// The ZIP of the album `id`: see [`album`]. The web app and the apps (`crate::subsonic`) share
 /// it.
-pub(crate) async fn album_zip(state: &AppState, id: i64) -> Result<Response, ApiError> {
+pub(crate) async fn album_zip(state: &AppState, id: i64, head: bool) -> Result<Response, ApiError> {
     let album = tracks::album_files(&state.db, id).await?;
     let Some(root) = state.music_dir.clone() else {
         return Err(stream::not_found());
@@ -116,11 +127,14 @@ pub(crate) async fn album_zip(state: &AppState, id: i64) -> Result<Response, Api
             path: root.join(&t.path),
         })
         .collect();
-    Ok(zip_response(
-        state,
-        Archive::Album(id),
-        &folder,
-        move |writer| download::zip(entries, writer),
+    let response = zip_response(state, Archive::Album(id), &folder, move |writer| {
+        download::zip(entries, writer)
+    });
+    Ok(body::download(
+        response,
+        Download::AlbumZip,
+        head,
+        &state.stopping,
     ))
 }
 

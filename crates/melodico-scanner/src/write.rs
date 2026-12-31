@@ -2,6 +2,7 @@
 //! of its folder (album = folder); a changed or moved track keeps its id and its
 //! imported values (`override_values`).
 
+use melodico_core::metrics::Sql;
 use std::collections::{BTreeSet, HashMap};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -115,6 +116,7 @@ impl Writer {
     /// Inserts or updates the track of `ready`; a track that was missing is present again.
     pub async fn track(&mut self, db: &mut SqliteConnection, ready: &Ready) -> sqlx::Result<()> {
         let dir = dir_of(&ready.file.path);
+        let _operation = Sql::ScanWrite.operation();
         let (folder, album) = self.place(db, dir).await?;
         let (read, file) = (&ready.read, &ready.file);
         let (tags, audio) = (&read.tags, &read.audio);
@@ -131,7 +133,7 @@ impl Writer {
         let (lossless, hires) = (audio.is_lossless(), audio.is_hires());
         let file_tags = serde_json::to_string(tags).unwrap_or_else(|_| "{}".to_owned());
         let Some(id) = ready.id else {
-            let id = sqlx::query_scalar!(
+            let id = Sql::ScanWrite.query(sqlx::query_scalar!(
                 r#"INSERT INTO tracks (album_id, folder_id, path, file_size, file_mtime, fingerprint,
                                      disc_no, track_no, title, sort_title, duration_ms, bitrate,
                                      sample_rate, bit_depth, channels, codec, container,
@@ -160,7 +162,7 @@ impl Writer {
                 tags.year,
                 file_tags
             )
-            .fetch_one(&mut *db)
+            .fetch_one(&mut *db))
             .await?;
             return self.link(db, id, true, &credits, &tags.genres).await;
         };
@@ -169,7 +171,7 @@ impl Writer {
             .await?;
         self.touched.albums.insert(old_album);
         crate::lyrics::rebind(db, id, &ready.fingerprint, &file_tags, &file.path).await?;
-        sqlx::query!(
+        Sql::ScanWrite.query(sqlx::query!(
             "UPDATE tracks SET
                 album_id = ?, folder_id = ?, path = ?, file_size = ?, file_mtime = ?,
                 fingerprint = ?,
@@ -205,7 +207,7 @@ impl Writer {
             file_tags,
             id
         )
-        .execute(&mut *db)
+        .execute(&mut *db))
         .await?;
         self.link(db, id, false, &credits, &tags.genres).await
     }

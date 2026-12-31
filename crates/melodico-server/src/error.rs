@@ -116,12 +116,17 @@ pub async fn json_errors(response: Response) -> Response {
     Response::from_parts(parts, Body::from(error.body().to_string()))
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Panicked;
+
 /// The response to a panic in a handler; the panic hook of the logs has recorded it.
 pub fn panic_response(_panic: Box<dyn Any + Send>) -> Response {
-    ApiError::new(
+    let mut response = ApiError::new(
         StatusCode::INTERNAL_SERVER_ERROR,
         "internal",
         "Internal Server Error",
     )
-    .into_response()
+    .into_response();
+    response.extensions_mut().insert(Panicked);
+    response
 }

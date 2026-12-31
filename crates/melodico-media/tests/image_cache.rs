@@ -5,7 +5,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use image::{ImageFormat, RgbImage};
-use melodico_core::{db::Db, metrics::metrics};
+use melodico_core::{
+    db::Db,
+    metrics::{caches::Cache, metrics},
+};
 use melodico_media::images::{Format, Images};
 use tokio::sync::Barrier;
 
@@ -50,5 +53,40 @@ async fn concurrent_cold_and_warm_requests_pay_for_one_image() {
         assert!(metrics.lines().any(|line| line == gauge));
         assert_eq!(loads.load(Ordering::SeqCst), 1);
     }
+    let text = metrics().render(&db);
+    assert!(text.contains(r#"cache_builds_total{cache="cover",result="ok"} 1"#));
+    assert!(text.contains(r#"cache_builds_active{cache="cover"} 0"#));
+    assert!(text.contains(r#"cache_lookups_total{cache="cover",result="hit"} 7"#));
+    assert!(text.contains(r#"cache_lookups_total{cache="cover",result="miss"} 1"#));
+
+    let dir = data.path().join("cache/images");
+    fs::write(dir.join("ab-64.webp"), b"broken").unwrap();
+    images
+        .get_for(Cache::Portrait, "ab", 64, Format::WebP, || unreachable!())
+        .await
+        .unwrap();
+    fs::create_dir(dir.join("ac-64.jpg")).unwrap();
+    let result = images
+        .get_for(Cache::BookCover, "ac", 64, Format::Jpeg, || {
+            Err(std::io::Error::other("private-name"))
+        })
+        .await;
+    assert!(result.is_err());
+    let small = Images::new(data.path(), 0);
+    small
+        .get("ad", 64, Format::WebP, || {
+            let mut bytes = Cursor::new(Vec::new());
+            RgbImage::new(1, 1)
+                .write_to(&mut bytes, ImageFormat::Png)
+                .unwrap();
+            Ok(bytes.into_inner())
+        })
+        .await
+        .unwrap();
+    let text = metrics().render(&db);
+    assert!(text.contains(r#"cache_lookups_total{cache="portrait",result="invalid"} 1"#));
+    assert!(text.contains(r#"cache_lookups_total{cache="book_cover",result="error"} 1"#));
+    assert!(text.contains(r#"cache_evictions_total{cache="images",reason="size"} 2"#));
+    assert!(!text.contains("private-name"));
     db.close().await;
 }

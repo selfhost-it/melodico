@@ -372,7 +372,9 @@ fn radio_routes() -> Vec<Route> {
 /// the streams and the uploads.
 pub(crate) fn routers(state: &AppState) -> (Router, Router, Router) {
     let (mut api, mut streams, mut uploads) = (Router::new(), Router::new(), Router::new());
-    for route in table() {
+    let routes = table();
+    crate::metrics::register_routes(&routes);
+    for route in routes {
         let handler = route
             .handler
             .route_layer(from_fn_with_state(route.requirement, guard));

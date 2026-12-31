@@ -329,3 +329,31 @@ async fn stale_publication_outcome_cannot_revive_retired_writes() {
     assert!(saved.failure.is_none() && saved.cover.failure.is_none());
     assert_eq!(saved.visible, stale.visible);
 }
+
+#[tokio::test]
+async fn an_empty_cover_url_is_a_missing_offer() {
+    let (server, app, id, admin, url) = setup().await;
+    let album = json!({
+        "id": 2, "title": "Night Lines", "artist": {"id": 3, "name": "Synth Quartet"},
+        "cover_xl": "", "nb_tracks": 2
+    });
+    Mock::given(path("/album/2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(album))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    let body = import_body(&app, &admin, id).await;
+    let (status, reply) = post(&app, &admin, &format!("{url}/import"), &body).await;
+    assert_eq!(status, 200, "{reply}");
+    assert_eq!(reply["cover"], false);
+    assert!(
+        !server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .any(|r| r.url.path().starts_with("/covers/"))
+    );
+    let text = melodico_core::metrics::metrics().render(&app.db);
+    assert!(text.lines().any(|line| line == r#"melodico_enrichment_items_total{kind="cover",result="empty"} 1"#), "{text}");
+}

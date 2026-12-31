@@ -11,6 +11,11 @@ use super::{
 };
 use crate::{AppState, audiobooks::media as audio, auth::CurrentUser};
 use axum::http::HeaderMap;
+use melodico_core::metrics::{
+    bookmarks::{Operation, Outcome},
+    delivery::Api,
+    metrics,
+};
 use melodico_core::{
     access::Library,
     audiobooks::subsonic::{self, Selection, Song},
@@ -76,10 +81,31 @@ pub(super) async fn answer(
             };
             let (hash, load) = audio::image(state, book).await.map_err(media::subsonic)?;
             return Ok(Answer::Ready(
-                cover::respond(state, size, headers, hash, load).await?,
+                cover::respond(
+                    state,
+                    melodico_core::metrics::caches::Cache::BookCover,
+                    size,
+                    headers,
+                    hash,
+                    load,
+                )
+                .await?,
             ));
         }
-        "getBookmarks" => bookmarks(state, user).await?,
+        "getBookmarks" => {
+            let start = std::time::Instant::now();
+            let reply = bookmarks(state, user).await;
+            let result = match &reply {
+                Ok(_) => Outcome::Ok,
+                Err(Error {
+                    code: Code::NotFound,
+                    ..
+                }) => Outcome::Missing,
+                Err(_) => Outcome::Error,
+            };
+            metrics().bookmark(Api::Subsonic, Operation::Read, result, start.elapsed());
+            reply?
+        }
         "createBookmark" | "deleteBookmark" => {
             let file = number(params, "bf-")?;
             let position = if method == "createBookmark" {

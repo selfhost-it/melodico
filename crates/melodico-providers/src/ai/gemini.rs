@@ -1,5 +1,7 @@
 //! Image generation with the Gemini API of Google (`generateContent` of the Gemini image models).
 
+use melodico_core::ai::Provider;
+use melodico_core::metrics::providers::{Call, Operation};
 use reqwest::Client;
 use serde_json::{Value, json};
 
@@ -51,38 +53,50 @@ impl GeminiImages {
             self.api, self.model
         ));
         let post = post.header("x-goog-api-key", key_header(&self.key)?);
-        let answer = http::send(post.timeout(request.timeout).json(&body)).await?;
-        let candidate = &answer["candidates"][0];
-        let image = candidate["content"]["parts"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find_map(|part| part["inlineData"]["data"].as_str());
-        match image {
-            Some(data) => Image::from_base64(data),
-            None if refused(&answer, candidate) => Err(AiError::Refused),
-            None => Err(unexpected("image")),
-        }
+        http::send(
+            &mut Call::new(Operation::GoogleImage),
+            post.timeout(request.timeout).json(&body),
+            |answer| {
+                let candidate = &answer["candidates"][0];
+                let image = candidate["content"]["parts"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find_map(|part| part["inlineData"]["data"].as_str());
+                match image {
+                    Some(data) => Image::from_base64(data),
+                    None if refused(answer, candidate) => Err(AiError::Refused),
+                    None => Err(unexpected("image")),
+                }
+            },
+        )
+        .await
     }
 
     async fn list_models(&self) -> Result<Vec<String>, AiError> {
         // A page of 1000 holds every model: Google lists far fewer.
         let get = self.http.get(format!("{}/models?pageSize=1000", self.api));
-        let answer = http::send(get.header("x-goog-api-key", key_header(&self.key)?)).await?;
-        let mut ids: Vec<String> = answer["models"]
-            .as_array()
-            .ok_or_else(|| unexpected("list of models"))?
-            .iter()
-            .filter(|m| {
-                let methods = m["supportedGenerationMethods"].as_array();
-                methods.is_some_and(|all| all.iter().any(|x| x == "generateContent"))
-            })
-            .filter_map(|m| m["name"].as_str()?.strip_prefix("models/"))
-            .filter(|id| id.contains("image"))
-            .map(str::to_owned)
-            .collect();
-        ids.sort();
-        Ok(ids)
+        http::send(
+            &mut Call::new(Operation::Models(Provider::Google)),
+            get.header("x-goog-api-key", key_header(&self.key)?),
+            |answer| {
+                let mut ids: Vec<String> = answer["models"]
+                    .as_array()
+                    .ok_or_else(|| unexpected("list of models"))?
+                    .iter()
+                    .filter(|m| {
+                        let methods = m["supportedGenerationMethods"].as_array();
+                        methods.is_some_and(|all| all.iter().any(|x| x == "generateContent"))
+                    })
+                    .filter_map(|m| m["name"].as_str()?.strip_prefix("models/"))
+                    .filter(|id| id.contains("image"))
+                    .map(str::to_owned)
+                    .collect();
+                ids.sort();
+                Ok(ids)
+            },
+        )
+        .await
     }
 }
 

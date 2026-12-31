@@ -221,6 +221,21 @@ async fn a_logo_that_cannot_be_had_is_a_placeholder_tried_again_a_day_later() {
         logos.get(&url, "Radio Uno").await;
     }
     assert_eq!(hits.load(Ordering::SeqCst), 4);
+    for marker in std::fs::read_dir(dir.path()).unwrap() {
+        let marker = std::fs::File::open(marker.unwrap().path()).unwrap();
+        marker
+            .set_modified(std::time::SystemTime::UNIX_EPOCH)
+            .unwrap();
+    }
+    logos
+        .get(&format!("http://logos.test:{port}/page"), "Radio Uno")
+        .await;
+    assert_eq!(hits.load(Ordering::SeqCst), 5);
+    let db = melodico_core::db::Db::open(dir.path()).await.unwrap();
+    let text = melodico_core::metrics::metrics().render(&db);
+    assert!(text.contains(r#"cache_lookups_total{cache="station_logo",result="negative"}"#));
+    assert!(text.contains(r#"cache_lookups_total{cache="station_logo",result="invalid"}"#));
+    db.close().await;
     for url in ["", "  ", "not a url", "ftp://logos.test/logo.png"] {
         assert_eq!(
             logos.get(url, "Radio Uno").await,

@@ -248,3 +248,12 @@ async fn a_dns_answer_that_changes_after_the_check_changes_nothing() {
     assert_eq!(lookups.load(Ordering::SeqCst), 1);
     assert_eq!(hits.load(Ordering::SeqCst), 1);
 }
+
+#[tokio::test]
+async fn a_stalled_tcp_dial_carries_a_timeout_kind() {
+    let error = super::dial(std::future::pending(), std::time::Duration::ZERO)
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+    assert_eq!(error.to_string(), "no connection in time");
+}

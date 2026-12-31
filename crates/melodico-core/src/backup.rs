@@ -79,6 +79,7 @@ async fn snapshot(
         return Err(e);
     }
     tokio::fs::rename(&part, &file).await.map_err(on(&file))?;
+    crate::metrics::metrics().archived("backup", &file).await;
     rotate(dir, keep).await?;
     Ok(file)
 }
@@ -91,7 +92,15 @@ fn snapshot_error(name: &str, target: &str, cause: &str) -> String {
 
 /// `PRAGMA integrity_check` of the database file `path`, until `cancel` fires.
 async fn check(path: &Path, cancel: &CancellationToken) -> Result<(), String> {
-    let failed = |e: sqlx::Error| format!("{}: {e}", label(path));
+    let failed = |e: sqlx::Error| {
+        let corrupt = e
+            .as_database_error()
+            .and_then(sqlx::error::DatabaseError::code)
+            .and_then(|code| code.parse::<u32>().ok())
+            .is_some_and(|code| matches!(code & 255, 11 | 26));
+        crate::metrics::metrics().verified(if corrupt { "corrupt" } else { "error" });
+        format!("{}: {e}", label(path))
+    };
     let options = SqliteConnectOptions::new()
         .filename(path)
         .read_only(true)
@@ -108,6 +117,7 @@ async fn check(path: &Path, cancel: &CancellationToken) -> Result<(), String> {
     // history so an empty, unrelated or newer database cannot replace the live one.
     crate::db::check_snapshot(&mut conn).await.map_err(failed)?;
     conn.close().await.map_err(failed)?;
+    crate::metrics::metrics().verified(if rows == ["ok"] { "ok" } else { "corrupt" });
     if rows == ["ok"] {
         Ok(())
     } else {
@@ -252,6 +262,37 @@ fn label(path: &Path) -> &str {
 /// The message of an I/O error on `path`.
 fn on(path: &Path) -> impl FnOnce(io::Error) -> String + '_ {
     move |e| format!("{}: {e}", label(path))
+}
+
+/// Lightweight inventory of published files. Only creation and restore perform
+/// the expensive integrity check. Reject a missing database header or truncated pages.
+pub(crate) fn inventory(dir: &Path) -> io::Result<(i64, i64, i64)> {
+    use std::io::Read;
+    let mut latest = (0, 0, 0);
+    for snapshot in snapshots(dir)? {
+        let Ok(mut file) = restore::source(dir, &snapshot.file) else {
+            continue;
+        };
+        let mut header = [0u8; 100];
+        if file.read_exact(&mut header).is_err() || !header.starts_with(b"SQLite format 3\0") {
+            continue;
+        }
+        let page = match u16::from_be_bytes([header[16], header[17]]) {
+            1 => 65536,
+            n if n.is_power_of_two() && n >= 512 => u64::from(n),
+            _ => continue,
+        };
+        let pages = u32::from_be_bytes([header[28], header[29], header[30], header[31]]);
+        let size = file.metadata()?.len();
+        if pages > 0 && size == page * u64::from(pages) {
+            latest = (
+                latest.0 + 1,
+                snapshot.at,
+                i64::try_from(size).unwrap_or(i64::MAX),
+            );
+        }
+    }
+    Ok(latest)
 }
 
 #[cfg(test)]

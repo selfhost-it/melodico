@@ -1,6 +1,7 @@
 //! The results of a search, by kind, the best first: an exact match, then a prefix, then a
 //! substring; on a tie, what the user played most, then the name.
 
+use crate::metrics::Sql;
 use serde::Serialize;
 use sqlx::sqlite::SqliteRow;
 use sqlx::{FromRow, QueryBuilder, Sqlite};
@@ -72,6 +73,7 @@ pub async fn find(
     kinds: &[Kind],
     limit: i64,
 ) -> sqlx::Result<Found> {
+    let _operation = Sql::Search.operation();
     let wants = |kind| kinds.contains(&kind);
     // The kinds at the same time, each on a connection of its own.
     let (albums, artists, tracks, playlists) = tokio::try_join!(
@@ -94,7 +96,14 @@ where
     T: for<'r> FromRow<'r, SqliteRow> + Send + Unpin,
 {
     match q {
-        Some(mut q) if wanted => q.build_query_as().fetch_all(db.read()).await,
+        Some(mut q) if wanted => {
+            Sql::Search
+                .query(
+                    q.build_query_as()
+                        .fetch_all(&mut *db.read().acquire().await?),
+                )
+                .await
+        }
         _ => Ok(Vec::new()),
     }
 }

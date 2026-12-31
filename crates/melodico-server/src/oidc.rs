@@ -10,6 +10,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use melodico_core::config::{self, Config};
+use melodico_core::metrics::providers::{Call, Operation, Outcome};
 use openidconnect::core::{
     CoreAuthDisplay, CoreAuthPrompt, CoreErrorResponseType, CoreGenderClaim, CoreJsonWebKey,
     CoreJweContentEncryptionAlgorithm, CoreJwsSigningAlgorithm, CoreProviderMetadata,
@@ -174,7 +175,7 @@ impl Oidc {
             return Ok(());
         };
         let issuer = IssuerUrl::from_url(inner.settings.issuer_url.clone());
-        let call = |request| send(inner.http.clone(), request);
+        let call = |request| send(inner.http.clone(), request, Operation::OidcCheck);
         let metadata = CoreProviderMetadata::discover_async(issuer, &call).await?;
         let client = Client::from_provider_metadata(
             metadata,
@@ -226,11 +227,32 @@ impl Oidc {
 }
 
 /// Sends `request` with `http`: the HTTP client of `openidconnect`.
-async fn send(http: reqwest::Client, request: HttpRequest) -> Result<HttpResponse, reqwest::Error> {
-    let response = http.execute(request.try_into()?).await?;
+async fn send(
+    http: reqwest::Client,
+    request: HttpRequest,
+    operation: Operation,
+) -> Result<HttpResponse, reqwest::Error> {
+    let request = request.try_into()?;
+    let mut call = Call::new(operation);
+    call.start();
+    let mut failed = |e: &reqwest::Error| call.end(Outcome::transport(e.is_timeout()));
+    let response = http.execute(request).await.inspect_err(&mut failed)?;
     let status = response.status();
     let headers = response.headers().clone();
-    let body = response.bytes().await?.to_vec();
+    let body = response.bytes().await.inspect_err(failed)?.to_vec();
+    let jwt = headers
+        .get("content-type")
+        .is_some_and(|v| v == "application/jwt");
+    call.end(
+        if status.is_success()
+            && !jwt
+            && serde_json::from_slice::<serde::de::IgnoredAny>(&body).is_err()
+        {
+            Outcome::Invalid
+        } else {
+            Outcome::http(status.as_u16())
+        },
+    );
     let mut out = HttpResponse::new(body);
     *out.status_mut() = status;
     *out.headers_mut() = headers;

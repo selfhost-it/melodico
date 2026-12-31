@@ -10,6 +10,7 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use axum::http::header::{CONTENT_TYPE, RETRY_AFTER};
 use axum::response::{IntoResponse, Response};
+use melodico_core::metrics::SubsonicResult;
 use quick_xml::Writer;
 use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, BytesText, Event};
 use serde_json::{Map, Value, json};
@@ -58,6 +59,7 @@ pub enum Code {
 /// The error of a request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Error {
+    pub(super) outcome: SubsonicResult,
     pub code: Code,
     pub message: String,
     /// Too many failed sign-ins from the address: the answer is a 429 with `Retry-After`.
@@ -66,7 +68,21 @@ pub struct Error {
 
 impl Error {
     pub fn new(code: Code, message: impl Into<String>) -> Error {
+        let outcome = match code {
+            Code::WrongCredentials
+            | Code::TokenNotSupported
+            | Code::MechanismNotSupported
+            | Code::ConflictingMechanisms
+            | Code::InvalidApiKey => SubsonicResult::Auth,
+            Code::NotAuthorized => SubsonicResult::Forbidden,
+            Code::NotFound => SubsonicResult::Missing,
+            Code::Generic
+            | Code::MissingParameter
+            | Code::ClientMustUpgrade
+            | Code::ServerMustUpgrade => SubsonicResult::Invalid,
+        };
         Error {
+            outcome,
             code,
             message: message.into(),
             retry_after: None,
@@ -84,7 +100,14 @@ impl Error {
     /// A failure of the server: the cause goes to the logs, not to the app.
     pub fn internal(cause: impl std::fmt::Display) -> Error {
         tracing::error!(error = %cause, "a request of an app failed");
-        Error::new(Code::Generic, "internal error")
+        Self::internal_error()
+    }
+
+    pub(super) fn internal_error() -> Error {
+        Error {
+            outcome: SubsonicResult::Internal,
+            ..Self::new(Code::Generic, "internal error")
+        }
     }
 }
 

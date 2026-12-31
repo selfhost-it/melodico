@@ -98,10 +98,16 @@ pub(super) struct Signature {
 /// and the Radio library. Else 403: an address without `sig`, of another station or of a revoked
 /// key.
 pub(super) async fn signed(
+    method: axum::http::Method,
     State(state): State<AppState>,
     Path((key, station)): Path<(i64, String)>,
     Query(query): Query<Signature>,
 ) -> Result<Response, ApiError> {
+    use melodico_core::metrics::{
+        delivery::Api,
+        radio::{Decision, Opening},
+    };
+    let mut observation = Opening::new(Api::Subsonic, method != axum::http::Method::HEAD);
     let signer = app_keys::signer(&state.db, &state.master_key, key)
         .await
         .map_err(ApiError::internal)?;
@@ -113,6 +119,7 @@ pub(super) async fn signed(
                 .is_some_and(|sig| signer.check(&station, sig))
     });
     let Some(user) = user else {
+        observation.result = Decision::Denied;
         tracing::warn!(
             key,
             "radio address of an app refused: not signed by a working key"
@@ -123,5 +130,5 @@ pub(super) async fn signed(
             "this address is not signed by a working key",
         ));
     };
-    crate::radio::stream::open(&state, user.user_id, station).await
+    crate::radio::stream::open(&state, user.user_id, station, observation, method).await
 }

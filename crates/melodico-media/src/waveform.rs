@@ -3,6 +3,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
+use melodico_core::metrics::caches::{Cache, Completion};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
@@ -12,6 +13,21 @@ const KEY: &str = "lavfi.astats.Overall.RMS_level=";
 /// Each bar covers the same time as on the slider. Split long spans into frames
 /// of at most one second to keep ffmpeg's working set independent of track length.
 pub async fn calculate(ffmpeg: &Path, file: &Path, duration_ms: i64) -> Option<[u8; BARS]> {
+    let build = Cache::Waveform.build();
+    let result = run(ffmpeg, file, duration_ms).await;
+    build.finish(match &result {
+        Some(Ok(Some(_))) => Completion::Ok,
+        Some(Err(_)) => Completion::Timeout,
+        _ => Completion::Error,
+    });
+    result?.ok()?
+}
+
+async fn run(
+    ffmpeg: &Path,
+    file: &Path,
+    duration_ms: i64,
+) -> Option<Result<Option<[u8; BARS]>, tokio::time::error::Elapsed>> {
     let ms = usize::try_from(duration_ms).ok().filter(|n| *n > 0)?;
     let per_bar = ms.div_ceil(BARS * 1000);
     let count = BARS * per_bar;
@@ -58,13 +74,14 @@ pub async fn calculate(ffmpeg: &Path, file: &Path, duration_ms: i64) -> Option<[
         .kill_on_drop(true)
         .spawn()
         .ok()?;
-    tokio::time::timeout(Duration::from_secs(300), async {
-        let output = BufReader::new(child.stdout.take()?);
-        let levels = bars(output, per_bar).await?;
-        child.wait().await.ok()?.success().then_some(levels)
-    })
-    .await
-    .ok()?
+    Some(
+        tokio::time::timeout(Duration::from_secs(300), async {
+            let output = BufReader::new(child.stdout.take()?);
+            let levels = bars(output, per_bar).await?;
+            child.wait().await.ok()?.success().then_some(levels)
+        })
+        .await,
+    )
 }
 
 /// Sum powers before taking the square root. A mean of logarithmic levels would

@@ -257,6 +257,9 @@ async fn streams_are_limited_by_the_setting() {
     assert_eq!(first.status(), 200);
     let busy = client.get(&url).send().await.unwrap();
     assert_eq!(busy.status(), 503);
+    let text = melodico_core::metrics::metrics().render(&app.db);
+    assert!(text.contains(r#"radio_opens_total{api="rest",result="capacity"}"#));
+    assert!(text.contains(r#"radio_open_seconds_count{result="ok"}"#));
     let body: serde_json::Value = busy.json().await.unwrap();
     assert_eq!(body["error"]["code"], "too_many_streams");
     drop(first);

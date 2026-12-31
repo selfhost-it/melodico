@@ -619,8 +619,12 @@ The Playwright server sets `false` to prevent scheduled runs during tests.
 
 ### `metrics.enabled`
 
-Serve Prometheus metrics on `metrics.listen`, apart from the main port. The metrics:
-[metrics.md](metrics.md).
+Serve Prometheus metrics on `metrics.listen`, apart from the main port. See
+[metrics.md](metrics.md). The example configuration, Docker Compose file,
+systemd unit and NixOS module leave the listener off unless explicitly enabled.
+The browser cannot change this setting. A nonempty environment variable overrides
+the matching TOML value at startup. An empty variable leaves the file in effect,
+so set `MELODICO_METRICS__ENABLED=false` to override a file that enables it.
 
 - Type: boolean
 - Default: `false`
@@ -629,7 +633,9 @@ Serve Prometheus metrics on `metrics.listen`, apart from the main port. The metr
 
 ### `metrics.listen`
 
-Address and port of the metrics.
+Address and port of the metrics. When enabled, a bind failure stops startup
+with an error. Give every instance its own free metrics address. Disabling
+the listener releases its port on shutdown.
 
 - Type: address and port
 - Default: `127.0.0.1:9747`

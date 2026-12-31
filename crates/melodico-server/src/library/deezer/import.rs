@@ -2,16 +2,21 @@
 //! and to the tracks the user matched, in one transaction; "Restore from files" takes them
 //! back. The music files are never touched. See docs/deezer.md, "Import".
 
+mod media;
+
 use std::collections::HashSet;
+
+use media::{artist, cover};
 
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use melodico_core::events::Audience;
 use melodico_core::library::albums;
+use melodico_core::metrics::providers::{CoverChoice, metadata_import};
 use melodico_providers::deezer::matching::{self, Method};
 use melodico_providers::deezer::models::{Album, Track};
-use melodico_scanner::covers::{self, Cover};
+use melodico_scanner::covers;
 use melodico_scanner::credits::{credits, norm};
 use melodico_scanner::imports::{self, Import};
 use melodico_scanner::{artists, portable, sync};
@@ -82,6 +87,15 @@ pub(crate) async fn import(
     Path(id): Path<i64>,
     Json(request): Json<ImportRequest>,
 ) -> Result<Json<Imported>, ApiError> {
+    metadata_import(apply(user, &state, id, request)).await
+}
+
+async fn apply(
+    user: CurrentUser,
+    state: &AppState,
+    id: i64,
+    request: ImportRequest,
+) -> Result<Json<Imported>, ApiError> {
     let mut album = albums::album(&state.db, user.user_id, id).await?;
     super::preview::before_import(&state.db, &mut album).await?;
     let files = albums::files(&state.db, id).await?;
@@ -121,11 +135,11 @@ pub(crate) async fn import(
     let (artist, picture) = if kept(Name::Artist) {
         (None, None)
     } else {
-        let (artist, picture) = artist(&state, &deezer).await;
+        let (artist, picture) = artist(state, &deezer).await;
         (Some(artist), picture)
     };
     let cover = if request.use_cover {
-        cover(&state, &deezer).await
+        cover(state, &deezer).await
     } else {
         None
     };
@@ -149,8 +163,22 @@ pub(crate) async fn import(
         cover,
         tracks: matched,
     };
-    save(&state, &import, picture.as_deref()).await?;
-    changed_event(&state, id);
+    save(state, &import, picture.as_deref()).await?;
+    match (
+        request.use_cover,
+        import.cover.is_some(),
+        deezer
+            .cover_xl
+            .as_deref()
+            .is_some_and(|url| !url.is_empty()),
+    ) {
+        (false, _, _) => CoverChoice::Skipped,
+        (_, true, _) => CoverChoice::Imported,
+        (_, _, false) => CoverChoice::NoOffer,
+        _ => CoverChoice::Failed,
+    }
+    .record();
+    changed_event(state, id);
     Ok(Json(Imported {
         deezer_album_id: deezer.id,
         title: deezer.title,
@@ -347,49 +375,4 @@ fn track_of(id: i64, track: &Track, method: String) -> imports::Track {
         confidence: confidence(&method),
         method,
     }
-}
-
-/// The artist of the Deezer `album`, with its picture saved in the archive when Deezer has one. The
-/// picture is an extra: a failure to read it is logged.
-async fn artist(state: &AppState, album: &Album) -> (imports::Artist, Option<String>) {
-    let picture = match state.deezer.artist(album.artist.id).await {
-        Ok(artist) => state.deezer.picture(&artist).await,
-        Err(e) => Err(e),
-    };
-    let hash = match picture {
-        Ok(Some(path)) => crate::images::hash_file(path).await.ok(),
-        Ok(None) => None,
-        Err(e) => {
-            tracing::warn!(error = %e, "Deezer import: the picture of the artist cannot be read");
-            None
-        }
-    };
-    (
-        imports::Artist {
-            name: album.artist.name.trim().to_owned(),
-            deezer_id: i64::try_from(album.artist.id).unwrap_or(i64::MAX),
-            picture: hash.is_some(),
-        },
-        hash,
-    )
-}
-
-/// The cover of the Deezer `album` from the archive, with its hash and dominant color; none when
-/// Deezer has none, or it cannot be read (logged).
-async fn cover(state: &AppState, album: &Album) -> Option<Cover> {
-    let file = match state.deezer.cover(album).await {
-        Ok(file) => file?,
-        Err(e) => {
-            tracing::warn!(error = %e, "Deezer import: the cover cannot be read");
-            return None;
-        }
-    };
-    let reference = album.id.to_string();
-    tokio::task::spawn_blocking(move || {
-        let read = std::fs::read(file).map_err(|e| e.to_string());
-        covers::found("deezer", &reference, read)
-    })
-    .await
-    .ok()
-    .flatten()
 }

@@ -259,7 +259,14 @@ impl Watcher {
         } else {
             json!({ "folders": pending })
         };
-        match self.jobs.start_with(KIND, Trigger::Watcher, folders).await {
+        let outcome = self.jobs.start_with(KIND, Trigger::Watcher, folders).await;
+        melodico_core::metrics::metrics().watcher_batch(match &outcome {
+            Ok(_) => "scheduled",
+            Err(StartError::AlreadyRunning(_)) => "merged",
+            Err(StartError::Unknown) => "ignored",
+            Err(StartError::Db(_)) => "error",
+        });
+        match outcome {
             Ok(id) => tracing::info!(job = id, folders = pending.len(), "watcher: scan started"),
             Err(StartError::AlreadyRunning(_)) => return true,
             Err(e) => tracing::error!(error = ?e, "watcher: cannot start the scan"),

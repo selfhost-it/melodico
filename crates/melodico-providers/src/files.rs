@@ -5,6 +5,7 @@ use std::io::{self, ErrorKind, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use melodico_core::metrics::caches::Reuse;
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
@@ -19,14 +20,19 @@ pub(super) async fn read_json<T>(
 ) -> Option<T> {
     let bytes = match tokio::fs::read(file).await {
         Ok(bytes) => bytes,
-        Err(e) if e.kind() == ErrorKind::NotFound => return None,
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            Reuse::Miss.metadata();
+            return None;
+        }
         Err(e) => {
+            Reuse::Error.metadata();
             tracing::warn!(file = %file.display(), error = %e, "archive: cannot read, downloading again");
             return None;
         }
     };
     let parsed = serde_json::from_slice(&bytes).and_then(|raw: Value| parse(&raw));
     if let Err(e) = &parsed {
+        Reuse::Invalid.metadata();
         tracing::warn!(file = %file.display(), error = %e, "archive: damaged file, downloading it again");
     }
     parsed.ok()

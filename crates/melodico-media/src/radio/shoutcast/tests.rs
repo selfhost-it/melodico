@@ -8,6 +8,7 @@ use tokio::sync::mpsc;
 
 use crate::outbound::{Found, Lookup, Outbound};
 use crate::radio::{Error, Streams};
+use melodico_core::metrics::radio::Decision;
 
 /// A fake Shoutcast v1 server on loopback. It answers every request with `status` and a stream
 /// of type MP3, with metadata every 16 bytes, then closes; the requests it gets go to the receiver.
@@ -51,10 +52,18 @@ async fn a_shoutcast_v1_station_plays() {
     );
     let (titles, mut received) = mpsc::unbounded_channel();
     let url = format!("http://public.test:{}/;", address.port());
+    let mut outcome = Decision::Other;
     let mut live = streams
-        .open(&url, false, 20, move |title| titles.send(title).unwrap())
+        .open_observed(
+            &url,
+            false,
+            20,
+            move |title| titles.send(title).unwrap(),
+            &mut outcome,
+        )
         .await
         .unwrap();
+    assert_eq!(outcome, Decision::Ok);
     assert_eq!(live.content_type(), "audio/mpeg");
     let mut audio = Vec::new();
     while let Some(chunk) = live.next().await {
@@ -62,6 +71,7 @@ async fn a_shoutcast_v1_station_plays() {
     }
     assert_eq!(audio, [[b'x'; 16], [b'y'; 16]].concat());
     assert_eq!(received.try_recv().unwrap(), "One");
+    assert_fallback("ok").await;
     // The first request is reqwest's, which refuses the answer.
     requests.recv().await.unwrap();
     let request = requests.recv().await.unwrap();
@@ -78,10 +88,16 @@ async fn a_shoutcast_v1_station_that_refuses_is_not_played() {
         Outbound::new(true).unwrap(),
     );
     let url = format!("http://public.test:{}/;", address.port());
-    let Err(Error::Failed(error)) = streams.open(&url, false, 20, |_| {}).await else {
+    let mut outcome = Decision::Other;
+    let Err(Error::Failed(error)) = streams
+        .open_observed(&url, false, 20, |_| {}, &mut outcome)
+        .await
+    else {
         panic!("played");
     };
+    assert_eq!(outcome, Decision::Network);
     assert!(error.contains("ICY 401"), "{error}");
+    assert_fallback("error").await;
 }
 
 #[tokio::test]
@@ -104,4 +120,50 @@ async fn the_second_connection_is_checked_too() {
         panic!("played");
     };
     assert!(error.contains("no public address"), "{error}");
+}
+
+async fn assert_fallback(result: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let db = melodico_core::db::Db::open(dir.path()).await.unwrap();
+    let text = melodico_core::metrics::metrics().render(&db);
+    assert!(text.contains(&format!(
+        r#"radio_shoutcast_fallbacks_total{{result="{result}"}}"#
+    )));
+    db.close().await;
+}
+
+#[tokio::test]
+async fn the_second_connection_preserves_typed_timeouts() {
+    use std::io::{Error as IoError, ErrorKind};
+    for (kind, expected) in [
+        (ErrorKind::TimedOut, Decision::Timeout),
+        (ErrorKind::ConnectionRefused, Decision::Network),
+    ] {
+        let (address, mut requests) = server("ICY 200 OK").await;
+        let calls = AtomicUsize::new(0);
+        let lookup: Lookup = Arc::new(move |_| -> Found {
+            let first = calls.fetch_add(1, Ordering::SeqCst) == 0;
+            Box::pin(async move {
+                if first {
+                    Ok(vec![SocketAddr::new(address.ip(), 0)])
+                } else {
+                    Err(IoError::new(kind, "same failure text"))
+                }
+            })
+        });
+        let public = Outbound::with_dns(lookup, |ip| ip.is_loopback());
+        let streams = Streams::with(public, Outbound::new(true).unwrap());
+        let url = format!("http://radio.test:{}/;", address.port());
+        let mut outcome = Decision::Other;
+        let Err(Error::Failed(error)) = streams
+            .open_observed(&url, false, 20, |_| {}, &mut outcome)
+            .await
+        else {
+            panic!("played");
+        };
+        assert_eq!(error, "same failure text");
+        assert_eq!(outcome, expected);
+        assert!(requests.try_recv().is_ok());
+        assert_eq!(streams.open_now(), 0);
+    }
 }

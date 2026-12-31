@@ -14,6 +14,7 @@ use std::sync::{Arc, PoisonError, Weak};
 use std::time::Duration;
 
 use image::{DynamicImage, ImageFormat, ImageReader, Limits};
+use melodico_core::metrics::caches::{Cache, Completion, Reuse};
 use reqwest::header::CONTENT_TYPE;
 use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex, Semaphore};
@@ -83,12 +84,14 @@ impl Logos {
         let key = hex::encode(digest);
         let png = self.dir.join(format!("{key}.png"));
         let failed = self.dir.join(format!("{key}.failed"));
-        if let Some(logo) = cached(&png, &failed, name).await {
+        if let Some(logo) = cached(&png, &failed, name, false).await {
             return logo;
         }
         // Requests for the same logo wait here for the first one, then find it in the cache.
-        let download = self.download(&key).lock_owned().await;
-        if let Some(logo) = cached(&png, &failed, name).await {
+        let download = Cache::StationLogo
+            .wait_for(self.download(&key).lock_owned())
+            .await;
+        if let Some(logo) = cached(&png, &failed, name, true).await {
             return logo;
         }
         // The download goes on in a task of its own, holding the lock, when the request is
@@ -97,7 +100,9 @@ impl Logos {
             (self.outbound.clone(), self.decodes.clone(), url.to_owned());
         let fetched = tokio::spawn(async move {
             let _download = download;
-            let fetched = fetch(&outbound, &decodes, &url).await;
+            let build = Cache::StationLogo.build();
+            let mut timeout = false;
+            let fetched = download_png(&outbound, &decodes, &url, &mut timeout).await;
             let saved = match &fetched {
                 Ok(bytes) => save(&png, bytes).await,
                 Err(_) => save(&failed, b"").await,
@@ -105,6 +110,13 @@ impl Logos {
             if let Err(e) = saved {
                 tracing::warn!(error = %e, "cannot cache a station logo");
             }
+            build.finish(if timeout {
+                Completion::Timeout
+            } else if fetched.is_ok() {
+                Completion::Ok
+            } else {
+                Completion::Error
+            });
             fetched
         })
         .await
@@ -141,14 +153,26 @@ pub async fn fetch(
     decodes: &Arc<Semaphore>,
     url: &str,
 ) -> Result<Vec<u8>, String> {
+    download_png(outbound, decodes, url, &mut false).await
+}
+
+async fn download_png(
+    outbound: &Outbound,
+    decodes: &Arc<Semaphore>,
+    url: &str,
+    timeout: &mut bool,
+) -> Result<Vec<u8>, String> {
     let url = Url::parse(url).map_err(|e| format!("{url}: {e}"))?;
-    let failed = |e: reqwest::Error| e.without_url().to_string();
+    let mut failed = |e: reqwest::Error| {
+        *timeout = e.is_timeout();
+        e.without_url().to_string()
+    };
     let mut response = outbound
         .get(&url)?
         .timeout(TIMEOUT)
         .send()
         .await
-        .map_err(failed)?;
+        .map_err(&mut failed)?;
     let status = response.status();
     if !status.is_success() {
         return Err(format!("status {status}"));
@@ -167,7 +191,7 @@ pub async fn fetch(
         }
     }
     let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(failed)? {
+    while let Some(chunk) = response.chunk().await.map_err(&mut failed)? {
         if body.len() + chunk.len() > MAX_BYTES {
             return Err(too_large());
         }
@@ -212,21 +236,36 @@ pub fn reencode(bytes: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 /// The cached logo, or the placeholder of a logo that failed less than [`RETRY_AFTER`] ago.
-async fn cached(png: &Path, failed: &Path, name: &str) -> Option<Logo> {
-    if let Ok(bytes) = tokio::fs::read(png).await {
+async fn cached(png: &Path, failed: &Path, name: &str, last: bool) -> Option<Logo> {
+    let cache = Cache::StationLogo;
+    let read = tokio::fs::read(png).await;
+    if let Ok(bytes) = read {
+        let framed =
+            bytes.starts_with(b"\x89PNG\r\n\x1a\n") && bytes.ends_with(b"IEND\xae\x42\x60\x82");
+        cache.lookup(if framed { Reuse::Hit } else { Reuse::Invalid });
         return Some(Logo::Png(bytes));
     }
-    recent(failed)
-        .await
-        .then(|| Logo::Placeholder(placeholder(name)))
-}
-
-/// True if `path` exists and changed less than [`RETRY_AFTER`] ago.
-async fn recent(path: &Path) -> bool {
-    tokio::fs::metadata(path)
-        .await
-        .and_then(|metadata| metadata.modified())
-        .is_ok_and(|changed| changed.elapsed().is_ok_and(|age| age < RETRY_AFTER))
+    let marker = tokio::fs::metadata(failed).await.and_then(|m| m.modified());
+    if marker
+        .as_ref()
+        .is_ok_and(|t| t.elapsed().is_ok_and(|age| age < RETRY_AFTER))
+    {
+        cache.lookup(Reuse::Negative);
+        return Some(Logo::Placeholder(placeholder(name)));
+    }
+    if last {
+        let unavailable = |e: &io::Error| e.kind() != io::ErrorKind::NotFound;
+        let result =
+            if read.as_ref().is_err_and(unavailable) || marker.as_ref().is_err_and(unavailable) {
+                Reuse::Error
+            } else if marker.is_ok() {
+                Reuse::Invalid
+            } else {
+                Reuse::Miss
+            };
+        cache.lookup(result);
+    }
+    None
 }
 
 /// Writes `bytes` to `path` through a file of its own, so a reader never sees half a file.

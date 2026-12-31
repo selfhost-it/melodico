@@ -2,6 +2,7 @@
 //! on the map with their stations, the search of a place or a station, and a station never heard
 //! ("Sorprendimi").
 
+use crate::metrics::Sql;
 use std::collections::BTreeMap;
 
 use serde::Serialize;
@@ -83,16 +84,22 @@ fn failed(e: &sqlx::Error) -> String {
 
 /// The stations and countries of the catalog, and the continents with their countries.
 pub async fn overview(db: &Db) -> Result<Overview, String> {
-    let totals = sqlx::query!(
-        r#"SELECT count(*) AS "stations!: i64",
+    let _operation = Sql::RadioCatalog.operation();
+    let totals = Sql::RadioCatalog
+        .query(
+            sqlx::query!(
+                r#"SELECT count(*) AS "stations!: i64",
                   count(DISTINCT NULLIF(countrycode, '')) AS "countries!: i64"
            FROM radio_stations"#
-    )
-    .fetch_one(db.read())
-    .await
-    .map_err(|e| failed(&e))?;
-    let rows = sqlx::query!(
-        r#"WITH found AS (
+            )
+            .fetch_one(&mut *db.read().acquire().await.map_err(|e| failed(&e))?),
+        )
+        .await
+        .map_err(|e| failed(&e))?;
+    let rows = Sql::RadioCatalog
+        .query(
+            sqlx::query!(
+                r#"WITH found AS (
                SELECT countrycode, count(*) AS stations FROM radio_stations GROUP BY countrycode
            )
            SELECT c.continent AS "continent!: String", c.countrycode AS "countrycode!: String",
@@ -101,10 +108,11 @@ pub async fn overview(db: &Db) -> Result<Overview, String> {
            JOIN radio_countries AS c ON c.countrycode = f.countrycode
            LEFT JOIN radio_places AS l ON l.countrycode = f.countrycode AND l.place IS NULL
            ORDER BY f.stations DESC, f.countrycode"#
-    )
-    .fetch_all(db.read())
-    .await
-    .map_err(|e| failed(&e))?;
+            )
+            .fetch_all(&mut *db.read().acquire().await.map_err(|e| failed(&e))?),
+        )
+        .await
+        .map_err(|e| failed(&e))?;
     let mut by_code: BTreeMap<String, Vec<Country>> = BTreeMap::new();
     for row in rows {
         by_code.entry(row.continent).or_default().push(Country {
@@ -174,9 +182,11 @@ pub async fn stations(
     limit: i64,
 ) -> Result<Vec<Summary>, String> {
     let fresh = filter.fresh;
-    sqlx::query_as!(
-        Summary,
-        r#"SELECT s.uuid AS "id!: String", s.name, s.homepage, s.countrycode,
+    Sql::RadioCatalog
+        .query(
+            sqlx::query_as!(
+                Summary,
+                r#"SELECT s.uuid AS "id!: String", s.name, s.homepage, s.countrycode,
                   s.place AS "place?: String", s.tags, s.codec, s.bitrate,
                   0 AS "custom!: bool"
            FROM radio_stations AS s LEFT JOIN radio_countries AS c ON c.countrycode = s.countrycode
@@ -187,17 +197,18 @@ pub async fn stations(
              AND (NOT ?5 OR NOT EXISTS (
                  SELECT 1 FROM radio_history AS h WHERE h.user_id = ?6 AND h.station = s.uuid))
            ORDER BY s.votes DESC, s.clickcount DESC, s.name LIMIT ?7"#,
-        filter.continent,
-        filter.country,
-        filter.place,
-        filter.name,
-        fresh,
-        user,
-        limit
-    )
-    .fetch_all(db.read())
-    .await
-    .map_err(|e| failed(&e))
+                filter.continent,
+                filter.country,
+                filter.place,
+                filter.name,
+                fresh,
+                user,
+                limit
+            )
+            .fetch_all(&mut *db.read().acquire().await.map_err(|e| failed(&e))?),
+        )
+        .await
+        .map_err(|e| failed(&e))
 }
 
 /// A station of the catalog that worked at its last check and that `user` never started, drawn at

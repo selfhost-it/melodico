@@ -3,6 +3,28 @@
 Every release of melodico: what changed for the people who install and use it. Versions follow
 [SemVer](https://semver.org).
 
+## [0.1.0-rc.21] - 2026-12-30
+
+### Monitoring
+
+- Set `MELODICO_METRICS__ENABLED=true` and restart to serve Prometheus metrics on a
+  separate private listener. It remains off by default. See the [setup and example queries](https://github.com/selfhost-it/melodico/blob/v0.1.0-rc.21/docs/metrics.md).
+- Compare response times, cancellations and errors across REST and Subsonic,
+  including logical errors returned with HTTP 200.
+- Track music, audiobook and radio traffic separately. Inspect time to first audio
+  bytes, partial requests, interrupted responses, download volume and encoder load.
+  These server measurements cannot tell when sound reached the listener.
+- Diagnose radio source failures, audiobook resume conflicts, cache misses, slow
+  database operations, library scans, backups and external service failures.
+- Compare version and process start time alongside database size and runtime delays.
+
+### Fixes
+
+- Playback holds a transcoding slot until FFmpeg exits, so rapid seeks respect the
+  configured concurrency limit.
+- A failed radio catalog archive update preserves the previous catalog. File paths
+  stay out of shared archive error messages.
+
 ## [0.1.0-rc.20] - 2026-12-30
 
 ### Before you upgrade

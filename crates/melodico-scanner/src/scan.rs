@@ -4,19 +4,20 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
-use std::num::NonZero;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use melodico_core::db::Db;
 use melodico_core::events::{Audience, Events};
+use melodico_core::metrics::LibraryKind::Music;
 pub(crate) mod read;
-use rayon::{ThreadPool, ThreadPoolBuilder};
+mod worker;
 use read::read_batch;
 use serde_json::json;
 use sqlx::SqliteConnection;
+pub(crate) use worker::{blocking, blocking_in};
 
 use crate::guard::{self, Refusal};
 use crate::issues::Issues;
@@ -110,9 +111,45 @@ pub(crate) async fn scan_approved(
     observer: &dyn Observer,
     approved: Option<(Refusal, i64)>,
 ) -> Result<Report, ScanError> {
-    let mut status = Status::new(observer, estimate);
-    let walked = walk_reporting(music_dir, scope, &mut status).await?;
-    apply_walk(db, events, music_dir, scope, status, walked, approved).await
+    let timer = Music.scan(scope.is_full());
+    let result = async {
+        let mut status = Status::new(observer, estimate);
+        let phase = Music.phase("walk");
+        let walked = walk_reporting(music_dir, scope, &mut status).await?;
+        drop(phase);
+        apply_walk(db, events, music_dir, scope, status, walked, approved).await
+    }
+    .await;
+    timer.finish(match &result {
+        Ok(_) => "ok",
+        Err(ScanError::Refused(_)) => "guard",
+        Err(ScanError::Cancelled) => "cancelled",
+        Err(_) => "failed",
+    });
+    if result.is_ok() {
+        Music.published(db).await;
+    }
+    result
+}
+
+fn observe_root(walked: &Walk, outside: usize) -> (bool, usize) {
+    let root_readable = !walked.unreadable.iter().any(String::is_empty);
+    // A partial scan sees the folder through the tracks outside its scope.
+    let files = if walked.empty_root {
+        0
+    } else {
+        walked.files.len() + outside
+    };
+    Music.access(if !root_readable {
+        "unavailable"
+    } else if files == 0 {
+        "empty"
+    } else if !walked.unreadable.is_empty() {
+        "partial"
+    } else {
+        "accessible"
+    });
+    (root_readable, files)
 }
 
 pub(crate) async fn apply_walk(
@@ -136,13 +173,7 @@ pub(crate) async fn apply_walk(
         present,
         outside,
     } = changes::snapshot(db, scope).await?;
-    let root_readable = !walked.unreadable.iter().any(String::is_empty);
-    // A partial scan sees the folder through the tracks outside its scope.
-    let files = if walked.empty_root {
-        0
-    } else {
-        walked.files.len() + outside
-    };
+    let (root_readable, files) = observe_root(&walked, outside);
     let changes = changes::classify(walked.files, paths, &walked.unreadable);
     let mut report = Report {
         unchanged: changes.unchanged,
@@ -150,6 +181,7 @@ pub(crate) async fn apply_walk(
         ..Report::default()
     };
     status.done = changes.unchanged;
+    Music.files("reused", changes.unchanged);
 
     let issues = walked.issues;
     let Plan {
@@ -159,6 +191,7 @@ pub(crate) async fn apply_walk(
         gone,
         failed,
     } = plan(db, root, changes, was_missing, &issues).await?;
+    Music.files("failed", failed);
     report.moved = moved.len();
     report.failed = failed;
     report.missing = gone.len();
@@ -182,6 +215,7 @@ pub(crate) async fn apply_walk(
         } else {
             tx.commit().await?;
             tracing::warn!(%refusal, "scan: the music folder seems empty or not mounted");
+            Music.stopped(refusal.reason.label());
             events.publish(guard::EVENT, Audience::Admins, &refusal);
             return Err(ScanError::Refused(refusal));
         }
@@ -191,11 +225,13 @@ pub(crate) async fn apply_walk(
     move_albums(&mut tx, &mut writer, &moved_to, &moved).await?;
     writer.refresh(&mut tx).await?;
     tx.commit().await?;
+    Music.files("missing", gone.len());
     status.send(&report, false);
 
     let written = write_batches(db, &items, &mut writer, &mut report, &issues, &mut status).await?;
     let stopped = written < items.len();
 
+    let _publish = Music.phase("publish");
     // Also after a stop: nothing is left orphan.
     let mut tx = db.begin_write().await?;
     // Only a full scan looks for every missing track, and any of them may be in what it could not
@@ -248,9 +284,16 @@ async fn write_batches(
         if status.observer.cancelled() {
             return Ok(written);
         }
+        let read = Music.phase("read");
         let ready = read_batch(writer.root(), batch.to_vec(), issues.clone()).await?;
+        drop(read);
+        Music.files("failed", batch.len() - ready.len());
+        let added = ready.iter().filter(|r| r.id.is_none()).count();
+        Music.files("read", added);
+        Music.files("updated", ready.len() - added);
+        let _write = Music.phase("write");
         report.failed += batch.len() - ready.len();
-        report.added += ready.iter().filter(|r| r.id.is_none()).count();
+        report.added += added;
         let mut tx = db.begin_write().await?;
         for ready in &ready {
             writer.track(&mut tx, ready).await?;
@@ -332,36 +375,6 @@ async fn majorities(
         }
     }
     Ok(follow)
-}
-
-/// Runs `work` off the async threads, on the scan's worker pool.
-pub(crate) async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, ScanError> {
-    blocking_in(pool(), work).await
-}
-
-/// Runs `work` off the async threads, on `pool`.
-pub(crate) async fn blocking_in<T: Send + 'static>(
-    pool: &'static ThreadPool,
-    work: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, ScanError> {
-    tokio::task::spawn_blocking(|| pool.install(work))
-        .await
-        .map_err(|e| ScanError::Worker(e.to_string()))
-}
-
-/// The worker threads of scans: two per core, at most 8, since they mostly wait for the disk (a NAS).
-fn pool() -> &'static ThreadPool {
-    static POOL: OnceLock<ThreadPool> = OnceLock::new();
-    POOL.get_or_init(|| {
-        let cores = std::thread::available_parallelism().map_or(2, NonZero::get);
-        ThreadPoolBuilder::new()
-            .num_threads((2 * cores).min(8))
-            .thread_name(|n| format!("scan-{n}"))
-            .build()
-            .expect("the scan threads start")
-    })
 }
 
 fn unix_now() -> i64 {

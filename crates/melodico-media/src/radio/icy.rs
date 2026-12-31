@@ -3,6 +3,8 @@
 //! of length, in units of 16 bytes, then text such as `StreamTitle='Artist - Title';`, padded
 //! with zeros. [`Icy`] takes the blocks out of the audio and reads the title.
 
+use melodico_core::metrics::radio::icy_blocks;
+
 /// What comes next in the stream.
 #[derive(Clone, Copy, Debug)]
 enum Next {
@@ -36,6 +38,7 @@ impl Icy {
     /// a block of `input` changed it: the latest, when several did.
     pub(crate) fn push(&mut self, mut input: &[u8], audio: &mut Vec<u8>) -> Option<String> {
         let mut changed = None;
+        let (mut complete, mut malformed) = (0, 0);
         while let Some(&first) = input.first() {
             self.next = match self.next {
                 Next::Audio(left) => {
@@ -52,7 +55,10 @@ impl Icy {
                     input = &input[1..];
                     self.meta.clear();
                     match usize::from(first) * 16 {
-                        0 => Next::Audio(self.metaint),
+                        0 => {
+                            complete += 1;
+                            Next::Audio(self.metaint)
+                        }
                         length => Next::Meta(length),
                     }
                 }
@@ -63,6 +69,11 @@ impl Icy {
                     if n < left {
                         Next::Meta(left - n)
                     } else {
+                        if malformed_title(&self.meta) {
+                            malformed += 1;
+                        } else {
+                            complete += 1;
+                        }
                         if let Some(title) = title(&self.meta)
                             && self.title.as_ref() != Some(&title)
                         {
@@ -74,8 +85,27 @@ impl Icy {
                 }
             };
         }
+        icy_blocks(complete, malformed);
         changed
     }
+
+    /// A declared block ended prematurely at the station. A listener leaving
+    /// mid-block is not evidence that the upstream payload was malformed.
+    pub(super) fn finish(&mut self) {
+        if matches!(self.next, Next::Meta(_)) {
+            icy_blocks(0, 1);
+            self.next = Next::Audio(self.metaint);
+        }
+    }
+}
+
+fn malformed_title(meta: &[u8]) -> bool {
+    const KEY: &[u8] = b"StreamTitle=";
+    let Some(i) = meta.windows(KEY.len()).position(|w| w == KEY) else {
+        return false;
+    };
+    let text = &meta[i + KEY.len()..];
+    !text.starts_with(b"'") || !text[1..].contains(&b'\'')
 }
 
 /// The `StreamTitle` of a block of metadata, if it has one. The text is UTF-8, else Latin-1, as

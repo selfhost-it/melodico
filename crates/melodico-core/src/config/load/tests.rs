@@ -140,6 +140,42 @@ fn a_file_given_replaces_melodico_toml() {
 }
 
 #[test]
+fn metrics_environment_overrides_each_file_value_only_when_nonempty() {
+    Jail::expect_with(|jail| {
+        jail.set_env("MELODICO_DATA_DIR", "/data");
+        let read = || Config::load(None).unwrap().metrics;
+        jail.set_env("MELODICO_METRICS__ENABLED", "");
+        jail.set_env("MELODICO_METRICS__LISTEN", "");
+        assert!(!read().enabled);
+        jail.create_file(
+            "melodico.toml",
+            r#"
+[metrics]
+enabled = true
+listen = "127.0.0.1:8001"
+"#,
+        )?;
+        assert!(read().enabled);
+        assert_eq!(read().listen, parse("127.0.0.1:8001"));
+        jail.set_env("MELODICO_METRICS__ENABLED", "false");
+        assert!(!read().enabled);
+        assert_eq!(read().listen, parse("127.0.0.1:8001"));
+        jail.set_env("MELODICO_METRICS__LISTEN", "127.0.0.1:8002");
+        assert_eq!(read().listen, parse("127.0.0.1:8002"));
+        assert!(!read().enabled);
+        jail.create_file("off.toml", "[metrics]\nenabled = false")?;
+        jail.set_env("MELODICO_METRICS__ENABLED", "true");
+        assert!(
+            Config::load(Some(Path::new("off.toml")))
+                .unwrap()
+                .metrics
+                .enabled
+        );
+        Ok(())
+    });
+}
+
+#[test]
 fn every_key_can_be_set_from_the_environment() {
     Jail::expect_with(|jail| {
         for (name, value) in [
@@ -275,6 +311,7 @@ fn an_invalid_value_names_its_key_and_the_reason() {
             "transcode.max_concurrent",
         ),
         ("MELODICO_METRICS__ENABLED", "maybe", "metrics.enabled"),
+        ("MELODICO_METRICS__LISTEN", "localhost", "metrics.listen"),
         ("MELODICO_LOG__FORMAT", "xml", "log.format"),
         ("MELODICO_LOG__COLOR", "yes", "color"),
         (

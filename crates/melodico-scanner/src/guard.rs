@@ -33,6 +33,16 @@ pub enum Reason {
     TooManyMissing,
 }
 
+impl Reason {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Missing => "unavailable",
+            Self::Empty => "empty",
+            Self::TooManyMissing => "too_many_missing",
+        }
+    }
+}
+
 /// A scan stopped by the guard: the data of the event [`EVENT`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, utoipa::ToSchema)]
 #[schema(as = ScanRefusal)]

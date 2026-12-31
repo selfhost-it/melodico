@@ -33,6 +33,7 @@ use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use melodico_core::access::Library;
+use melodico_core::metrics::{SubsonicResult, metrics};
 use url::form_urlencoded;
 
 use self::response::{Code, Error, Format, Payload, Reply, respond};
@@ -53,7 +54,15 @@ pub(crate) fn router(state: &AppState) -> Router {
         .route("/rest/download", any())
         .route("/rest/download.view", any())
         // The stream of a station from the signed address of `getInternetRadioStations`.
-        .route("/rest/radio/{key}/{station}", get(radio::signed))
+        .route(
+            "/rest/radio/{key}/{station}",
+            get(radio::signed).layer(axum::middleware::map_response(
+                |response: Response| async move {
+                    metrics().subsonic("stream", outcome(response.status()));
+                    response
+                },
+            )),
+        )
         .with_state(state.clone())
 }
 
@@ -140,10 +149,32 @@ async fn rest(
     let method = uri.path().rsplit('/').next().unwrap_or_default();
     let method = method.strip_suffix(".view").unwrap_or(method);
     let head = verb == Method::HEAD;
-    match answer(&state, ip, method, &params, (&headers, head), format).await {
+    let answer = answer(&state, ip, method, &params, (&headers, head), format).await;
+    let result = match &answer {
+        Ok(Answer::Ready(response)) => outcome(response.status()),
+        Ok(Answer::Payload(_)) => SubsonicResult::Ok,
+        Err(error) if error.retry_after.is_some() => SubsonicResult::Busy,
+        Err(error) => error.outcome,
+    };
+    metrics().subsonic(method, result);
+    match answer {
         Ok(Answer::Ready(response)) => response,
         Ok(Answer::Payload(payload)) => respond(Ok(payload), format),
         Err(error) => respond(Err(error), format),
+    }
+}
+
+fn outcome(status: StatusCode) -> SubsonicResult {
+    match status {
+        StatusCode::NOT_MODIFIED => SubsonicResult::Ok,
+        StatusCode::UNAUTHORIZED => SubsonicResult::Auth,
+        StatusCode::NOT_FOUND => SubsonicResult::Missing,
+        StatusCode::FORBIDDEN => SubsonicResult::Forbidden,
+        StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE => SubsonicResult::Busy,
+        s if s.is_success() => SubsonicResult::Ok,
+        s if s.is_server_error() => SubsonicResult::Internal,
+        s if s.is_client_error() => SubsonicResult::Invalid,
+        _ => SubsonicResult::Other,
     }
 }
 

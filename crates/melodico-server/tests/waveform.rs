@@ -273,6 +273,9 @@ echo lavfi.astats.Overall.RMS_level=-10
                 .await
                 .is_err()
         );
+        let text = melodico_core::metrics::metrics().render(&app.db);
+        assert!(text.contains(r#"cache_waiting{cache="waveform"}"#));
+        assert!(text.contains(r#"cache_builds_active{cache="waveform"}"#));
         let stream = request(&app, &exe, &second, "/api/tracks/1/stream?quality=320").await;
         assert_eq!(stream.headers()["x-melodico-stream"], "mp3_320");
         fs::write(release, b"").unwrap();

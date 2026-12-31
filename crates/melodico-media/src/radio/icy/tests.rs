@@ -106,3 +106,17 @@ fn random_bytes_never_break_the_reader_of_metadata() {
     let meta = b"StreamTitle='\xff\x00\x1b[31mRosso';";
     assert_eq!(title(meta).as_deref(), Some("\u{ff}\0\u{1b}[31mRosso"));
 }
+
+#[test]
+fn title_omission_is_distinct_from_an_unterminated_title() {
+    for bytes in [
+        b"StreamUrl='url';".as_slice(),
+        b"StreamTitle='';",
+        b"StreamTitle='Citt\xe0';",
+        "StreamTitle='Città';".as_bytes(),
+    ] {
+        assert!(!super::malformed_title(bytes));
+    }
+    assert!(super::malformed_title(b"StreamTitle='unfinished"));
+    assert!(super::malformed_title(b"StreamTitle="));
+}

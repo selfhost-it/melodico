@@ -71,6 +71,7 @@ enum ConfigCommand {
 }
 
 fn main() -> ExitCode {
+    melodico_core::metrics::metrics();
     let cli = Cli::parse();
     let command = cli.command.unwrap_or(Command::Serve);
     if let Command::Version = command {
@@ -202,12 +203,12 @@ fn serve_metrics(
     db: &Db,
     stopping: &CancellationToken,
 ) -> tokio::task::JoinHandle<std::io::Result<()>> {
+    melodico_core::metrics::metrics().monitor_files(config.data_dir.clone(), stopping.clone());
     tracing::info!(address = %config.metrics.listen, "serving metrics");
-    tokio::spawn(melodico_server::serve(
+    tokio::spawn(melodico_server::metrics::serve(
         listener,
-        melodico_server::metrics::app(db.clone()),
-        stopping.clone().cancelled_owned(),
-        melodico_server::GRACE,
+        db.clone(),
+        stopping.clone(),
     ))
 }
 
@@ -230,7 +231,7 @@ async fn serve(config: &Config) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let checkpoints = tokio::spawn(db.clone().checkpoint_when_idle(CHECKPOINT_PERIOD));
-    let (logos, streams, deezer, openlibrary, lrclib) = match providers(&db, config) {
+    let (logos, streams, deezer, openlibrary, lrclib) = match providers(&db, config).await {
         Ok(providers) => providers,
         Err(code) => return code,
     };

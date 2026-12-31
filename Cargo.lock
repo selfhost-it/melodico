@@ -2382,7 +2382,7 @@ dependencies = [
 
 [[package]]
 name = "melodico-core"
-version = "0.1.0-rc.20"
+version = "0.1.0-rc.21"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -2404,6 +2404,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "sqlx",
+ "sqlx-core",
  "subtle",
  "tempfile",
  "tokio",
@@ -2418,7 +2419,7 @@ dependencies = [
 
 [[package]]
 name = "melodico-media"
-version = "0.1.0-rc.20"
+version = "0.1.0-rc.21"
 dependencies = [
  "async_zip",
  "axum",
@@ -2437,13 +2438,14 @@ dependencies = [
  "synthlib",
  "tempfile",
  "tokio",
+ "tokio-util",
  "tracing",
  "url",
 ]
 
 [[package]]
 name = "melodico-providers"
-version = "0.1.0-rc.20"
+version = "0.1.0-rc.21"
 dependencies = [
  "async-compression",
  "axum",
@@ -2467,7 +2469,7 @@ dependencies = [
 
 [[package]]
 name = "melodico-scanner"
-version = "0.1.0-rc.20"
+version = "0.1.0-rc.21"
 dependencies = [
  "getrandom 0.4.4",
  "hex",
@@ -2495,7 +2497,7 @@ dependencies = [
 
 [[package]]
 name = "melodico-server"
-version = "0.1.0-rc.20"
+version = "0.1.0-rc.21"
 dependencies = [
  "argon2",
  "async_zip",
@@ -4433,7 +4435,7 @@ dependencies = [
 
 [[package]]
 name = "synthlib"
-version = "0.1.0-rc.20"
+version = "0.1.0-rc.21"
 dependencies = [
  "lofty",
  "serde",

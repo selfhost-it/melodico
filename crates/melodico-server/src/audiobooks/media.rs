@@ -5,6 +5,8 @@ use axum::{
     http::{HeaderMap, Method},
     response::Response,
 };
+use melodico_core::metrics::caches::Cache;
+use melodico_core::metrics::{book_media::FailureKind, metrics};
 use melodico_core::{audiobooks, library::Error};
 use melodico_media::{policy::Source, transcode::Input};
 use melodico_scanner::{covers, tags};
@@ -106,6 +108,23 @@ pub(crate) async fn stream(
     .await
 }
 
+pub(super) fn selection(error: &Error) {
+    metrics().book_failure(if matches!(error, Error::NotFound) {
+        FailureKind::Missing
+    } else {
+        FailureKind::Other
+    });
+}
+
+pub(super) async fn open_audio(
+    state: &AppState,
+    path: impl Into<PathBuf>,
+) -> Result<File, ApiError> {
+    open(state, path)
+        .await
+        .inspect_err(|_| metrics().book_failure(FailureKind::Unreadable))
+}
+
 pub(crate) async fn play(
     state: &AppState,
     viewer: &CurrentUser,
@@ -114,7 +133,9 @@ pub(crate) async fn play(
     asked: Play,
     headers: &HeaderMap,
 ) -> Result<Response, ApiError> {
-    let (path, duration, scanned) = audiobooks::file(&state.db, book, id).await?;
+    let (path, duration, scanned) = audiobooks::file(&state.db, book, id)
+        .await
+        .inspect_err(selection)?;
     let (container, fallback) = format(&path);
     let codec = scanned.as_deref().unwrap_or(fallback);
     let source = Source {
@@ -122,11 +143,12 @@ pub(crate) async fn play(
         bitrate: None,
         lossless: tags::is_lossless(codec),
     };
-    let file = open(state, path).await?;
+    let file = open_audio(state, path).await?;
     stream::serve(
         state,
         viewer,
         Audio {
+            medium: melodico_core::metrics::delivery::File::Audiobook,
             input: Input::Open(file),
             source,
             container,
@@ -136,6 +158,11 @@ pub(crate) async fn play(
         headers,
     )
     .await
+    .inspect_err(|error| {
+        if error.status == axum::http::StatusCode::UNPROCESSABLE_ENTITY {
+            metrics().book_failure(FailureKind::InvalidOffset);
+        }
+    })
 }
 
 pub(crate) async fn image(
@@ -192,5 +219,5 @@ pub(crate) async fn cover(
 ) -> Result<Response, ApiError> {
     let size = images::size(&params)?;
     let (hash, load) = image(&state, id).await?;
-    images::respond(&state, &hash, size, false, &headers, load).await
+    images::respond(&state, Cache::BookCover, &hash, size, false, &headers, load).await
 }

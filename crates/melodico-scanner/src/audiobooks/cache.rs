@@ -6,6 +6,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 use melodico_core::db::Db;
+use melodico_core::metrics::LibraryKind::Audiobook;
 use twox_hash::XxHash3_128;
 
 use super::metadata::{File, Metadata};
@@ -66,14 +67,20 @@ impl Cache {
         ffprobe: &Path,
     ) -> Result<(File, Metadata), String> {
         let absolute = root.join(&path);
+        let classification = if self.entries.contains_key(&path) {
+            "updated"
+        } else {
+            "read"
+        };
         let Some(key) = self.key(&absolute) else {
-            return File::read(root, path, ffprobe);
+            return File::read(root, path, ffprobe).inspect(|_| Audiobook.files(classification, 1));
         };
         if let Some(bytes) = self.entries.remove(&path)
             && let Ok(text) = String::from_utf8(bytes)
             && let Some((mut file, meta)) = decode(&text, &key)
             && file.path == path
         {
+            Audiobook.files("reused", 1);
             file.analysis = Some(text);
             return Ok((file, meta));
         }
@@ -84,6 +91,7 @@ impl Cache {
             let checksum = XxHash3_128::oneshot(payload.as_bytes());
             file.analysis = Some(format!("{key}:{checksum:x}:{payload}"));
         }
+        Audiobook.files(classification, 1);
         Ok((file, meta))
     }
 

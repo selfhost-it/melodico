@@ -95,6 +95,7 @@ async fn a_client_with_the_image_gets_304() {
         .await
         .unwrap();
     assert_eq!(again.status(), 304);
+    assert_eq!(app.state.images.cache_size(), 0);
     assert_eq!(again.headers()["etag"], etag.as_str());
     // Without the hash in the URL the browser asks again each time.
     assert_eq!(again.headers()["cache-control"], "no-cache");

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::db::Db;
 use crate::library::Error;
 use crate::library::tracks::{self, Track};
+use crate::metrics::{MusicUpdate, metrics};
 
 /// A queue as a client saves it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, utoipa::ToSchema)]
@@ -87,6 +88,32 @@ pub async fn load(db: &Db, user: i64) -> Result<SavedQueue, Error> {
 /// Replaces the queue of `user`; `changed_by` names the client. An automatic save leaves the queue that
 /// a newer choice or an app changed last as it is.
 pub async fn save(db: &Db, user: i64, queue: &NewQueue, changed_by: &str) -> Result<(), Error> {
+    let source = if queue.automatic {
+        MusicUpdate::Progress
+    } else {
+        MusicUpdate::Queue
+    };
+    replace(db, user, queue, changed_by, source).await
+}
+
+/// Save a Subsonic queue. Its untrusted client name cannot select a metric label.
+pub async fn save_from_app(
+    db: &Db,
+    user: i64,
+    queue: &NewQueue,
+    client: &str,
+) -> Result<(), Error> {
+    replace(db, user, queue, client, MusicUpdate::App).await
+}
+
+async fn replace(
+    db: &Db,
+    user: i64,
+    queue: &NewQueue,
+    changed_by: &str,
+    source: MusicUpdate,
+) -> Result<(), Error> {
+    let write = metrics().music_sync(source);
     let len = i64::try_from(queue.track_ids.len()).unwrap_or(i64::MAX);
     if queue.current_index < 0 || (len > 0 && queue.current_index >= len) {
         return Err(Error::Invalid("current_index is not a track of the queue"));
@@ -108,6 +135,7 @@ pub async fn save(db: &Db, user: i64, queue: &NewQueue, changed_by: &str) -> Res
     .fetch_all(&mut *tx)
     .await?;
     if queue.automatic && pages.first().is_some_and(|page| page.0 != client) {
+        write.ignored();
         return Ok(());
     }
     // A second choice or a closing beacon can arrive before an earlier PUT of the same page.
@@ -116,6 +144,7 @@ pub async fn save(db: &Db, user: i64, queue: &NewQueue, changed_by: &str) -> Res
             .iter()
             .any(|page| page.0 == client && page.1 >= sequence)
     {
+        write.ignored();
         return Ok(());
     }
     sqlx::query!(
@@ -150,6 +179,7 @@ pub async fn save(db: &Db, user: i64, queue: &NewQueue, changed_by: &str) -> Res
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    write.accepted();
     Ok(())
 }
 

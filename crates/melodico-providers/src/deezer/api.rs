@@ -8,7 +8,11 @@ use super::{Deezer, Error};
 impl Deezer {
     /// The albums that match `query`: `/search/album?q=`.
     pub async fn search_albums(&self, query: &str) -> Result<Vec<AlbumSummary>, Error> {
-        let page: Page<_> = self.get("search/album", &[("q", query)]).await?;
+        let page: Page<_> = self
+            .get_with("search/album", &[("q", query)], |p: &Page<AlbumSummary>| {
+                p.data.is_empty()
+            })
+            .await?;
         Ok(page.data)
     }
 
@@ -56,7 +60,11 @@ impl Deezer {
 
     /// The artists that match `query`: `/search/artist?q=`.
     pub async fn search_artists(&self, query: &str) -> Result<Vec<Artist>, Error> {
-        let page: Page<_> = self.get("search/artist", &[("q", query)]).await?;
+        let page: Page<_> = self
+            .get_with("search/artist", &[("q", query)], |p: &Page<Artist>| {
+                p.data.is_empty()
+            })
+            .await?;
         Ok(page.data)
     }
 }

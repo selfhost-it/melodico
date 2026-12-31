@@ -20,8 +20,10 @@ pub(super) async fn run(
     kind: &'static str,
     id: i64,
     (cancel, params): (CancellationToken, Value),
+    trigger: super::Trigger,
     work: JobFn,
 ) {
+    let measurement = metrics().job_started(kind, trigger);
     let (progress, updates) = watch::channel(Progress::default());
     let reporter = tokio::spawn(report(jobs.clone(), kind, id, updates));
     let job = Job {
@@ -35,6 +37,15 @@ pub(super) async fn run(
     let outcome = tokio::spawn(async move { work(job).await }).await;
     // Taken now: a cancel that comes once the work has ended does not change how it ended.
     let cancelled = cancel.is_cancelled();
+    if let Some(measurement) = measurement {
+        measurement.finish(match &outcome {
+            _ if cancelled && jobs.0.shutdown.is_cancelled() => "shutdown",
+            _ if cancelled => "cancelled",
+            Ok(Ok(())) => "ok",
+            Ok(Err(_)) => "failed",
+            Err(_) => "panic",
+        });
+    }
     reporter.await.ok();
     let (state, error) = match outcome {
         _ if cancelled && jobs.0.shutdown.is_cancelled() => {
@@ -49,16 +60,18 @@ pub(super) async fn run(
     if state == "failed" {
         metrics().job_failed(kind);
     }
-    let saved = sqlx::query!(
-        "UPDATE jobs SET state = ?, error = ?, finished_at = unixepoch() WHERE id = ?",
-        state,
-        error,
-        id
+    let saved = sqlx::query_scalar::<_, i64>(
+        "UPDATE jobs SET state = ?, error = ?, finished_at = unixepoch() WHERE id = ? RETURNING finished_at",
     )
-    .execute(jobs.0.db.write())
+    .bind(state)
+    .bind(&error)
+    .bind(id)
+    .fetch_one(jobs.0.db.write())
     .await;
-    if let Err(e) = saved {
-        tracing::error!(job = id, kind, error = %e, "cannot save the end of the job");
+    match saved {
+        Ok(timestamp) if state == "done" => metrics().job_success(kind, timestamp),
+        Ok(_) => {}
+        Err(e) => tracing::error!(job = id, kind, error = %e, "cannot save the end of the job"),
     }
     let end = json!({ "id": id, "kind": kind, "state": state, "error": error });
     jobs.0.events.publish("job.finished", Audience::All, &end);

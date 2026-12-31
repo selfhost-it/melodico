@@ -14,6 +14,7 @@ use axum::http::{HeaderMap, HeaderName, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use futures_util::StreamExt;
 use melodico_core::library::tracks::{self, TrackFile};
+use melodico_core::metrics::delivery::{Api, File, Playback};
 use melodico_core::metrics::metrics;
 use melodico_media::original::{self, Answer, CHUNK, Original};
 use melodico_media::policy::{self, Request, Source, Stream};
@@ -69,6 +70,7 @@ pub(crate) async fn stream(
 impl Play {
     pub(crate) fn web(ask: &Ask, method: &Method) -> Self {
         Self {
+            api: Api::Rest,
             request: ask.request(),
             unplayable: ask.unplayable(),
             offset: ask.offset,
@@ -80,6 +82,7 @@ impl Play {
 
 /// What a client asks of the stream of a track.
 pub(crate) struct Play {
+    pub api: Api,
     /// What it asks for and supports, for the quality policy.
     pub request: Request,
     /// The formats it cannot decode (`policy::format`): those play as a transcode.
@@ -113,6 +116,7 @@ pub(crate) async fn play(
         state,
         viewer,
         Audio {
+            medium: File::Music,
             input: Input::Path(&path),
             source,
             container: &track.container,
@@ -125,6 +129,7 @@ pub(crate) async fn play(
 }
 
 pub(crate) struct Audio<'a> {
+    pub medium: File,
     pub input: Input<'a>,
     pub source: Source<'a>,
     pub container: &'a str,
@@ -139,6 +144,7 @@ pub(crate) async fn serve(
     headers: &HeaderMap,
 ) -> Result<Response, ApiError> {
     let Audio {
+        medium,
         input,
         source,
         container,
@@ -151,7 +157,7 @@ pub(crate) async fn serve(
         ..asked.request
     };
     let decided = policy::decide(source, max, request, transcoder.is_some());
-    let stream = decided.map_err(transcode::refused)?;
+    let stream = decided.map_err(|reason| transcode::refused(reason, asked.head))?;
     if let (Stream::Transcode(profile), Some(transcoder)) = (stream, transcoder) {
         let offset = transcode::offset(asked.offset)?;
         if let Input::Path(path) = &input {
@@ -172,7 +178,7 @@ pub(crate) async fn serve(
             let body = Body::from_stream(futures_util::stream::empty::<std::io::Result<Bytes>>());
             return Ok(transcode::answer(profile, duration, length, body));
         }
-        return transcode::send(
+        let response = transcode::send(
             (transcoder, viewer.user_id),
             input,
             profile,
@@ -181,9 +187,23 @@ pub(crate) async fn serve(
             length,
             stopping,
         )
-        .await;
+        .await?;
+        return Ok(crate::metrics::body::file(
+            response,
+            Playback::Transcode(medium),
+            &asked,
+            headers,
+            &state.stopping,
+        ));
     }
-    original(state, input, container, duration, headers).await
+    let response = original(state, input, container, duration, headers).await?;
+    Ok(crate::metrics::body::file(
+        response,
+        Playback::Original(medium),
+        &asked,
+        headers,
+        &state.stopping,
+    ))
 }
 
 /// Where the file of `track` is: 404 without a music folder or for a path outside it.

@@ -18,6 +18,11 @@ use axum::{
 use melodico_core::audiobooks::{
     self, AudiobookDetail, AudiobookPage, AudiobookPosition, AudiobookProgress, AudiobookQuery,
 };
+use melodico_core::metrics::{
+    book_progress::{Operation, Outcome},
+    metrics,
+};
+use std::time::Instant;
 
 /// Filter by listener state, text or exact narrator. For resume use `status=in_progress`, `sort=recent` and `limit=1`.
 #[utoipa::path(
@@ -46,9 +51,14 @@ pub(crate) async fn detail(
     viewer: CurrentUser,
     Path(id): Path<i64>,
 ) -> Result<Json<AudiobookDetail>, ApiError> {
-    Ok(Json(
-        audiobooks::detail(&state.db, viewer.user_id, id).await?,
-    ))
+    let start = Instant::now();
+    let detail = audiobooks::detail(&state.db, viewer.user_id, id).await;
+    metrics().book_progress(
+        Operation::Read,
+        Outcome::from_result(&detail),
+        start.elapsed(),
+    );
+    Ok(Json(detail?))
 }
 
 /// The last device where the user chose a point counts, also further back. Save only active
@@ -96,6 +106,13 @@ pub(crate) async fn clear(
     viewer: CurrentUser,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
-    audiobooks::clear(&state.db, viewer.user_id, id).await?;
+    let start = Instant::now();
+    let result = audiobooks::clear(&state.db, viewer.user_id, id).await;
+    metrics().book_progress(
+        Operation::Reset,
+        Outcome::from_result(&result),
+        start.elapsed(),
+    );
+    result?;
     Ok(StatusCode::NO_CONTENT)
 }

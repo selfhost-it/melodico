@@ -1,5 +1,7 @@
 //! Text models with an OpenAI-compatible API: `OpenAI`, xAI, Moonshot, Google Gemini and Ollama.
 
+use melodico_core::ai::Provider;
+use melodico_core::metrics::providers::{Call, Operation};
 use reqwest::Client;
 use serde_json::{Value, json};
 
@@ -21,6 +23,16 @@ pub enum Preset {
 }
 
 impl Preset {
+    fn provider(self) -> Provider {
+        match self {
+            Self::OpenAi => Provider::OpenAi,
+            Self::Xai => Provider::Xai,
+            Self::Moonshot => Provider::Moonshot,
+            Self::Gemini => Provider::Google,
+            Self::Ollama => Provider::Ollama,
+        }
+    }
+
     /// The base URL of the API, or `None` for Ollama, whose URL the admin enters.
     pub fn base_url(self) -> Option<&'static str> {
         match self {
@@ -143,32 +155,37 @@ impl OpenAiCompatible {
         body
     }
 
-    async fn chat(&self, request: &TextRequest) -> Result<String, AiError> {
+    async fn chat(&self, request: &TextRequest, call: &mut Call) -> Result<String, AiError> {
         let post = self.http.post(format!("{}/chat/completions", self.api));
         let post = self
             .auth
             .apply(post)
             .timeout(request.timeout)
             .json(&self.body(request));
-        let answer = http::send(post).await?;
-        let choice = &answer["choices"][0];
-        if choice["message"]["refusal"].is_string() || choice["finish_reason"] == "content_filter" {
-            return Err(AiError::Refused);
-        }
-        choice["message"]["content"]
-            .as_str()
-            .map(str::to_owned)
-            .ok_or_else(|| unexpected("message content"))
+        http::send(call, post, |answer| {
+            let choice = &answer["choices"][0];
+            if choice["message"]["refusal"].is_string()
+                || choice["finish_reason"] == "content_filter"
+            {
+                return Err(AiError::Refused);
+            }
+            choice["message"]["content"]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| unexpected("message content"))
+        })
+        .await
     }
 
     async fn list_models(&self) -> Result<Vec<String>, AiError> {
+        let mut call = Call::new(Operation::Models(self.preset.provider()));
         let listed = self
-            .list(&format!("{}/models", self.api), "data", "id")
+            .list(&mut call, &format!("{}/models", self.api), "data", "id")
             .await;
         match (&self.ollama, listed) {
             // Older Ollama servers have no /v1/models.
             (Some(ollama), Err(_)) => {
-                self.list(&format!("{ollama}/api/tags"), "models", "name")
+                self.list(&mut call, &format!("{ollama}/api/tags"), "models", "name")
                     .await
             }
             (_, listed) => listed,
@@ -176,35 +193,51 @@ impl OpenAiCompatible {
     }
 
     /// The `field` of each item of the list `key` of the answer to `GET url`, sorted.
-    async fn list(&self, url: &str, key: &str, field: &str) -> Result<Vec<String>, AiError> {
-        let answer = http::send(self.auth.apply(self.http.get(url))).await?;
-        let models = answer[key]
-            .as_array()
-            .ok_or_else(|| unexpected("list of models"))?;
-        let mut ids = Vec::new();
-        for model in models {
-            let id = model[field].as_str();
-            if self.preset == Preset::Gemini {
-                // A partial catalog could falsely mark a saved assignment as missing.
-                let id = id
-                    .filter(|id| !id.trim().is_empty())
-                    .ok_or_else(|| unexpected("Google model ID"))?;
-                if !gemini_text_model(id) {
-                    continue;
+    async fn list(
+        &self,
+        call: &mut Call,
+        url: &str,
+        key: &str,
+        field: &str,
+    ) -> Result<Vec<String>, AiError> {
+        http::send(call, self.auth.apply(self.http.get(url)), |answer| {
+            let models = answer[key]
+                .as_array()
+                .ok_or_else(|| unexpected("list of models"))?;
+            let mut ids = Vec::new();
+            for model in models {
+                let id = model[field].as_str();
+                if self.preset == Preset::Gemini {
+                    // A partial catalog could falsely mark a saved assignment as missing.
+                    let id = id
+                        .filter(|id| !id.trim().is_empty())
+                        .ok_or_else(|| unexpected("Google model ID"))?;
+                    if !gemini_text_model(id) {
+                        continue;
+                    }
+                }
+                if let Some(id) = id {
+                    ids.push(id.to_owned());
                 }
             }
-            if let Some(id) = id {
-                ids.push(id.to_owned());
-            }
-        }
-        ids.sort();
-        Ok(ids)
+            ids.sort();
+            Ok(ids)
+        })
+        .await
     }
 }
 
 impl TextModel for OpenAiCompatible {
-    fn complete<'a>(&'a self, request: &'a TextRequest) -> BoxFuture<'a, Result<String, AiError>> {
-        Box::pin(self.chat(request))
+    fn provider(&self) -> Provider {
+        self.preset.provider()
+    }
+
+    fn attempt<'a>(
+        &'a self,
+        request: &'a TextRequest,
+        call: &'a mut Call,
+    ) -> BoxFuture<'a, Result<String, AiError>> {
+        Box::pin(self.chat(request, call))
     }
 
     fn models(&self) -> BoxFuture<'_, Result<Vec<String>, AiError>> {

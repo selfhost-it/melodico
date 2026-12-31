@@ -144,6 +144,7 @@ async fn export(
     tokio::fs::rename(&part, &file)
         .await
         .map_err(|e| at(&file, &e))?;
+    crate::metrics::metrics().archived("export", &file).await;
     Ok(file)
 }
 

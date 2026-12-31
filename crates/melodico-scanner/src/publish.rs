@@ -25,6 +25,7 @@ pub enum Target<'a> {
     Metadata,
     Book,
     Cover,
+    BookCover,
     Portrait,
     Lyrics(&'a str),
 }
@@ -33,7 +34,7 @@ impl<'a> Target<'a> {
     fn name(self) -> io::Result<&'a str> {
         Ok(match self {
             Self::Metadata | Self::Book => FILE_NAME,
-            Self::Cover => "cover.jpg",
+            Self::Cover | Self::BookCover => "cover.jpg",
             Self::Portrait => "artist.jpg",
             Self::Lyrics(s)
                 if matches!(
@@ -51,7 +52,7 @@ impl<'a> Target<'a> {
     fn max_bytes(self) -> u64 {
         match self {
             Self::Metadata | Self::Book => collection::MAX_BYTES as u64,
-            Self::Cover | Self::Portrait => covers::MAX_BYTES,
+            Self::Cover | Self::Portrait | Self::BookCover => covers::MAX_BYTES,
             Self::Lyrics(_) => 256 * 1024,
         }
     }
@@ -176,6 +177,23 @@ impl Drop for Stage<'_> {
 /// Publish validated bytes to a managed location. A missing baseline means
 /// create-only. Callers must check destination preferences before each attempt.
 pub fn write(
+    root: &Path,
+    relative: &Path,
+    target: Target<'_>,
+    bytes: &[u8],
+    expected: Option<&str>,
+) -> io::Result<String> {
+    use melodico_core::metrics::LibraryKind;
+    let library = match target {
+        Target::Book | Target::BookCover => LibraryKind::Audiobook,
+        _ => LibraryKind::Music,
+    };
+    let result = write_file(root, relative, target, bytes, expected);
+    library.collection_write(result.as_ref().err());
+    result
+}
+
+fn write_file(
     root: &Path,
     relative: &Path,
     target: Target<'_>,
