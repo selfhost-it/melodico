@@ -1,3 +1,4 @@
+import { diagnosing } from '../diagnostics/active';
 import { toast } from '../components/toast.svelte';
 import { m } from '../paraglide/messages';
 import { DECODE_ERROR, Recovery, Silence, TIMEOUT } from '../player/recovery';
@@ -16,6 +17,7 @@ type Playback = {
 /** Owns the audio element, its stream negotiation and its file-relative clock. */
 export class BookTransport {
   audio = $state.raw<HTMLAudioElement>();
+  #baseSeconds = 0;
   #read?: () => void;
   #prepared?: HTMLAudioElement;
   #volume = 1;
@@ -53,6 +55,12 @@ export class BookTransport {
       this.audio.defaultPlaybackRate = rate;
       this.audio.playbackRate = rate;
     }
+  }
+
+  get timeline() {
+    const audio = this.audio;
+    if (!audio || !this.#read || audio.seeking || audio.error || audio.paused) return;
+    return this.#baseSeconds + audio.currentTime;
   }
 
   readPosition() {
@@ -104,6 +112,7 @@ export class BookTransport {
     const formats = support(audio);
     const url = base + streamQuery(formats);
     const fail = () => {
+      diagnosing()?.stop('audiobook', true);
       this.#read = undefined;
       playback.pause();
       toast(m.book_failed());
@@ -111,6 +120,7 @@ export class BookTransport {
 
     // The same playback callbacks survive every attempt. A retry is never a new Play.
     const recover = async (broken = false, retryAfter = 0) => {
+      diagnosing()?.retry('audiobook', position / 1000);
       const current = this.#events;
       current?.abort();
       this.#read = undefined;
@@ -128,6 +138,9 @@ export class BookTransport {
       const { signal } = (this.#events = new AbortController());
       const seconds = Math.max(0, position - fileStart) / 1000;
       const offset = transcoded ? seconds : 0;
+      this.#baseSeconds = fileStart / 1000 + offset;
+      const meter = diagnosing();
+      if (meter) meter.audiobook.source_opens++;
       audio.src = base + streamQuery(formats, offset);
       this.setSpeed(playback.speed());
       if (seconds > offset) moveTo(audio, seconds, signal);
@@ -146,6 +159,7 @@ export class BookTransport {
           retried = false;
           this.#silence.reset();
           watch();
+          diagnosing()?.bookPlaying(this.#baseSeconds + audio.currentTime);
           playback.playing();
           this.#read = read;
         },

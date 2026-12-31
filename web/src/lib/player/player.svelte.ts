@@ -22,6 +22,8 @@ export class Player {
   readonly engine: AudioEngine;
   /** After each change of the queue, of the current track or of the position. */
   onchange?: (change: Change) => void;
+  /** Only a playback command competes with a pending station choice. */
+  onplay?: () => void;
   /** Counts what the user starts or pauses: tracks still on their way from the server give way to it. */
   turns = 0;
   /** Tracks failed one after the other since one played to its end or the user chose one. */
@@ -90,6 +92,7 @@ export class Player {
   /** The queue shown here is the one the user listens to again. Without a track there is none. */
   resume(): void {
     this.turns++;
+    if (this.engine.track) this.onplay?.();
     this.engine.resume();
     if (this.engine.track) this.onchange?.('gesture');
   }
@@ -154,6 +157,7 @@ export class Player {
   #play(track: QueueTrack | null): boolean {
     if (!track) return false;
     this.turns++;
+    this.onplay?.();
     this.#failures = 0;
     this.engine.play(track);
     this.#changed();

@@ -44,6 +44,7 @@ export class AudioEngine extends Transport {
 
   /** Plays `track` from the start. Call it from a gesture of the user, such as a click. */
   play(track: Track): void {
+    this.observeMusic('play', 0);
     this.cancel();
     this.unlockPlayback();
     this.show(track);
@@ -174,6 +175,7 @@ export class AudioEngine extends Transport {
     this.cued = null;
     const buffered = !!this.decoded.current;
     if (buffered && fade) this.decoded.current = undefined;
+    this.observeMusic('advance', 0);
     this.show(next);
     const voice = scheduled?.voice ?? (buffered ? this.decoded.cached(next) : undefined);
     if (voice) {

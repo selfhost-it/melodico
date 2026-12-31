@@ -68,8 +68,34 @@ test('the top bar fits a phone, and its island plays and opens the player', asyn
   const user = drawer.getByRole('button', { name: /screens-/ });
   await expect(user).toBeInViewport({ ratio: 1 });
   await user.click();
-  await expect(page.getByRole('menuitem')).toHaveText(['Profilo', 'Preferenze', 'Esci']);
+  await expect(page.getByRole('menuitem')).toHaveText([
+    'Profilo',
+    'Preferenze',
+    'Diagnostica riproduzione',
+    'Esci'
+  ]);
   await expect(page.getByRole('menuitem', { name: 'Esci' })).toBeInViewport({ ratio: 1 });
+  await page.getByRole('menuitem', { name: 'Diagnostica riproduzione' }).click();
+  await expect(drawer).toBeHidden();
+  await page.getByRole('button', { name: 'Avvia diagnostica' }).click();
+  const status = top.getByRole('button', { name: 'Diagnostica attiva' });
+  await expect(status).toBeInViewport({ ratio: 1 });
+  await expect(opener).toBeInViewport({ ratio: 1 });
+  expect(await overflow(page)).toBe(0);
+  const activityIcon = await status.locator('svg path').first().getAttribute('d');
+  expect(activityIcon).toBeTruthy();
+  await status.click();
+  await page.getByRole('button', { name: 'Ferma diagnostica' }).click();
+  await expect(page.getByRole('button', { name: 'Scarica rapporto' })).toBeInViewport({ ratio: 1 });
+  await checkA11y(page);
+  await page.keyboard.press('Escape');
+  const ready = top.getByRole('button', { name: 'Rapporto pronto' });
+  await expect(ready).toBeInViewport({ ratio: 1 });
+  await expect(ready.locator('svg')).toBeVisible();
+  expect(await ready.locator('svg path').first().getAttribute('d')).not.toBe(activityIcon);
+  await ready.click();
+  await page.getByRole('button', { name: 'Scarta rapporto' }).click();
+  await expect(ready).toBeHidden();
 });
 
 test('the three sizes of the covers differ on a phone, and the letter index is there', async ({

@@ -14,6 +14,8 @@
   import BookMetadata from '../../lib/openlibrary/BookMetadata.svelte';
   import { onSearchMetadata } from '../../lib/deezer/panel';
   import { m } from '../../lib/paraglide/messages';
+  import Diagnostics from '../../lib/diagnostics/Diagnostics.svelte';
+  import { diagnostics } from '../../lib/diagnostics/session.svelte';
   import Banners from '../../lib/shell/Banners.svelte';
   import { setLanguagePreference } from '../../lib/i18n/locale.svelte';
   import { applyAccent } from '../../lib/shell/accent';
@@ -95,10 +97,18 @@
   // The desktop sidebar and the drawer share the choice, even with browser storage disabled.
   const userId = $derived(me.data?.id);
   $effect(() => {
-    if (userId !== undefined) return watchChanges();
+    if (userId === undefined) return;
+    const stop = watchChanges();
+    return () => {
+      diagnostics.discard();
+      stop();
+    };
   });
   let openGroups = $derived(userId === undefined ? undefined : loadOpenGroups(userId));
   let drawer = $state(false);
+  $effect(() => {
+    if (diagnostics.open) drawer = false;
+  });
   let topbarHeight = $state(0);
   setTopBarHeight(() => topbarHeight);
   afterNavigate(() => (drawer = false));
@@ -172,6 +182,7 @@
     </div>
   </div>
   <DeezerSearch albumId={deezerAlbum} button={false} bind:this={deezer} />
+  <Diagnostics />
   <BookMetadata />
   <AuthorMetadata />
 {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { diagnostics } from '../diagnostics/session.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -98,6 +99,19 @@
       <kbd aria-hidden="true">{mac ? m.search_shortcut_mac() : m.search_shortcut()}</kbd>
     </button>
   {/if}
+  {#if diagnostics.running || diagnostics.result}
+    {@const label = diagnostics.running ? m.diagnostics_active() : m.diagnostics_ready()}
+    <button
+      class="btn btn-secondary diagnostics-status"
+      type="button"
+      aria-label={label}
+      title={label}
+      aria-haspopup="dialog"
+      onclick={() => (diagnostics.open = true)}
+    >
+      <Icon name={diagnostics.running ? 'activity' : 'file'} size={18} /><span>{label}</span>
+    </button>
+  {/if}
   <div class="island"><Island /></div>
 </header>
 <Palette bind:open={palette} />
@@ -170,6 +184,24 @@
     font-family: var(--font-ui);
     font-size: var(--font-size-xs);
     font-weight: 600;
+  }
+
+  .diagnostics-status {
+    flex: none;
+    color: var(--accent);
+  }
+  @media (max-width: 1200px) {
+    .diagnostics-status {
+      padding-inline: var(--space-2);
+    }
+    .diagnostics-status span {
+      display: none;
+    }
+  }
+  @media (max-width: 500px) {
+    .topbar:has(.diagnostics-status) .history {
+      display: none;
+    }
   }
 
   .island {

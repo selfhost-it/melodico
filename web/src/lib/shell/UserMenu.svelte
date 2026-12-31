@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { diagnostics } from '../diagnostics/session.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -58,6 +59,9 @@
   <DropdownMenu.Portal>
     <DropdownMenu.Content
       class="menu user-menu"
+      onCloseAutoFocus={(event) => {
+        if (diagnostics.open) event.preventDefault();
+      }}
       side="top"
       align="start"
       sideOffset={8}
@@ -84,6 +88,9 @@
         onSelect={openPreferences}
       >
         <Icon name="sliders" size={18} />{m.nav_preferences()}
+      </DropdownMenu.Item>
+      <DropdownMenu.Item class="menu-item" onSelect={() => (diagnostics.open = true)}>
+        <Icon name="activity" size={18} />{m.diagnostics_title()}
       </DropdownMenu.Item>
       {#if me.role === 'admin'}
         <DropdownMenu.Separator class="menu-separator" />

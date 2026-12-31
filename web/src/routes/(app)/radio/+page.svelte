@@ -24,7 +24,6 @@
   import Favorites from '../../../lib/radio/Favorites.svelte';
   import FreshStations from '../../../lib/radio/FreshStations.svelte';
   import { appRadio } from '../../../lib/radio/listen.svelte';
-  import { surprise } from '../../../lib/radio/mine';
   import PlaceBar from '../../../lib/radio/PlaceBar.svelte';
   import RadioMap from '../../../lib/radio/RadioMap.svelte';
   import SearchResults from '../../../lib/radio/SearchResults.svelte';
@@ -117,11 +116,11 @@
   });
 
   async function surprise_() {
-    const found = await surprise();
+    const found = await radio.pickSurprise();
+    if (found === undefined) return;
     if (!found) return void toast(m.radio_surprise_none());
     const { countrycode: country, name, place } = found.station;
     spot = found.continent ? { continent: found.continent, country } : {};
-    radio.play(found.station);
     toast(m.radio_surprise_playing({ name }));
     if (place) await find(country, place);
   }

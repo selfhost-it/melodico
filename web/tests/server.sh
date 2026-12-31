@@ -58,6 +58,10 @@ SQL
 # Nothing leaves the machine: radio-browser and Deezer are a closed local port, and no job starts
 # at its time (the weekly radio catalog, the nightly scan and backup). The scan and the backup of the start
 # still run once, as on a new server.
+# Repeat the playback diagnostics tests with the private listener on an ephemeral port.
+if [[ ${E2E_METRICS:-} == 1 ]]; then
+  export MELODICO_METRICS__ENABLED=true MELODICO_METRICS__LISTEN=127.0.0.1:0
+fi
 MELODICO_RADIO_BROWSER__SERVERS='["http://127.0.0.1:9/"]' \
   MELODICO_DEEZER__API_URL=http://127.0.0.1:9/ \
   MELODICO_OPENLIBRARY__API_URL=http://127.0.0.1:9/ \

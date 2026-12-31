@@ -2,7 +2,7 @@ import type { Track } from './engine.svelte';
 import type { Elements } from './elements';
 import type { Graph } from './graph';
 import { BufferAudio } from './buffer-audio';
-import { Decoder, type Entry } from './decoder';
+import { Decoder, type Entry, withinDecodeLimit } from './decoder';
 import { handover } from './handover';
 import { release, type Buffered } from './slot';
 
@@ -22,6 +22,8 @@ export class Decoded {
     if (track) urls.push(this.elements.url(track));
     if (next) urls.push(this.elements.url(next, true));
     this.#decoder?.keep(urls);
+    // A queue edit can rule out the pending handover even while playback is paused.
+    if (next && !withinDecodeLimit(next)) this.cancelPending();
   }
 
   cancelPending() {

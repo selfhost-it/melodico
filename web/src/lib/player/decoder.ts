@@ -2,6 +2,11 @@ import type { Track } from './engine.svelte';
 import { mp3Info, trimOf, type Trim } from './trim';
 const MAX_BYTES = 256 * 1024 * 1024;
 
+/** Both sides of a scheduled transition must fit the decoder's duration limit. */
+export function withinDecodeLimit(track: Track) {
+  return track.duration_ms <= 600_000;
+}
+
 export type Entry = {
   trim?: Trim;
   abort: AbortController;
@@ -44,7 +49,7 @@ export class Decoder {
       abort: new AbortController(),
       promise: this.#tail
         .then(async () => {
-          if (entry.abort.signal.aborted || track.duration_ms > 600000) return null;
+          if (entry.abort.signal.aborted || !withinDecodeLimit(track)) return null;
           try {
             const response = await this.fetch(url, { signal: entry.abort.signal });
             if (

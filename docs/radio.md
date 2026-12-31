@@ -306,7 +306,10 @@ Antarctica is left out.
   There is no progress bar or seeking. Previous and next
   (panel buttons, Shift+arrows and media keys) cycle through the list in its order when playback
   started, whether from favorites, a place on the map or search results. A station started on its
-  own outside that list uses favorites. The volume is shared with music. The Media
+  own outside that list uses favorites. While favorites or a surprise station load, only the
+  latest selection can change the station. Stop, selecting a station, starting music or an audiobook,
+  and signing out all cancel the pending change. If favorites are empty or unavailable,
+  the station stays as it was. The volume is shared with music. The Media
   Session shows the title on air, the station and its logo. Stopping the stream brings back
   the paused music queue at its previous position. If the full player is open, the station
   stays visible until you close the panel.

@@ -153,3 +153,69 @@ test('player replay after a decoded pair', async ({ playwright }, info) => {
     fixture.close();
   }
 });
+
+// A streaming-only successor cannot share the sample clock with the current track.
+// Use a complete first track to avoid counting the long response after a client abort.
+test('player bandwidth with a long successor', async ({ browser }, info) => {
+  const fixture = await mp3(20, 610);
+  const page = await browser.newPage({ serviceWorkers: 'block' });
+  try {
+    await page.goto(fixture.url);
+    await page.addScriptTag({ content: script });
+    const network = await page.context().newCDPSession(page);
+    const requests = new Set<string>();
+    let received = 0;
+    await network.send('Network.enable');
+    network.on('Network.requestWillBeSent', ({ requestId, request }) => {
+      if (request.method === 'GET' && request.url.startsWith(fixture.url + '/api/tracks/7/stream?'))
+        requests.add(requestId);
+    });
+    network.on('Network.dataReceived', ({ requestId, dataLength }) => {
+      if (requests.has(requestId)) received += dataLength;
+    });
+    await page.evaluate(() => queueProfile.start(20, 610));
+    // Reject a skipped or failed first track, including a skip after both bodies
+    // have arrived. Position updates land on a quarter-second grid.
+    await page.waitForFunction(
+      () => {
+        const current = queueProfile.snapshot();
+        if (current.id !== 7 || current.state === 'error') throw new Error('First track cut short');
+        return current.state === 'playing' && current.position >= 19.5;
+      },
+      undefined,
+      { timeout: 30_000 }
+    );
+    const { startupMs, position, id } = await page.evaluate(() => queueProfile.snapshot());
+    expect(id).toBe(7);
+    expect(position).toBeGreaterThanOrEqual(19.5);
+    await page.waitForFunction(() => {
+      const current = queueProfile.snapshot();
+      return current.id === 8 && current.state === 'playing' && current.position > 0;
+    });
+    const { requests: all, encoded } = fixture.report();
+    const first = all.filter((r) => r.track === '7');
+    const offered = first.reduce((sum, r) => sum + r.bytes, 0);
+    console.log(
+      JSON.stringify({
+        run: info.repeatEachIndex + 1,
+        format: 'mp3_128',
+        seconds: 20,
+        lastSample: position,
+        encoded,
+        offered,
+        received,
+        receivedPerMinute: received * 3,
+        gets: requests.size,
+        startupMs
+      })
+    );
+    expect(startupMs).toBeDefined();
+    expect(requests.size).toBe(1);
+    expect(offered).toBe(encoded);
+    expect(received).toBe(encoded);
+    expect(all.some((r) => r.track === '8' && r.media)).toBe(true);
+  } finally {
+    await page.close();
+    fixture.close();
+  }
+});

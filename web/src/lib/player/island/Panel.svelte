@@ -126,7 +126,7 @@
   {onclose}
 >
   {#snippet art()}
-    <div class="art">
+    {#snippet artwork()}
       <span class="record">
         <Vinyl
           src={coverOf(track, 256)}
@@ -137,7 +137,18 @@
         />
       </span>
       <div class="cover"><Cover src={coverOf(track, 256)} seed={track.album ?? track.title} /></div>
-    </div>
+    {/snippet}
+    {#if track.album_id}
+      <a
+        class="art"
+        href={resolve('/(app)/albums/[id]', { id: String(track.album_id) })}
+        aria-label={m.action_go_to_album()}
+      >
+        {@render artwork()}
+      </a>
+    {:else}
+      <div class="art">{@render artwork()}</div>
+    {/if}
   {/snippet}
   {#snippet status()}{progress}{/snippet}
   {#snippet details()}

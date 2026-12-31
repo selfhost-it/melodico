@@ -1,4 +1,5 @@
 import type { Decoded } from './decoded';
+import { withinDecodeLimit } from './decoder';
 import type { Elements } from './elements';
 import type { Track } from './engine-types';
 import { gainOf, transitionOf, type Playback } from './playback';
@@ -24,8 +25,11 @@ export function prepare(
 ) {
   const current = decoded.current;
   const { fade, gapless } = transitionOf(track, next, prefs);
-  if (!gapless) decoded.cancel();
-  const buffer = gapless || (!!current && fade > 0);
+  // A long successor must play through the spare. Keep decoding a short
+  // successor after a long track: its buffer can serve the following seam.
+  const eligible = withinDecodeLimit(next);
+  if (!gapless || !eligible) decoded.cancel();
+  const buffer = eligible && (gapless || (!!current && fade > 0));
   const gain = gainOf(next, prefs.gain);
   if (
     seams.scheduled &&

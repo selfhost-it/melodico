@@ -1,26 +1,27 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { applyEvent } from '../api/events.svelte';
 import { FakeAudio } from '../player/fake-audio';
 import type { Station } from './catalog';
+import { station } from './fake-station';
+import { favorites, surprise, type Surprise } from './mine';
 import { Radio, appRadio, connectRadio, streamOf } from './listen.svelte';
 import { toasts } from '../components/toast.svelte';
 import { m } from '../paraglide/messages';
 
 // The favorites: a, b and c, in this order.
 vi.mock('./mine', () => ({
-  favorites: async () => ['a', 'b', 'c'].map((id) => ({ id, name: `Radio ${id}` }))
+  surprise: vi.fn(),
+  favorites: vi.fn(async () => ['a', 'b', 'c'].map(station))
 }));
 
-const station = (id: string): Station => ({
-  id,
-  name: `Radio ${id}`,
-  homepage: '',
-  countrycode: 'IT',
-  place: 'Roma',
-  tags: 'jazz',
-  codec: 'MP3',
-  bitrate: 128,
-  custom: false
+function pendingFavorites() {
+  const request = Promise.withResolvers<Station[]>();
+  vi.mocked(favorites).mockReturnValueOnce(request.promise);
+  return request;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 function radio() {
@@ -80,10 +81,7 @@ describe('the radio', () => {
     let paused = 0;
     const stop = connectRadio({ pause: () => paused++, engine: { volume: 1, muted: false } });
     const r = appRadio();
-    const audio = new FakeAudio();
-    globalThis.Audio = function () {
-      return audio;
-    } as unknown as typeof Audio;
+    vi.stubGlobal('Audio', FakeAudio);
     r.play(station('a'));
     expect(paused).toBe(1);
     expect(r.on).toBe(true);
@@ -186,6 +184,71 @@ describe('the radio', () => {
     expect(r.station?.id).toBe('a');
   });
 
+  it('keeps Stop even when favorites arrive later', async () => {
+    const { audio, radio: r } = radio();
+    r.onstart = vi.fn();
+    r.play(station('x'));
+    audio.emit('playing');
+    const request = pendingFavorites();
+    const pending = r.step(1);
+    r.stop();
+    request.resolve([station('a')]);
+    await pending;
+    expect([r.state, r.station?.id, audio.src, audio.plays]).toEqual(['idle', 'x', '', 1]);
+    expect(r.onstart).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the station selected while waiting for favorites', async () => {
+    const { audio, radio: r } = radio();
+    r.onstart = vi.fn();
+    r.play(station('x'));
+    const request = pendingFavorites();
+    const pending = r.step(-1);
+    r.play(station('y'));
+    request.resolve([station('a')]);
+    await pending;
+    expect([r.station?.id, audio.src, audio.plays]).toEqual(['y', streamOf('y'), 2]);
+    expect(r.onstart).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['first', 'last'])('honors only the latest step when it resolves %s', async (order) => {
+    const { audio, radio: r } = radio();
+    r.play(station('x'));
+    const previous = pendingFavorites();
+    const latest = pendingFavorites();
+    const next = r.step(1);
+    const back = r.step(-1);
+    if (order === 'last') {
+      previous.resolve([station('a')]);
+      await next;
+      expect(audio.src).toBe(streamOf('x'));
+    }
+    latest.resolve(['a', 'b'].map(station));
+    await back;
+    if (order === 'first') {
+      previous.resolve([station('a')]);
+      await next;
+    }
+    expect([r.station?.id, audio.src, audio.plays]).toEqual(['b', streamOf('b'), 2]);
+  });
+
+  it.each(['empty', 'error'])('leaves the stream alone on %s favorites', async (result) => {
+    const { audio, radio: r } = radio();
+    r.play(station('x'));
+    const previous = pendingFavorites();
+    const earlier = r.step(-1);
+    const request = pendingFavorites();
+    const pending = r.step(1);
+    if (result === 'empty') request.resolve([]);
+    else request.reject(new Error('offline'));
+    await pending;
+    previous.resolve([station('a')]);
+    await earlier;
+    expect([audio.src, audio.plays]).toEqual([streamOf('x'), 1]);
+    await r.step(1);
+    expect([audio.src, audio.plays]).toEqual([streamOf('a'), 2]);
+  });
+
   it('goes round the favorites, and plays at the volume given', async () => {
     const { audio, radio: r } = radio();
     r.setVolume(0.4);
@@ -199,4 +262,19 @@ describe('the radio', () => {
     expect(r.station?.id).toBe('c');
     expect(audio.src).toBe(streamOf('c'));
   });
+});
+
+it.each(['stop', 'next', 'play'])('discards a late surprise after %s', async (action) => {
+  const { radio: r } = radio();
+  r.play(station('x'));
+  const delayed = Promise.withResolvers<Surprise | null>();
+  vi.mocked(surprise).mockReturnValueOnce(delayed.promise);
+  const pending = r.pickSurprise();
+  if (action === 'stop') r.stop();
+  else if (action === 'next') await r.step(1);
+  else r.play(station('y'));
+  delayed.resolve({ station: station('z') } as Surprise);
+  expect(await pending).toBeUndefined();
+  expect(r.station?.id).toBe(action === 'stop' ? 'x' : action === 'next' ? 'a' : 'y');
+  expect(r.on).toBe(action !== 'stop');
 });

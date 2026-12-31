@@ -1,9 +1,10 @@
+import { diagnosing } from '../diagnostics/active';
 import { SvelteSet } from 'svelte/reactivity';
 import { live } from '../api/events.svelte';
 import { toast } from '../components/toast.svelte';
 import { m } from '../paraglide/messages';
 import type { Station } from './catalog';
-import { favorites } from './mine';
+import { favorites, surprise } from './mine';
 
 export type RadioState = 'idle' | 'loading' | 'playing' | 'error';
 
@@ -31,10 +32,12 @@ export class Radio {
   readonly heard = new SvelteSet<string>();
   /** Called before a station starts: the music pauses. */
   onstart?: () => void;
+  onselectstart?: () => void;
   /** Called when the element of the station empties (`emptied`), as after a stop: the Media Session. */
   onemptied?: () => void;
   /** The volume of the music player (`connectRadio`). */
   #volume = 1;
+  #selection = 0;
   #audio: HTMLAudioElement | undefined;
   readonly #make: () => HTMLAudioElement;
 
@@ -47,6 +50,8 @@ export class Radio {
     return this.state === 'loading' || this.state === 'playing';
   }
 
+  // Distinct from a pending station lookup. Only playing a new stream replaces this one.
+  #playAttempt = 0;
   #lastTitle = $state<string | null>(null);
 
   /** Keep the last song visible on the stopped station, without reporting it as on air. */
@@ -75,9 +80,27 @@ export class Radio {
     return this.on && this.station?.id === id;
   }
 
+  observeRadio(station?: Station) {
+    if (!station && !this.on) return;
+    const retry = this.state === 'error' && this.station?.id === station?.id;
+    const retune = this.on && this.station?.id !== station?.id;
+    diagnosing()?.begin(
+      'radio',
+      !station ? 'attach' : retry ? 'manual-retry' : retune ? 'retune' : 'play',
+      () => {
+        const audio = this.#audio;
+        if (!audio || audio.paused || audio.error || this.state !== 'playing') return;
+        return { position: audio.currentTime };
+      },
+      station ? 0 : this.#audio?.currentTime
+    );
+  }
+
   play(station: Station, list?: Station[]): void {
+    this.cancelSelection();
     if (list) this.list = [...list];
     else if (!this.list.some((s) => s.id === station.id)) this.list = [];
+    this.observeRadio(station);
     this.onstart?.();
     const audio = (this.#audio ??= this.#listen(this.#make()));
     this.station = station;
@@ -87,8 +110,17 @@ export class Radio {
     live.radio = null;
     audio.volume = this.#volume;
     audio.src = streamOf(station.id);
-    // A failure comes as an error event; a stop before the start rejects too.
-    audio.play().catch(() => {});
+    const attempt = ++this.#playAttempt;
+    audio.play().catch((error: DOMException) => {
+      // A policy refusal may arrive without a media error. A stop or replacement
+      // can reject too, even if the new station uses the same element.
+      if (
+        error?.name === 'NotAllowedError' &&
+        attempt === this.#playAttempt &&
+        this.state === 'loading'
+      )
+        this.#failed(audio);
+    });
   }
 
   toggle(station: Station, list?: Station[]): void {
@@ -96,10 +128,31 @@ export class Radio {
     else this.play(station, list);
   }
 
+  /** A newer choice supersedes a pending station lookup, even before its audio starts. */
+  cancelSelection(): void {
+    this.#selection++;
+  }
+
+  /** A superseded response leaves both the station and the page unchanged. */
+  async pickSurprise() {
+    const turn = ++this.#selection;
+    this.onselectstart?.();
+    try {
+      const found = await surprise();
+      if (turn !== this.#selection) return;
+      if (found) this.play(found.station);
+      return found;
+    } catch {
+      if (turn === this.#selection) toast(m.error_generic());
+    }
+  }
+
   /** Cycle through the starting list. A standalone station falls back to the favorites. */
   async step(delta: 1 | -1): Promise<void> {
+    const step = ++this.#selection;
+    if (!this.list.length) this.onselectstart?.();
     const list = this.list.length ? this.list : await favorites().catch(() => []);
-    if (!list.length) return;
+    if (step !== this.#selection || !list.length) return;
     const at = list.findIndex((s) => s.id === this.station?.id);
     const next = at < 0 ? (delta > 0 ? 0 : list.length - 1) : at + delta;
     this.play(list[(next + list.length) % list.length]);
@@ -112,7 +165,9 @@ export class Radio {
 
   /** Stops the stream; the station stays shown. */
   stop(): void {
+    this.cancelSelection();
     if (this.state === 'idle') return;
+    const stopped = diagnosing()?.radioStop();
     this.#lastTitle = this.title;
     this.stoppedDuration = this.since === null ? null : Date.now() - this.since;
     if (this.#audio) {
@@ -120,6 +175,7 @@ export class Radio {
       this.#audio.removeAttribute('src');
       this.#audio.load();
     }
+    stopped?.();
     this.state = 'idle';
     this.since = null;
   }
@@ -133,16 +189,20 @@ export class Radio {
       if (this.station) this.heard.add(this.station.id);
     });
     audio.addEventListener('emptied', () => this.onemptied?.());
-    const failed = () => {
-      if (!audio.src || !this.on) return;
-      this.state = 'error';
-      this.since = null;
-      toast(m.radio_unavailable({ name: this.station?.name ?? '' }));
-    };
-    audio.addEventListener('error', failed);
+    audio.addEventListener('error', () => this.#failed(audio));
     // A station has no end: it closed the stream, or the server stopped.
-    audio.addEventListener('ended', failed);
+    audio.addEventListener('ended', () => this.#failed(audio, true));
     return audio;
+  }
+
+  #failed(audio: HTMLAudioElement, ended = false) {
+    if (!audio.src || !this.on) return;
+    const meter = diagnosing();
+    if (meter && ended) meter.radio.unexpected_end++;
+    meter?.stop('radio', true);
+    this.state = 'error';
+    this.since = null;
+    toast(m.radio_unavailable({ name: this.station?.name ?? '' }));
   }
 }
 

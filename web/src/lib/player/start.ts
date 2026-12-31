@@ -2,6 +2,7 @@ import { ApiError } from '../api';
 import { toast } from '../components/toast.svelte';
 import { m } from '../paraglide/messages';
 import { markPlayed } from '../playlists/queries';
+import { appRadio } from '../radio/listen.svelte';
 import { appPlayer } from './app';
 import type { Player } from './player.svelte';
 import type { QueueTrack } from './queue.svelte';
@@ -32,6 +33,7 @@ export async function startTracks(
 ): Promise<boolean> {
   const player = appPlayer();
   const turn = ++player.turns;
+  appRadio().cancelSelection();
   const list = await given(tracks);
   // After a sign-out the app has another player, for the next user.
   return !!list && player === appPlayer() && player.turns === turn && start(player, list);

@@ -53,6 +53,7 @@ test('an admin opens the profile and manages users from settings', async ({ page
   await expect(page.getByRole('menu').getByRole('menuitem')).toHaveText([
     'Profilo',
     'Preferenze',
+    'Diagnostica riproduzione',
     'Impostazioni del server',
     'Esci'
   ]);
@@ -77,7 +78,7 @@ test('an admin opens the profile and manages users from settings', async ({ page
   );
   await expect(menu.locator('[aria-current]')).toHaveCount(1);
   await page.keyboard.press('Escape');
-  await pick(page, 2);
+  await pick(page, 3);
   await expect(page).toHaveURL(/\/settings\/library$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Impostazioni' })).toBeFocused();
   await page.getByRole('tab', { name: /^Utenti/ }).press('Enter');
@@ -115,7 +116,12 @@ for (const role of ['user', 'listener'] as const) {
       .getByRole('navigation', { name: 'Navigazione principale' })
       .getByRole('button', { name: new RegExp(name) })
       .click();
-    await expect(page.getByRole('menuitem')).toHaveText(['Profilo', 'Preferenze', 'Esci']);
+    await expect(page.getByRole('menuitem')).toHaveText([
+      'Profilo',
+      'Preferenze',
+      'Diagnostica riproduzione',
+      'Esci'
+    ]);
     await expect(page.getByRole('menu').getByText(/Server online|Amministrazione/i)).toHaveCount(0);
     await expect(page.getByRole('menu')).not.toHaveAttribute('aria-describedby');
     await checkA11y(page);
@@ -128,7 +134,7 @@ test.describe('signing out', () => {
 
   test('"Esci" ends the session and opens the sign-in page', async ({ page }) => {
     await page.goto('/');
-    await pick(page, 3);
+    await pick(page, 4);
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Accedi' })).toBeVisible();
     await page.goto('/albums');

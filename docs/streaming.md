@@ -319,8 +319,12 @@ Its `Transport` base (`transport.svelte.ts`) manages playback state and controls
   `aiff`, `wavpack`, `ape`; PCM is named by its container) for which `canPlayType` answers
   nothing, so the server transcodes them. Chrome and Firefox play neither ALAC, AIFF,
   WavPack nor APE.
-- For gapless playback the first track starts streaming immediately. In parallel the player
-  fetches the same URL for decoding. With more than three seconds left, it aligns the
+- For gapless playback the first track starts streaming immediately. If the next track
+  exceeds ten minutes, the player uses the media elements and skips both
+  decoder downloads for that transition. Editing the queue can cancel a pending download
+  or make the pair eligible again. A short track after a long one can still use its
+  decoded audio for the following transition. For eligible pairs the player also
+  fetches the current URL for decoding. With more than three seconds left, it aligns the
   decoded audio with the stream and switches at a quiet point in the next five seconds.
   A linear 30 ms overlap keeps the two gains at a constant sum for the same recording.
   Playback controls work on either source. Seeking in a buffer needs no network request.
@@ -757,3 +761,81 @@ are the artists. The system timeline seeks within the chapter. The system skip a
 follow the same rules as the keyboard. Close audiobook saves the position and removes the
 book pill. If music was queued, its pill returns and Play resumes the paused queue.
 Losing access to Audiobooks releases a buffered book too.
+
+## Playback measurements
+
+Run `pnpm exec vitest run src/lib/diagnostics` in `web` to repeat the synthetic clock tests.
+The meter follows one active timeline. Each duration with a count and sum uses real seconds.
+Divide the sum by the count only when the count is positive. Start attempts run from the
+player command to the first sample beyond the requested position. They include resumes
+and automatic transitions, reported separately too. If the browser denies a play request,
+the active attempt fails. A late refusal of a replaced source does not affect the current
+one. Cancellation, failure, interruption and
+no progress within 30 seconds give separate outcomes. A seek has its own delay. It never
+contributes a start. A source change closes the previous measurement.
+
+Samples normally arrive every 250 ms. After progress begins, a second without movement
+counts as one stall from the last progress through the first moving sample or termination.
+A stream retry or stall begins a recovery. Repeated probes during the same wait count once.
+A single browser event cannot establish a stall. Paused time is excluded. Sample gaps
+over 1.25 seconds interrupt measurements and are reported separately. Rates per hour
+use observed time between moving samples outside stalls. Without such time they are null.
+Short interruptions can be missed and boundaries are approximate to a sampling interval.
+A moving timeline cannot prove sound reached the speakers.
+
+For music run `pnpm exec vitest run src/lib/player/diagnostics.test.ts`. Samples use the
+active element or decoded voice, including any transcode offset. The handover to decoded
+audio preserves the same start. The next track takes ownership at promotion, even during
+a fade. The interval to its first progress is a transition delay, with no inference about
+audible silence. Counts distinguish streaming, decoded and suspended Web Audio samples.
+After a decoded track ends, replay starts at the selected cue even when the queue still
+shows the final position. The focus loop, spare element and decoder fetch never drive the clock. A failed decode
+that falls back to streaming adds no fatal error. Network waits and server backoff can
+span several probes inside one recovery.
+
+For audiobooks run `pnpm exec vitest run src/lib/audiobooks/diagnostics.test.ts`. Book
+starts include a pending book detail lookup. The same 30-second deadline applies during
+the lookup. A late response cannot replace a timeout or add a second attempt. When a
+lookup predates the session, only subsequent progress counts. An unavailable bookmark
+can fail to start while the current book continues playing. A saved position or bookmark away from the
+beginning is a resume. Its absolute error compares the first advancing sample in book
+seconds with the requested point plus elapsed time since the playing event multiplied
+by playback speed. This estimate includes seek precision and event delivery delays.
+Chapter delay spans the samples on either side of an internal boundary. File delay
+runs from the end of one file to movement in the next. Source opens include retries and
+manual jumps. The tests check saves and updated positions separately from the report.
+
+For live radio run `pnpm exec vitest run src/lib/radio/diagnostics.test.ts`. Tune time
+starts with the instruction to play the station. Switching away from a live station to
+another measures retune time. Metadata is optional. Unexpected ends are a subset of
+fatal errors. A new play of the same failed station counts as a manual retry. A stop
+measures local release of the element, without waiting for the server. Cross-player
+delays belong to the incoming medium. The old book and radio streams are released,
+while paused music can stay buffered for a later resume.
+
+### Run a local session
+
+Open your account menu and choose **Playback diagnostics**. Select **Start diagnostics**
+to observe playback in this tab. The activity button in the top bar shows the session
+status. On narrow screens the pulse icon means recording is active and a document icon
+means the report is ready. Play music, an audiobook or radio, then open the activity button and select
+**Stop diagnostics**. The session stops automatically after 30 minutes, including
+time spent with the tab suspended. Reloading, leaving the page or signing out clears
+the session. Changing pages within the web app keeps it running. The server requires
+no configuration. Prometheus can stay off.
+
+Open the report to inspect the totals and the underlying JSON. The file from
+**Download report** contains exactly this preview. Durations are rounded to milliseconds.
+You choose whether to share the file yourself. **Discard report** removes the in-memory
+copy and makes another session possible. The report covers one tab and one observation
+window. It cannot describe other listeners, third-party players or production-wide rates.
+
+To repeat the checks with the synthetic library, use the normal web test build and run
+the following commands in `web`. The last run enables a private metrics listener on
+a temporary loopback port. Both runs check the same local-only behavior.
+
+```sh
+pnpm exec vitest run diagnostics
+pnpm exec playwright test playback-diagnostics.spec.ts
+E2E_METRICS=1 pnpm exec playwright test playback-diagnostics.spec.ts
+```

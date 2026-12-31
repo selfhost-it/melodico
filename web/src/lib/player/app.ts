@@ -35,8 +35,10 @@ export function appPlayer(): Player {
       // The music starts: the radio stops and gives the player back.
       if (engine.state === 'loading' || engine.state === 'playing') {
         void appBook().stop();
-        appRadio().stop();
-        appRadio().expanded = false;
+        // Automatic advances and buffering recovery can follow a newer radio selection.
+        const radio = appRadio();
+        if (radio.state !== 'idle') radio.stop();
+        radio.expanded = false;
       }
     }
   }));
@@ -56,6 +58,13 @@ export function startPlayer({ queue }: { queue: boolean }): () => void {
   const stopSession = connectMediaSession(player);
   const stopRadio = connectRadio(player);
   const stopBook = connectBook(player, appRadio());
+  player.onplay = () => appRadio().cancelSelection();
+  appBook().onloadstart = player.onplay;
+  // Only supersede pending requests until a new station is available.
+  appRadio().onselectstart = () => {
+    player.turns++;
+    appBook().cancelLoad();
+  };
   // The page closes or hides while a track plays: what it listened to so far counts too.
   const finish = () => counter?.finish();
   const hidden = () => document.visibilityState === 'hidden' && finish();
@@ -66,6 +75,9 @@ export function startPlayer({ queue }: { queue: boolean }): () => void {
   return () => {
     disconnect();
     stopSession();
+    player.onplay = undefined;
+    appBook().onloadstart = undefined;
+    appRadio().onselectstart = undefined;
     stopBook();
     stopRadio();
     removeEventListener('pagehide', finish);
@@ -82,7 +94,7 @@ export function startPlayer({ queue }: { queue: boolean }): () => void {
 }
 
 /**
- * Stops the music before a sign-out, and resolves once the server has heard it: the other
+ * Stops playback before a sign-out, and resolves once the server has heard it: the other
  * devices see the user stop listening, and no update goes out after the session has ended, to a 401:
  * the queue not saved yet, the time listened, what plays now. A server that does not answer holds the
  * sign-out `SEND_TIMEOUT_MS` at most.
@@ -91,6 +103,7 @@ export async function stopPlayer(): Promise<void> {
   // The queue first: its save reads the position, which the stop puts back to the start.
   const sync = queueSync;
   const queue = sync?.flush();
+  appRadio().stop();
   instance?.engine.stop();
   const heard = Promise.all([appBook().stop(), queue, nowPlaying?.settled(), counter?.settled()]);
   await Promise.race([heard, new Promise((done) => setTimeout(done, SEND_TIMEOUT_MS))]);

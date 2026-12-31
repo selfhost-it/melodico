@@ -3,6 +3,26 @@
 Every release of melodico: what changed for the people who install and use it. Versions follow
 [SemVer](https://semver.org).
 
+## [0.1.0-rc.22] - 2026-12-31
+
+### Playback
+
+- Select the cover or record in the expanded music player to open the current
+  album. The track keeps playing and the queue stays in place.
+- Gapless playback avoids a second download when the next track
+  exceeds the ten-minute decoding limit. The regular player still prepares the
+  next track.
+- Stopping the radio or choosing other audio cancels a pending station change,
+  even when the list of favorites arrives late.
+
+### Diagnostics
+
+- Open Playback diagnostics in the account menu to check playback starts,
+  interruptions and recovery for music, audiobooks and live radio. Monitoring
+  starts only on request. Stop it yourself or let it end after 30 minutes.
+  Review the report in the browser, then download or discard it. Nothing is
+  sent automatically. Closing the tab or signing out clears unsaved results.
+
 ## [0.1.0-rc.21] - 2026-12-30
 
 ### Monitoring

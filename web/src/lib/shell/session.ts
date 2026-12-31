@@ -1,3 +1,4 @@
+import { diagnostics } from '../diagnostics/session.svelte';
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { createQuery } from '@tanstack/svelte-query';
@@ -105,6 +106,7 @@ export function listen(): () => void {
  * exists, so the server hears it.
  */
 export async function signOut(): Promise<void> {
+  diagnostics.discard();
   stopEvents?.();
   stopEvents = undefined;
   await stopPlayer();

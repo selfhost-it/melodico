@@ -3,8 +3,8 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 
 /** The same pipe encode for both tracks. Never put the fixture in the tab's JS heap. */
-export async function mp3(seconds: number) {
-  const body = execFileSync(
+function encode(seconds: number) {
+  return execFileSync(
     'ffmpeg',
     [
       '-nostdin',
@@ -24,6 +24,12 @@ export async function mp3(seconds: number) {
     ],
     { maxBuffer: 16 * 1024 * 1024 }
   );
+}
+
+/** Encode unequal durations only for the mixed queue profile. */
+export async function mp3(seconds: number, next = seconds) {
+  const first = encode(seconds);
+  const second = seconds === next ? first : encode(next);
   const requests: { track: string; media: boolean; bytes: number }[] = [];
   let active = 0;
   let peak = 0;
@@ -38,6 +44,7 @@ export async function mp3(seconds: number) {
       res.writeHead(404).end();
       return;
     }
+    const body = match[1] === '7' ? first : second;
     const request = { track: match[1], media: req.headers['sec-fetch-dest'] === 'audio', bytes: 0 };
     requests.push(request);
     peak = Math.max(peak, ++active);
@@ -47,7 +54,7 @@ export async function mp3(seconds: number) {
       'Content-Type': 'audio/mpeg',
       'Cache-Control': 'no-store',
       'X-Melodico-Stream': 'mp3_128',
-      'X-Melodico-Duration': String(seconds)
+      'X-Melodico-Duration': String(match[1] === '7' ? seconds : next)
     });
     function send() {
       while (!res.destroyed && request.bytes < body.length) {
@@ -76,7 +83,7 @@ export async function mp3(seconds: number) {
         return sum + Math.max(0, ...lengths);
       }, 0);
       const traffic = {
-        encoded: body.length,
+        encoded: first.length,
         peak,
         active,
         bytes,

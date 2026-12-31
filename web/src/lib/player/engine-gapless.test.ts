@@ -240,3 +240,89 @@ it('keeps the same short-track decode across renewed element downloads', async (
   expect(fetch).toHaveBeenCalledOnce();
   player.stop();
 });
+
+it('streams into a long track and can prepare a shorter replacement after seeking back', async () => {
+  vi.useFakeTimers();
+  const { engine, audios } = fixture();
+  const ctx = new FakeAudioContext();
+  const fetch = vi.fn(async () => new Response('audio'));
+  const player = engine({
+    context: ctx.create,
+    fetch,
+    playback: () => ({ ...OFF, gapless: true })
+  });
+  player.play(first);
+  player.next = { ...second, duration_ms: 600_001 };
+  audios[0].emit('playing');
+  audios[0].at(1);
+  audios[0].at(145);
+  await vi.advanceTimersByTimeAsync(10);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(audios[1].src).toBe('');
+  audios[0].at(185);
+  expect(audios[1].src).toContain('/8/');
+  player.next = { ...second, id: 9, duration_ms: 600_000 };
+  expect(audios[1].src).toBe('');
+  audios[0].at(140);
+  await vi.advanceTimersByTimeAsync(10);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  player.stop();
+});
+
+it('cancels the extra read when a queue edit rules out a buffered transition', async () => {
+  vi.useFakeTimers();
+  const { engine, audios } = fixture();
+  const ctx = new FakeAudioContext();
+  const fetch = vi.fn(
+    (_url: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject()))
+  );
+  const player = engine({
+    context: ctx.create,
+    fetch,
+    playback: () => ({ ...OFF, gapless: true })
+  });
+  player.play(first);
+  player.next = second;
+  audios[0].emit('playing');
+  audios[0].at(1);
+  await vi.advanceTimersByTimeAsync(10);
+  player.next = { ...second, id: 9, duration_ms: 720_000 };
+  expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true);
+  expect(audios[0].paused).toBe(false);
+  audios[0].at(185);
+  expect(audios[1].src).toContain('/9/');
+  player.stop();
+});
+
+it('uses a cached short successor for the following seam while its element still loads', async () => {
+  vi.useFakeTimers();
+  const { engine, audios } = fixture();
+  const ctx = new FakeAudioContext();
+  ctx.decodeAudioData = async () => fakeBuffer(8);
+  const player = engine({
+    context: ctx.create,
+    fetch: async () => new Response('audio'),
+    playback: () => ({ ...OFF, gapless: true })
+  });
+  const short = { ...second, duration_ms: 8000 };
+  player.play({ ...first, duration_ms: 720_000 });
+  player.next = short;
+  const [long, incoming] = audios;
+  long.emit('playing');
+  long.at(660);
+  await vi.advanceTimersByTimeAsync(10);
+  long.at(705);
+  incoming.networkState = 2;
+  long.emit('ended');
+  player.next = { ...short, id: 9 };
+  incoming.emit('playing');
+  incoming.at(0.25);
+  await vi.advanceTimersByTimeAsync(10);
+  ctx.currentTime = 0.4;
+  await vi.advanceTimersByTimeAsync(410);
+  expect(player.mode).toBe('buffer');
+  const [current, next] = ctx.buffers;
+  expect(next.args[0]).toBe(current.args[0] + current.args[2]);
+  player.stop();
+});

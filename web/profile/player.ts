@@ -11,10 +11,12 @@ const player = new Player({
 });
 const engine = player.engine;
 
-export function start(seconds: number) {
+export function start(seconds: number, next = seconds) {
   startupMs = undefined;
   started = performance.now();
-  player.play([7, 8].map((id) => ({ id, title: String(id), duration_ms: seconds * 1000 })));
+  player.play(
+    [7, 8].map((id) => ({ id, title: String(id), duration_ms: (id === 7 ? seconds : next) * 1000 }))
+  );
 }
 
 export function seek(remaining: number) {

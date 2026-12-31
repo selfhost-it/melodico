@@ -1,3 +1,5 @@
+import { diagnosing } from '../diagnostics/active';
+import type { Command } from '../diagnostics/meter';
 import { toast } from '../components/toast.svelte';
 import { m } from '../paraglide/messages';
 import { Decoded } from './decoded';
@@ -43,6 +45,26 @@ export abstract class Transport extends Output {
     return slot.offset + slot.audio.currentTime;
   }
 
+  // Read only the active voice, including the unrounded PCM clock after handover.
+  observeMusic(command: Command = 'attach', at?: number) {
+    if (command === 'attach' && !isPlaybackActive(this.state)) return;
+    diagnosing()?.begin(
+      'music',
+      command,
+      () => {
+        if (this.cued || this.pendingSeek) return;
+        const { audio, gain } = this.current;
+        if (audio.paused || audio.error || ('seeking' in audio && audio.seeking)) return;
+        return {
+          position: this.precisePosition,
+          mode: this.mode,
+          suspended: !!gain && !this.graph.running
+        };
+      },
+      at ?? this.precisePosition
+    );
+  }
+
   /** Drop audio resources without changing the selected track or the saved position. */
   protected releaseBuffers() {
     this.element();
@@ -52,6 +74,7 @@ export abstract class Transport extends Output {
 
   protected callbacks: Pick<EngineOptions, 'onadvance' | 'onfailed' | 'plays' | 'onchange'>;
   #cued: Cue | null = null;
+  #playAttempt = 0;
   #recovery: Recovery;
   protected silence = new Silence();
   /** Ignore stale position events while a seek waits for HEAD. */
@@ -118,6 +141,8 @@ export abstract class Transport extends Output {
 
   set state(state: PlayerState) {
     if (!isPlaybackActive(state)) {
+      this.#playAttempt++;
+      diagnosing()?.stop('music', state === 'error');
       this.focus.pause();
       this.#recovery.stop();
     }
@@ -143,6 +168,8 @@ export abstract class Transport extends Output {
 
   resume(): void {
     if (!this.track) return;
+    // The final decoded track retains its end position for queue sync, but replays at the cue.
+    this.observeMusic('resume', this.cued?.at ?? (this.current.audio.ended ? 0 : undefined));
     this.silence.reset();
     this.unlockPlayback();
     const cued = this.cued;
@@ -168,7 +195,7 @@ export abstract class Transport extends Output {
       return;
     }
     this.open(cued.track, 0, true);
-    if (cued.at > 0) this.seek(cued.at);
+    if (cued.at > 0) this.seek(cued.at, true);
   }
 
   /** A released element has no duration from which to infer the stream type. */
@@ -209,11 +236,12 @@ export abstract class Transport extends Output {
    * Moves to `seconds` of the current track: the original file seeks in the element (Range),
    * a transcode opens again with `offset` there, playing or paused as it is when the server answers.
    */
-  seek(seconds: number): void {
+  seek(seconds: number, restoring = false): void {
     this.cancel();
     const [slot, track] = [this.current, this.track];
     if (!track) return;
     const at = Math.min(Math.max(seconds, 0), this.duration);
+    if (!restoring && isPlaybackActive(this.state)) this.observeMusic('seek', at);
     this.position = at;
     if (this.cued) {
       this.cued.at = at;
@@ -286,9 +314,18 @@ export abstract class Transport extends Output {
   protected start(): void {
     const { audio } = this.current;
     this.#watch();
+    const attempt = ++this.#playAttempt;
     audio.play().catch((error: DOMException) => {
-      // Autoplay refused until the user acts on the page; an AbortError is a newer source.
-      if (error.name === 'NotAllowedError' && audio === this.current.audio) this.state = 'paused';
+      // A newer start can reuse the same element. Only its own refusal counts.
+      if (
+        error.name !== 'NotAllowedError' ||
+        attempt !== this.#playAttempt ||
+        this.cued ||
+        audio !== this.current.audio
+      )
+        return;
+      diagnosing()?.stop('music', true);
+      this.state = 'paused';
     });
   }
 
@@ -313,6 +350,7 @@ export abstract class Transport extends Output {
 
   /** Opens `cue` where it was, as soon as the server gives its stream. */
   async #recover(cue: Cue, retried = false): Promise<void> {
+    diagnosing()?.retry('music', cue.at);
     const found = await this.#recovery.find(this.elements.url(cue.track));
     if (!found) return;
     // A stream that breaks twice in a row while the server gives it is one the browser cannot play.

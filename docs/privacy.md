@@ -9,6 +9,16 @@ scheduled radio catalog updates and discovery of a configured identity provider 
 The web app loads its own assets from your server (`Content-Security-Policy: default-src 'self'`).
 Covers, artist pictures and radio logos come through the server.
 
+## Playback diagnostics
+
+All listeners can start a [local session](streaming.md#run-a-local-session) from the
+account menu. This optional tool adds no network requests. Technical totals stay in
+memory for this tab, independently of server metrics. A download happens only when
+you select **Download report**. Review the JSON before sharing it yourself. Even
+without names, titles, addresses, identifiers, positions or event history, the
+totals can reveal which kinds of audio were active and for how long.
+Discarding a report clears the copy in the tab. Files you downloaded remain on your device.
+
 ## Sharing a collection folder
 
 A [portable album or book](collection/README.md) can reveal titles, artist names, relative
