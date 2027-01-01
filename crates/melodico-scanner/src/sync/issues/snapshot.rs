@@ -59,7 +59,14 @@ async fn collect(conn: &mut SqliteConnection, access: Access) -> sqlx::Result<Cu
         MediaRoot::Music => {
             music::collect(conn, &mut items).await?;
             let s = settings.music;
-            [s.metadata, s.covers, s.lyrics].contains(&Destination::Album)
+            [
+                s.metadata,
+                s.covers,
+                s.lyrics,
+                s.artist_metadata,
+                s.artist_photos,
+            ]
+            .contains(&Destination::Album)
         }
         MediaRoot::Audiobooks => {
             super::books::collect(conn, &mut items).await?;
@@ -79,7 +86,9 @@ async fn collect(conn: &mut SqliteConnection, access: Access) -> sqlx::Result<Cu
         let mut root = SyncIssue::new(access.root, None, "mixed", "root");
         root.reason = Some(reason);
         items.retain(|_, (_, i)| {
-            if matches!(i.kind.as_str(), "access" | "pending" | "unreadable") {
+            if matches!(i.kind.as_str(), "access" | "pending" | "unreadable")
+                || (i.pending > 0 && matches!(i.kind.as_str(), "shared_profile" | "shared_photo"))
+            {
                 root.pending += i.pending;
                 false
             } else {

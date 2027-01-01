@@ -51,13 +51,14 @@ nothing is saved. After a successful save, every signed-in user receives `settin
 | `deezer` | `enabled` | `true` or `false` | `true` | `deezer.enabled` |
 | `openlibrary` | `enabled` | `true` or `false` | `true` | `openlibrary.enabled` |
 | `lyrics` | `mode` | `off`, `on_demand` or `automatic` | `automatic` on new servers | `lyrics.mode` |
-| `storage.music` | `metadata`, `covers`, `lyrics` | `data` or `album` | `data` for each category | `storage.music.<category>` |
+| `storage.music` | `metadata`, `covers`, `lyrics`, `artist_metadata`, `artist_photos` | `data` or `album` | `data` for each category | `storage.music.<category>` |
 | `storage.audiobooks` | `metadata`, `covers` | `data` or `album` | `data` for each category | `storage.audiobooks.<category>` |
 | `radio` | `weekday`, `time` | `monday` … `sunday`, `HH:MM` | `sunday`, `05:00` | `schedule.radio` |
 | `ai` | `user_text`, `user_images`, `server_text`, `server_images` | 0 to 100 000 calls a day | 50, 10, 500, 100 | `ai.limits` |
 
 The `data` destination keeps new data in the server. The `album` destination selects the album
-or audiobook folder. Changing a destination leaves existing files in place. A later write can
+or audiobook folder, or the shared artist folder for artist profiles and photos. Changing a
+destination leaves existing files in place. A later write can
 fail even in a configured library, for example if a network share disappears. Changing the
 setting itself does not test write access or transfer older files.
 
@@ -94,8 +95,10 @@ keeps its settings. Each menu controls one category.
 | Library | Category | What the folder choice saves |
 | --- | --- | --- |
 | Music | Metadata | Titles, artists, dates and genres in `melodico.json` |
-| Music | Covers | Album artwork and artist photos, with a copy of the photo in each album |
+| Music | Covers | Album artwork |
 | Music | Lyrics | Timed `.lrc` or plain `.txt` files beside the track |
+| Music | Artist profiles | One `artist.json` per main artist in `.melodico/artists/<uuid>/` |
+| Music | Artist photos | One `artist.jpg` per main artist in `.melodico/artists/<uuid>/` |
 | Audiobooks | Metadata | Titles, authors and chapters in `melodico.json` |
 | Audiobooks | Covers | Book cover images |
 
@@ -120,6 +123,20 @@ independent. Listening positions, bookmarks, completion and favorites stay on th
    those files and keeps new edits on the server. No confirmation is needed when every change
    is in this direction.
 
+Albums by the same main artist share a folder under `.melodico/artists` at the music root.
+The two artist choices start on **Database** even on upgrades with Metadata or Covers set to
+**Music folder**. melodico still reads older profiles and photos in individual albums.
+To transfer existing profiles or photos, select **Music folder** for the artist categories
+you want and for **Metadata**. Choose **Export existing data too**. Album metadata links
+each album to the shared artist by a stable identifier.
+
+Before copying, check for `artist.id` in each album’s `melodico.json`. Export skips destinations
+that already use the folder and preserves existing documents. If an older document lacks the
+identifier, confirm a new metadata save for that album with **Metadata** set to **Music folder**.
+Verify the link, then copy the hidden `.melodico/artists` directory along with the albums and
+their `melodico.json` files. Keep the same layout under the new music root. Scan the new library
+to recover them.
+
 To export older entries later, switch just that category back to **Database**,
 save, then select the folder and save again. The estimate covers the categories
 moving to a folder. Exporting works offline. [Looking up missing lyrics](lyrics.md#search-the-library)
@@ -135,7 +152,9 @@ that root and its known failed subfolders, then retries only audiobook saves. Ch
 Music leaves audiobook files, pending saves and the time of their last check unchanged.
 Neither check discards unsaved choices in the other section.
 
-In **Library management → Sync problems**, choose values from the database or
+In **Library management → Sync problems**, check the named folder and file for a shared
+artist alert. Keep all versions, verify the artist identity and folder permissions, then
+scan again. For an album or audiobook conflict, choose values from the database or
 `melodico.json` for each differing field. You can select one whole column, then adjust individual
 fields. **Apply and sync** saves the decisions to both copies. With Metadata set to Database,
 **Apply to the catalog** leaves the file alone. Cancel keeps both versions.
@@ -153,7 +172,8 @@ Send the proposed storage patch to `POST /api/admin/library/transfer/preview`, f
 `{"music":{"metadata":"album"},"audiobooks":{"metadata":"album","covers":"album"}}`. Only newly enabled categories contribute
 to the [file and space estimate](collection/guide.md#estimate-the-extra-space). Reading the
 estimate never starts a job. The response has separate rows for music and audiobook
-categories. Administrators need access to each library they change. Only administrators
+categories. The music rows `artist_metadata` and `artist_photos` count a shared file
+only once across the artist’s albums. Administrators need access to each library they change. Only administrators
 with access to the libraries of a transfer can view its totals or stop or resume it.
 While it runs, losing access interrupts the job before the next copy from that library.
 

@@ -75,20 +75,18 @@ pub async fn save_on(
     let metadata = disabled("storage.music.metadata");
     let covers = disabled("storage.music.covers");
     let lyrics = disabled("storage.music.lyrics");
-    references::retire(tx, metadata || lyrics, metadata || covers).await?;
-    if metadata || covers {
-        sqlx::query(
-            "UPDATE artist_updates SET metadata=iif(?1,0,metadata),
-            portrait=iif(?2,0,portrait)",
-        )
-        .bind(metadata)
-        .bind(covers)
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query("DELETE FROM artist_updates WHERE NOT metadata AND NOT portrait")
+    let profiles = disabled("storage.music.artist_metadata");
+    let portraits = disabled("storage.music.artist_photos");
+    if profiles {
+        sqlx::query("UPDATE shared_profiles SET pending=0,failure=NULL WHERE pending")
             .execute(&mut *tx)
             .await?;
     }
+    if portraits {
+        sqlx::query("UPDATE shared_portraits SET pending=0,failure=NULL,conflict=0 WHERE pending OR failure IS NOT NULL")
+            .execute(&mut *tx).await?;
+    }
+    references::retire(tx, metadata || lyrics, metadata || covers).await?;
     if metadata {
         sqlx::query("UPDATE album_documents SET state=json_set(state,'$.pending',json('false'),'$.failure',NULL,'$.export_recordings',NULL,
             '$.baseline_hash',json_extract(state,'$.observed_hash')) WHERE json_extract(state,'$.pending') OR json_extract(state,'$.failure') IS NOT NULL")
@@ -116,6 +114,8 @@ pub async fn save_on(
     for (disabled, category, parts) in [
         (book_metadata, "audiobook_metadata", r#"["book_metadata"]"#),
         (book_covers, "audiobook_covers", r#"["book_cover"]"#),
+        (profiles, "artist_metadata", r#"["artist_metadata"]"#),
+        (portraits, "artist_photos", r#"["artist_photos"]"#),
         (metadata, "music_metadata", r#"["metadata"]"#),
         (covers, "music_covers", r#"["cover","portrait"]"#),
         (lyrics, "music_lyrics", r#"["lyrics"]"#),

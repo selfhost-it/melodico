@@ -23,7 +23,12 @@ pub async fn failures(db: &Db) -> sqlx::Result<Vec<(i64, PathBuf, Reason)>> {
          UNION ALL SELECT u.album_id,f.path,u.failure FROM artist_updates u
            JOIN albums a ON a.id=u.album_id AND a.album_artist_id=u.artist_id
            JOIN folders f ON a.folder_id=f.id
-           WHERE u.portrait AND NOT u.conflict AND u.failure IS NOT NULL AND a.track_count>0",
+           WHERE u.portrait AND NOT u.conflict AND u.failure IS NOT NULL AND a.track_count>0
+         UNION ALL SELECT min(a.id),'.melodico/artists/'||s.uuid,s.failure FROM (
+            SELECT artist_id,uuid,failure FROM shared_profiles WHERE pending AND NOT conflict
+            UNION ALL SELECT artist_id,uuid,failure FROM shared_portraits WHERE pending AND NOT conflict
+         ) s JOIN albums a ON a.album_artist_id=s.artist_id WHERE s.failure IS NOT NULL AND a.track_count>0
+         GROUP BY s.uuid,s.failure",
     )
     .fetch_all(db.read())
     .await?;

@@ -158,6 +158,35 @@ pub fn read_album(bytes: &[u8]) -> Result<Value, Error> {
     read(bytes, validate_album)
 }
 
+/// Artist files use the exact same field constraints as the portable album.
+/// Validate the envelope separately so neither a future format nor extra data
+/// can be silently discarded on a later save.
+pub fn read_artist(bytes: &[u8]) -> Result<Value, Error> {
+    read(bytes, |doc| {
+        if doc.as_object().map(serde_json::Map::len) != Some(4)
+            || doc["format"] != "melodico"
+            || doc["type"] != "artist"
+            || doc["schemaVersion"] != 1
+            || !doc["artist"]["id"].is_string()
+            || doc["artist"].get("photo").is_some()
+        {
+            return Err(invalid("/", "artist document"));
+        }
+        validate_album(&serde_json::json!({
+            "format":"melodico","schemaVersion":2,"type":"album","album":{},
+            "artist":doc["artist"]
+        }))
+    })
+}
+
+pub fn encode_artist(profile: &Value) -> Result<Vec<u8>, Error> {
+    let bytes = serialize(&serde_json::json!({
+        "format":"melodico","schemaVersion":1,"type":"artist","artist":profile
+    }))?;
+    read_artist(&bytes)?;
+    Ok(bytes)
+}
+
 pub fn read_audiobook(bytes: &[u8]) -> Result<Value, Error> {
     read(bytes, validate_audiobook)
 }

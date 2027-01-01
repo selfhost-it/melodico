@@ -103,7 +103,25 @@ async fn one_newer_photo_outweighs_seven_regardless_of_folder_name_or_file_time(
     }
 }
 
-async fn recover(source: &Path) {
+async fn photo_destination(app: &TestApp, images: Destination) {
+    settings::save(&app.db, &[Category::ArtistPhotos.setting(images)])
+        .await
+        .unwrap();
+}
+
+async fn shared(app: &TestApp, artist: i64) -> std::path::PathBuf {
+    let uuid: String = sqlx::query_scalar("SELECT uuid FROM artist_profiles WHERE artist_id=?")
+        .bind(artist)
+        .fetch_one(app.db.read())
+        .await
+        .unwrap();
+    app.music_dir()
+        .join(".melodico/artists")
+        .join(uuid)
+        .join(PHOTO)
+}
+
+async fn recover(source: &Path, image: &Path) {
     let app = TestApp::start().await;
     let dir = app.music_dir().join("Moved");
     fs::create_dir(&dir).unwrap();
@@ -111,6 +129,14 @@ async fn recover(source: &Path) {
         let file = file.unwrap();
         fs::copy(file.path(), dir.join(file.file_name())).unwrap();
     }
+    let uuid = document(source)["artist"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let photos = app.music_dir().join(".melodico/artists").join(uuid);
+    fs::create_dir_all(&photos).unwrap();
+    fs::copy(image, photos.join(PHOTO)).unwrap();
+    fs::set_permissions(&photos, fs::Permissions::from_mode(0o555)).unwrap();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
     scan(&app).await;
     let (id, cover): (i64, String) =
@@ -138,37 +164,45 @@ async fn recover(source: &Path) {
     assert_eq!(sub.headers()["etag"], format!("\"{hash}-64\""));
     assert!(!app.data_dir().join("deezer/artists/3.jpg").exists());
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&photos, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 #[tokio::test]
-async fn independent_destinations_and_offline_read_only_restore_with_or_without_metadata() {
+async fn independent_destinations_and_read_only_restore_from_a_portable_id() {
     for images in [Destination::Album, Destination::Data] {
         for metadata in [Destination::Album, Destination::Data] {
             let (_server, app, id, admin, url) = setup().await;
             let dir = app.music_dir().join(DIR);
-            destination(&app, images, metadata).await;
+            let covers = if images == Destination::Album {
+                Destination::Data
+            } else {
+                Destination::Album
+            };
+            destination(&app, covers, metadata).await;
+            photo_destination(&app, images).await;
             let mut body = import_body(&app, &admin, id).await;
             body["use_cover"] = json!(false);
             assert_eq!(
                 post(&app, &admin, &format!("{url}/import"), &body).await.0,
                 200
             );
-            assert_eq!(dir.join(PHOTO).exists(), images == Destination::Album);
+            let artist = sqlx::query_scalar("SELECT album_artist_id FROM albums")
+                .fetch_one(app.db.read())
+                .await
+                .unwrap();
+            let image = shared(&app, artist).await;
+            assert_eq!(image.exists(), images == Destination::Album);
+            assert!(!dir.join(PHOTO).exists());
             assert_eq!(dir.join(DOC).exists(), metadata == Destination::Album);
             assert_eq!(
                 fs::read(dir.join("cover.jpg")).unwrap(),
                 jpeg([40, 200, 40])
             );
             if metadata == Destination::Album {
-                let photo = document(&dir)["artist"]["photo"].clone();
-                assert_eq!(photo.is_object(), images == Destination::Album);
+                assert!(document(&dir)["artist"]["photo"].is_null());
                 if images == Destination::Album {
-                    assert_eq!(photo["sha256"], hash(&jpeg([40, 40, 200])));
-                    assert!(photo["updatedAt"].is_string());
+                    recover(&dir, &image).await;
                 }
-            }
-            if images == Destination::Album {
-                recover(&dir).await;
             }
         }
     }
@@ -186,22 +220,20 @@ async fn choose(app: &TestApp, admin: &reqwest::Client, artist: i64, provider: i
     tokio::time::timeout(std::time::Duration::from_secs(8),async{
         loop{
             let waiting=sqlx::query_scalar::<_,bool>(
-                "SELECT EXISTS(SELECT 1 FROM artist_updates WHERE artist_id=? AND (metadata OR (portrait AND failure IS NULL)))")
+                "SELECT EXISTS(SELECT 1 FROM shared_portraits WHERE artist_id=? AND pending AND failure IS NULL)")
                 .bind(artist).fetch_one(app.db.read()).await.unwrap();
             if !waiting{break;}
             tokio::time::sleep(std::time::Duration::from_millis(15)).await;
         }
     }).await.unwrap();
-    // Retirement of the last portrait can precede publication of its JSON.
-    // The writer holds the album guard until both operations finish.
-    let albums = sqlx::query_scalar("SELECT id FROM albums WHERE album_artist_id=?")
-        .bind(artist)
-        .fetch_all(app.db.read())
+}
+
+async fn photo_date(app: &TestApp, id: i64) -> String {
+    sqlx::query_scalar("SELECT photo_updated FROM artist_profiles WHERE artist_id=?")
+        .bind(id)
+        .fetch_one(app.db.read())
         .await
-        .unwrap();
-    for album in albums {
-        drop(sync::lock(album).await);
-    }
+        .unwrap()
 }
 
 #[tokio::test]
@@ -210,14 +242,7 @@ async fn one_confirmed_date_across_albums_and_no_ownership_of_personal_files() {
     let a = jpeg([40, 40, 200]);
     let b = jpeg([99, 55, 77]);
     let root = app.music_dir();
-    for (i, folder) in (1..).zip([
-        "Disc/CD1",
-        "Disc/CD2",
-        "Other",
-        "Personal",
-        "Concurrent",
-        "Unavailable",
-    ]) {
+    for (i, folder) in (1..).zip(["Disc/CD1", "Disc/CD2", "Other", "Personal"]) {
         song(&app, folder, i, "Synth Quartet");
     }
     song(&app, "Guest", 10, "Someone feat. Synth Quartet");
@@ -228,24 +253,20 @@ async fn one_confirmed_date_across_albums_and_no_ownership_of_personal_files() {
         .fetch_one(app.db.read())
         .await
         .unwrap();
-    destination(&app, Destination::Album, Destination::Album).await;
+    photo_destination(&app, Destination::Album).await;
     choose(&app, &admin, id, 3).await;
-    assert!(!root.join("Guest").join(PHOTO).exists());
-    assert!(!root.join("Disc/CD1").join(PHOTO).exists());
-    assert!(!root.join("Disc/CD2").join(PHOTO).exists());
-    let first = document(&root.join("Disc"));
-    let photo = first["artist"]["photo"].clone();
-    assert_eq!(photo["sha256"], hash(&a));
-    for folder in ["Disc", "Other", "Personal", "Concurrent", "Unavailable"] {
-        assert_eq!(document(&root.join(folder))["artist"]["photo"], photo);
+    let photo = shared(&app, id).await;
+    assert_eq!(fs::read(&photo).unwrap(), a);
+    for folder in [DIR, "Guest", "Disc", "Disc/CD1", "Disc/CD2", "Other"] {
+        assert!(!root.join(folder).join(PHOTO).exists());
+        assert!(!root.join(folder).join(DOC).exists());
     }
+    let first = photo_date(&app, id).await;
     scan(&app).await;
     choose(&app, &admin, id, 3).await;
-    assert_eq!(document(&root.join("Disc"))["artist"]["photo"], photo);
-    let external = root.join("Concurrent").join(PHOTO);
-    fs::write(&external, b"changed externally").unwrap();
-    let blocked = root.join("Unavailable");
-    fs::set_permissions(&blocked, fs::Permissions::from_mode(0o555)).unwrap();
+    assert_eq!(photo_date(&app, id).await, first);
+    let blocked = photo.parent().unwrap();
+    fs::set_permissions(blocked, fs::Permissions::from_mode(0o555)).unwrap();
     let image = json!({"id":45,"name":"Synth Quartet","picture_xl":format!("{}/pictures/45.jpg",server.uri())});
     Mock::given(path("/artist/45"))
         .respond_with(ResponseTemplate::new(200).set_body_json(image))
@@ -257,55 +278,38 @@ async fn one_confirmed_date_across_albums_and_no_ownership_of_personal_files() {
         .await;
     choose(&app, &admin, id, 45).await;
     assert_eq!(fs::read(&personal).unwrap(), a);
-    assert_eq!(fs::read(&external).unwrap(), b"changed externally");
-    let next = document(&root.join("Disc"));
-    assert_eq!(next["album"], first["album"]);
-    let selected = next["artist"]["photo"].clone();
-    assert_ne!(selected["updatedAt"], photo["updatedAt"]);
-    assert_eq!(selected["sha256"], hash(&b));
-    assert_eq!(fs::read(blocked.join(PHOTO)).unwrap(), a);
-    assert!(
-        sync::recovery::failures(&app.db)
-            .await
-            .unwrap()
-            .iter()
-            .any(|(_, folder, _)| folder == Path::new("Unavailable"))
-    );
+    let next = photo_date(&app, id).await;
+    assert_ne!(next, first);
+    assert_eq!(fs::read(&photo).unwrap(), a);
     let queued = transfer::queued(&app.db).await.unwrap();
-    assert_eq!(queued.len(), 2);
+    assert_eq!(queued.len(), 1);
     let status = transfer::saves(&app.db).await.unwrap();
-    assert_eq!((status.pending, status.conflicts), (2, 2));
-    fs::set_permissions(&blocked, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!((status.pending, status.conflicts), (1, 0));
+    fs::set_permissions(blocked, fs::Permissions::from_mode(0o755)).unwrap();
     job::retry_music(&app.db, &root, app.data_dir(), || false)
         .await
         .unwrap();
     let result = transfer::results(&app.db, queued, 0).await.unwrap();
-    assert_eq!((result.done, result.conflicts), (2, 0));
-    for folder in ["Disc", "Other", "Unavailable"] {
-        assert_eq!(fs::read(root.join(folder).join(PHOTO)).unwrap(), b);
-        assert_eq!(document(&root.join(folder))["artist"]["photo"], selected);
-    }
+    assert_eq!((result.done, result.conflicts), (1, 0));
+    assert_eq!(fs::read(&photo).unwrap(), b);
+    assert_eq!(photo_date(&app, id).await, next);
     assert_eq!(fs::read(&personal).unwrap(), a);
-    assert_eq!(fs::read(&external).unwrap(), b"changed externally");
-    let conflicts: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM artist_updates WHERE portrait AND conflict")
-            .fetch_one(app.db.read())
-            .await
-            .unwrap();
-    assert_eq!(conflicts, 2);
+
+    fs::write(&photo, b"changed externally").unwrap();
+    choose(&app, &admin, id, 3).await;
+    assert_eq!(fs::read(&photo).unwrap(), b"changed externally");
+    assert_eq!(transfer::saves(&app.db).await.unwrap().conflicts, 1);
     // Neither disappearance nor a return to the original bytes authorizes replacement.
-    fs::remove_file(&personal).unwrap();
-    fs::rename(root.join("Concurrent"), root.join(".offline")).unwrap();
+    fs::remove_file(&photo).unwrap();
     job::retry_music(&app.db, &root, app.data_dir(), || false)
         .await
         .unwrap();
-    fs::rename(root.join(".offline"), root.join("Concurrent")).unwrap();
-    fs::write(&external, &a).unwrap();
+    assert!(!photo.exists());
+    fs::write(&photo, &b).unwrap();
     job::retry_music(&app.db, &root, app.data_dir(), || false)
         .await
         .unwrap();
-    assert!(!personal.exists());
-    assert_eq!(fs::read(&external).unwrap(), a);
+    assert_eq!(fs::read(&photo).unwrap(), b);
 }
 
 #[tokio::test]
@@ -351,18 +355,29 @@ async fn saving_an_album_can_reuse_a_local_picture_without_inventing_a_date() {
     let root = app.music_dir();
     fs::write(root.join("Earlier").join(PHOTO), &photo).unwrap();
     scan(&app).await;
-    destination(&app, Destination::Album, Destination::Album).await;
+    destination(&app, Destination::Data, Destination::Album).await;
+    photo_destination(&app, Destination::Album).await;
     let mut body = import_body(&app, &admin, id).await;
     body["use_cover"] = json!(false);
     assert_eq!(
         post(&app, &admin, &format!("{url}/import"), &body).await.0,
         200
     );
-    assert_eq!(fs::read(root.join(DIR).join(PHOTO)).unwrap(), photo);
-    assert_eq!(
-        document(&root.join(DIR))["artist"]["photo"],
-        json!({"path":PHOTO,"sha256":hash(&photo)})
-    );
+    let artist = sqlx::query_scalar("SELECT album_artist_id FROM albums WHERE id=?")
+        .bind(id)
+        .fetch_one(app.db.read())
+        .await
+        .unwrap();
+    assert_eq!(fs::read(shared(&app, artist).await).unwrap(), photo);
+    assert!(!root.join(DIR).join(PHOTO).exists());
+    assert!(document(&root.join(DIR))["artist"]["photo"].is_null());
+    let date: Option<String> =
+        sqlx::query_scalar("SELECT photo_updated FROM artist_profiles WHERE artist_id=?")
+            .bind(artist)
+            .fetch_one(app.db.read())
+            .await
+            .unwrap();
+    assert!(date.is_none());
     assert_eq!(fs::read(root.join("Earlier").join(PHOTO)).unwrap(), photo);
 }
 

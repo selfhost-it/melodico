@@ -4,7 +4,7 @@ use melodico_scanner::transfer::{self, Item, Outcome, Part};
 async fn write_to_album(lib: &Lib) {
     settings::save(
         &lib.db,
-        &[Category::MusicCovers.setting(Destination::Album)],
+        &[Category::ArtistPhotos.setting(Destination::Album)],
     )
     .await
     .unwrap();
@@ -41,11 +41,11 @@ async fn portrait_publication_retains_only_the_profile_of_the_same_artist() {
             change::select_new_portrait(&lib, id).await;
             write_to_album(&lib).await;
             sqlx::query("INSERT INTO collection_failures(album_id,kind,item_id,reason,revision,conflict,categories)
-                VALUES(?,'portrait',?,'io','',0,'[\"music_covers\"]')")
+                VALUES(?,'artist_photos',?,'io','',0,'[\"artist_photos\"]')")
                 .bind(album).bind(id).execute(lib.db.write()).await.unwrap();
             let item = Item {
                 album,
-                part: Part::Portrait,
+                part: Part::ArtistPhoto,
                 id,
             };
             assert_eq!(
@@ -58,10 +58,18 @@ async fn portrait_publication_retains_only_the_profile_of_the_same_artist() {
             write_to_album(&lib).await;
             change::select_new_portrait(&lib, id).await;
         }
-        assert!(lib.path("A/artist.jpg").is_file());
-        assert_eq!(lib.count("SELECT count(*) FROM artist_copies c JOIN albums a ON c.album_id=a.id
-            AND c.artist_id=a.album_artist_id WHERE a.title='A' AND c.profile IS NULL AND NOT c.profile_conflict
-            AND c.photo_hash IS NOT NULL AND c.photo_hash=c.managed").await,1);
+        assert!(!lib.path("A/artist.jpg").exists());
+        assert!(
+            lib.path(".melodico/artists")
+                .join(B)
+                .join("artist.jpg")
+                .is_file()
+        );
+        assert_eq!(
+            lib.count("SELECT count(*) FROM shared_portraits WHERE hash=managed")
+                .await,
+            1
+        );
         assert_eq!(lib.count("SELECT count(*) FROM artist_copies c JOIN albums a ON c.album_id=a.id
             AND c.artist_id=a.album_artist_id WHERE a.title='B' AND json_extract(c.profile,'$.biography.value')='B'
             AND c.profile_conflict").await,1);

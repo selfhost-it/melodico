@@ -114,6 +114,15 @@
       {/if}
     </div>
   {/if}
+  {#if library === 'music'}
+    <div class="row">
+      <div id="storage-artist-files">
+        <strong>{m.storage_artist_note()}</strong>
+        <p>{m.storage_artist_shared()}</p>
+        <p>{m.storage_artist_copy({ exportAll: m.export_all() })}</p>
+      </div>
+    </div>
+  {/if}
 </div>
 
 <style>

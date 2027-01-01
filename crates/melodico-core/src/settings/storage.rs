@@ -41,6 +41,8 @@ pub enum Category {
     MusicMetadata,
     MusicCovers,
     MusicLyrics,
+    ArtistMetadata,
+    ArtistPhotos,
     AudiobookMetadata,
     AudiobookCovers,
 }
@@ -51,6 +53,8 @@ impl Category {
             Self::MusicMetadata => "storage.music.metadata",
             Self::MusicCovers => "storage.music.covers",
             Self::MusicLyrics => "storage.music.lyrics",
+            Self::ArtistMetadata => "storage.music.artist_metadata",
+            Self::ArtistPhotos => "storage.music.artist_photos",
             Self::AudiobookMetadata => "storage.audiobooks.metadata",
             Self::AudiobookCovers => "storage.audiobooks.covers",
         }
@@ -92,6 +96,8 @@ pub struct MusicStorage {
     pub metadata: Destination,
     pub covers: Destination,
     pub lyrics: Destination,
+    pub artist_metadata: Destination,
+    pub artist_photos: Destination,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -107,6 +113,8 @@ pub async fn load(conn: &mut SqliteConnection) -> sqlx::Result<StorageSettings> 
             metadata: Category::MusicMetadata.read(conn).await?,
             covers: Category::MusicCovers.read(conn).await?,
             lyrics: Category::MusicLyrics.read(conn).await?,
+            artist_metadata: Category::ArtistMetadata.read(conn).await?,
+            artist_photos: Category::ArtistPhotos.read(conn).await?,
         },
         audiobooks: AudiobookStorage {
             metadata: Category::AudiobookMetadata.read(conn).await?,

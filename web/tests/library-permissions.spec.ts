@@ -137,8 +137,10 @@ test('missing configuration hides the music controls, unlike an unreachable root
   report.preliminary.access = 'unreachable';
   report.preliminary.reason = 'missing';
   await page.reload();
-  await expect(panel.getByRole('combobox')).toHaveCount(5);
+  await expect(panel.getByRole('combobox')).toHaveCount(7);
   const root = panel.getByRole('region', { name: 'Music', exact: true });
+  await expect(root.getByRole('combobox', { name: /Artist profiles/ })).toBeVisible();
+  await expect(root.getByRole('combobox', { name: /Artist photos/ })).toBeVisible();
   await expect(root.getByText('Unavailable', { exact: true })).toBeVisible();
   await expect(root.getByRole('button', { name: /How to grant access/ })).toBeVisible();
   await checkA11y(page);

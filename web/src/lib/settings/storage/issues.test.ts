@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { m } from '../../paraglide/messages';
-import { schemaProblem, describe as label, decision } from './issueText';
+import { schemaProblem, describe as label, decision, titleOf } from './issueText';
 import type { SyncIssue } from './issues';
 
 const row: SyncIssue = {
@@ -61,7 +61,23 @@ describe('sync problems', () => {
     expect(decision(picture)).toBe('recheck');
     const item = { ...row, kind: 'artist_profile' };
     expect(label(item, false).text).toBe(m.sync_artist_profile_hint());
+    expect(titleOf(item)).toBe('Artist');
     expect(decision(item)).toBe('recheck');
+  });
+  it('keeps shared artist alerts outside album comparisons and identifies pending writes', () => {
+    const shared = { ...row, kind: 'shared_profile', detail: 'artist.json' };
+    expect(label(shared, true)).toEqual({
+      heading: m.sync_shared_profile(),
+      text: m.sync_shared_hint()
+    });
+    expect(decision(shared)).toBe('recheck');
+    expect(titleOf(shared)).toBe('Artist · artist.json');
+    expect(titleOf({ ...shared, creator: '' })).toBe('Example · artist.json');
+    const photo = { ...shared, kind: 'shared_photo', detail: 'artist.jpg' };
+    const pending = label({ ...photo, reason: 'permission_denied' }, false);
+    expect(pending.heading).toBe(m.sync_shared_photo());
+    expect(pending.location).toContain(m.storage_why_denied());
+    expect(decision(photo)).toBe('recheck');
   });
   it('keeps disk, mount and write errors distinct', () => {
     const access = { ...row, kind: 'access' };

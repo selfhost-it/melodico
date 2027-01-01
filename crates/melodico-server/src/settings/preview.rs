@@ -39,6 +39,8 @@ impl StorageChange {
             Category::MusicMetadata,
             Category::MusicCovers,
             Category::MusicLyrics,
+            Category::ArtistMetadata,
+            Category::ArtistPhotos,
             Category::AudiobookMetadata,
             Category::AudiobookCovers,
         ] {

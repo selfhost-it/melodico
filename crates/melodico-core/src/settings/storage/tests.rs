@@ -8,20 +8,22 @@ async fn each_storage_choice_survives_independent_saves_and_restart() {
         MusicMetadata,
         MusicCovers,
         MusicLyrics,
+        ArtistMetadata,
+        ArtistPhotos,
         AudiobookMetadata,
         AudiobookCovers,
     ];
     let load = async |db: &Db| {
         let mut connection = db.read().acquire().await.unwrap();
-        let mut choices = [Data; 5];
+        let mut choices = [Data; 7];
         for (i, category) in categories.iter().enumerate() {
             choices[i] = category.read(&mut connection).await.unwrap();
         }
         choices
     };
-    assert_eq!(load(&db).await, [Data; 5]);
-    for bits in 0..32 {
-        let mut expected = [Data; 5];
+    assert_eq!(load(&db).await, [Data; 7]);
+    for bits in 0..128 {
+        let mut expected = [Data; 7];
         for (i, category) in categories.iter().enumerate() {
             if bits & (1 << i) != 0 {
                 expected[i] = Album;
@@ -37,11 +39,17 @@ async fn each_storage_choice_survives_independent_saves_and_restart() {
         .unwrap();
     db.close().await;
     let db = Db::open(dir.path()).await.unwrap();
-    assert_eq!(load(&db).await, [Album, Data, Album, Album, Album]);
+    assert_eq!(
+        load(&db).await,
+        [Album, Data, Album, Album, Album, Album, Album]
+    );
     settings::save(&db, &[(MusicLyrics.key(), r#""external""#.into())])
         .await
         .unwrap();
-    assert_eq!(load(&db).await, [Album, Data, Data, Album, Album]);
+    assert_eq!(
+        load(&db).await,
+        [Album, Data, Data, Album, Album, Album, Album]
+    );
     assert_eq!(
         settings::value(&db, "lyrics.mode")
             .await

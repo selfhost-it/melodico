@@ -39,6 +39,14 @@ fn a_change_scans_its_album_folder() {
     assert_eq!(folder("C/.melodico-123.tmp"), None);
     assert_eq!(folder("C/melodico.json.tmp"), None);
     assert_eq!(folder("C/melodico.json.123.tmp"), None);
+    let artist = ".melodico/artists/41e5cbaa-7032-48f6-85d5-de37d3816ecd";
+    for leaf in ["artist.json", "artist.jpg"] {
+        assert_eq!(folder(&format!("{artist}/{leaf}")).as_deref(), Some(artist));
+    }
+    for leaf in ["other.jpg", "file.flac", ".melodico-123.tmp/new"] {
+        assert_eq!(folder(&format!("{artist}/{leaf}")), None);
+    }
+    assert_eq!(folder(".melodico/artists/not-an-id/artist.json"), None);
     // A removed folder.
     assert_eq!(folder("D/E").as_deref(), Some("D/E"));
     assert_eq!(folder("01.mp3").as_deref(), Some(""));

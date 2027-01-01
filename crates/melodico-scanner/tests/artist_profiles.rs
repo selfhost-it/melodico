@@ -31,8 +31,22 @@ fn document(lib: &Lib, folder: &str) -> Value {
         .unwrap()
 }
 
+async fn shared_path(lib: &Lib, artist: i64) -> std::path::PathBuf {
+    let id: String = sqlx::query_scalar("SELECT uuid FROM artist_profiles WHERE artist_id=?")
+        .bind(artist)
+        .fetch_one(lib.db.read())
+        .await
+        .unwrap();
+    lib.path(".melodico/artists").join(id).join("artist.json")
+}
+
+async fn shared(lib: &Lib, artist: i64) -> Value {
+    collection::read_artist(&fs::read(shared_path(lib, artist).await).unwrap()).unwrap()["artist"]
+        .clone()
+}
+
 #[tokio::test]
-async fn one_confirmed_edit_visits_only_main_albums_and_retries_the_same_version() {
+async fn one_confirmed_edit_has_one_destination_and_retries_the_same_version() {
     let lib = Lib::new().await;
     for (n, folder) in ["A", "B/Other", "Z", "R"].into_iter().enumerate() {
         lib.add(
@@ -48,51 +62,51 @@ async fn one_confirmed_edit_visits_only_main_albums_and_retries_the_same_version
         1,
         &tags("Spring", "Else feat. Paper Coast", "Guest"),
     );
-    let partial = json!({"format":"melodico","schemaVersion":2,"type":"album",
-        "album":{"title":{"value":"Handwritten","source":"manual"},"updatedAt":"2021-01-01T00:00:00Z"}});
-    for folder in ["A", "Z"] {
-        fs::write(
-            lib.path(folder).join(collection::FILE_NAME),
-            partial.to_string(),
-        )
-        .unwrap();
-    }
     lib.scan().await;
     let artist = lib
         .count("SELECT id FROM artists WHERE name='Paper Coast'")
         .await;
     let stamp = "2025-01-02T00:00:00Z";
     selected(&lib, artist, 66, stamp).await;
-    assert_eq!(document(&lib, "A"), partial);
-    assert!(!lib.path("B/Other/melodico.json").exists());
+    let path = shared_path(&lib, artist).await;
+    assert!(!path.exists());
     settings::save(
         &lib.db,
-        &[Category::MusicMetadata.setting(Destination::Album)],
+        &[
+            Category::MusicMetadata.setting(Destination::Album),
+            Category::ArtistMetadata.setting(Destination::Album),
+        ],
     )
     .await
     .unwrap();
-    lib.rename("R", "../offline");
-    let changed = lib.path("Z/melodico.json");
-    fs::write(&changed, b"changed").unwrap();
+    let obstacle = lib.path(".melodico");
+    fs::write(&obstacle, b"private").unwrap();
     selected(&lib, artist, 67, stamp).await;
-    let mut saved = document(&lib, "A");
-    let profile = saved.as_object_mut().unwrap().remove("artist").unwrap();
-    assert_eq!(saved, partial);
-    assert_eq!(profile["deezerId"], json!({"value":67,"source":"deezer"}));
-    assert_eq!(profile["updatedAt"], stamp);
-    assert_eq!(profile, document(&lib, "B/Other")["artist"]);
-    assert!(!lib.path("Guest/melodico.json").exists());
-    assert_eq!(fs::read(&changed).unwrap(), b"changed");
-    lib.rename("../offline", "R");
+    assert_eq!(fs::read(&obstacle).unwrap(), b"private");
+    assert_eq!(
+        lib.count("SELECT count(*) FROM shared_profiles WHERE pending")
+            .await,
+        1
+    );
+    fs::remove_file(obstacle).unwrap();
     job::retry_music(&lib.db, &lib.root, lib.data_dir(), || false)
         .await
         .unwrap();
-    assert_eq!(profile, document(&lib, "R")["artist"]);
-    assert_eq!(fs::read(changed).unwrap(), b"changed");
+    let profile = shared(&lib, artist).await;
+    assert_eq!(profile["deezerId"], json!({"value":67,"source":"deezer"}));
+    assert_eq!(profile["updatedAt"], stamp);
+    assert_eq!(lib.path(".melodico/artists").read_dir().unwrap().count(), 1);
+    for folder in ["A", "B/Other", "Z", "R", "Guest"] {
+        assert!(!lib.path(folder).join("melodico.json").exists());
+    }
     lib.scan().await;
     selected(&lib, artist, 67, "2025-04-04T00:00:00Z").await;
-    assert_eq!(profile, document(&lib, "A")["artist"]);
-    assert_eq!(lib.count("SELECT count(*) FROM artist_updates").await, 0);
+    assert_eq!(profile, shared(&lib, artist).await);
+    assert_eq!(
+        lib.count("SELECT count(*) FROM shared_profiles WHERE pending")
+            .await,
+        0
+    );
 }
 
 #[tokio::test]
@@ -135,12 +149,16 @@ async fn changing_one_namesake_cannot_update_another_namesake() {
     let other = document(&lib, "C");
     settings::save(
         &lib.db,
-        &[Category::MusicMetadata.setting(Destination::Album)],
+        &[Category::ArtistMetadata.setting(Destination::Album)],
     )
     .await
     .unwrap();
     selected(&lib, artist, 67, "2025-01-02T00:00:00Z").await;
-    assert_eq!(document(&lib, "A")["artist"]["deezerId"]["value"], 67);
+    assert_eq!(shared(&lib, artist).await["deezerId"]["value"], 67);
+    assert!(
+        !lib.path(".melodico/artists/02712537-abce-454a-a0ff-9abcdeffedcb")
+            .exists()
+    );
     assert_eq!(document(&lib, "A")["artist"], document(&lib, "B")["artist"]);
     assert_eq!(document(&lib, "C"), other);
 }
@@ -249,7 +267,7 @@ async fn newest_profile_is_independent_of_scan_order_and_unresolved_versions_are
         for stamp in [Some(stamp), None] {
             disk_profile(&lib, folders[1], "Other", stamp);
             lib.scan().await;
-            assert_eq!(issues(&lib).await, ["artist_profile", "artist_profile"]);
+            assert_eq!(issues(&lib).await, ["artist_profile"]);
             let profile = melodico_core::library::artists::profile(&lib.db, id)
                 .await
                 .unwrap();
@@ -314,3 +332,32 @@ async fn older_documents_with_distinct_provider_ids_keep_namesakes_separate() {
 mod interruption;
 #[path = "artist_profiles/review.rs"]
 mod review;
+
+#[tokio::test]
+async fn provenance_alone_does_not_make_two_copies_disagree() {
+    for changed in ["A", "B"] {
+        let lib = Lib::new().await;
+        for (n, album) in (1..).zip(["A", "B"]) {
+            lib.add(
+                &format!("{album}/1.flac"),
+                440 + n,
+                1,
+                &tags("Sea", "Paper Coast", album),
+            );
+            disk_profile(&lib, album, "History", Some("2025-01-02T00:00:00Z"));
+        }
+        let mut copy = document(&lib, changed);
+        copy["artist"]["name"]["source"] = json!("manual");
+        let path = lib.path(changed).join(collection::FILE_NAME);
+        fs::write(&path, copy.to_string()).unwrap();
+        lib.scan().await;
+        assert_eq!(issues(&lib).await, Vec::<String>::new());
+        let source:String = sqlx::query_scalar("SELECT json_extract(profile,'$.name.source') FROM artist_profiles WHERE profile IS NOT NULL")
+            .fetch_one(lib.db.read()).await.unwrap();
+        assert_eq!(source, "manual");
+        assert_eq!(fs::read_to_string(path).unwrap(), copy.to_string());
+    }
+}
+
+#[path = "artist_profiles/shared.rs"]
+mod shared_tests;

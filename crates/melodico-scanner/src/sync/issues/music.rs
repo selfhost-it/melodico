@@ -146,7 +146,7 @@ pub(super) async fn collect(conn: &mut SqliteConnection, items: &mut Current) ->
     }
     for problem in transfer::failures_on(conn).await? {
         let category = match problem.kind.as_str() {
-            "cover" | "portrait" => "covers",
+            "cover" | "portrait" | "artist_photos" => "covers",
             "lyrics" => "lyrics",
             _ => "metadata",
         };
@@ -155,6 +155,11 @@ pub(super) async fn collect(conn: &mut SqliteConnection, items: &mut Current) ->
         row.detail = problem.target.and_then(relative);
         if !problem.conflict {
             row.waiting(Some(problem.reason));
+        }
+        match problem.kind.as_str() {
+            "artist_metadata" => row.kind = "shared_profile".into(),
+            "artist_photos" => row.kind = "shared_photo".into(),
+            _ => {}
         }
         row.record(
             items,
@@ -166,19 +171,7 @@ pub(super) async fn collect(conn: &mut SqliteConnection, items: &mut Current) ->
         );
     }
     pictures(conn, items).await?;
-    for (album, profile) in sqlx::query_as::<_, (i64, String)>(
-        "SELECT c.album_id,c.profile FROM artist_copies c JOIN albums a ON a.id=c.album_id
-        AND a.album_artist_id=c.artist_id WHERE c.profile_conflict AND c.profile IS NOT NULL",
-    )
-    .fetch_all(&mut *conn)
-    .await?
-    {
-        SyncIssue::new(Music, Some(album), "metadata", "artist_profile").record(
-            items,
-            format!("artist:{album}"),
-            profile,
-        );
-    }
+    shared_artists(conn, items).await?;
     if items.is_empty() {
         return Ok(());
     }
@@ -233,6 +226,41 @@ async fn pictures(conn: &mut SqliteConnection, items: &mut Current) -> sqlx::Res
             row.waiting(failure.and_then(|s| serde_json::from_str(&s).ok()));
         }
         row.record(items, format!("artist_photo:{album}"), (hash, conflict));
+    }
+    Ok(())
+}
+
+async fn shared_artists(conn: &mut SqliteConnection, items: &mut Current) -> sqlx::Result<()> {
+    // One report per identity. Include every disputed version in the revision
+    // so muting an alert is not carried across later changes.
+    for (artist,album,profile) in sqlx::query_as::<_, (i64,i64,String)>(
+        "SELECT c.artist_id,min(c.album_id),json_group_array(c.profile ORDER BY c.album_id)
+         FROM artist_copies c JOIN albums a ON a.id=c.album_id
+         AND a.album_artist_id=c.artist_id WHERE c.profile_conflict AND c.profile IS NOT NULL AND a.track_count>0
+         GROUP BY c.artist_id")
+        .fetch_all(&mut *conn).await?
+    {
+        SyncIssue::new(Music, Some(album), "metadata", "artist_profile").record(
+            items,format!("legacy_artist:{artist}"),profile,
+        );
+    }
+    for (artist,album,uuid,photo,hash,failure,conflict) in sqlx::query_as::<_, (i64,i64,String,bool,Option<String>,Option<String>,bool)>(
+        "WITH problems AS (
+            SELECT artist_id,uuid,0 photo,iif(conflict,observed,hash) hash,failure,conflict FROM shared_profiles WHERE conflict OR pending
+            UNION ALL SELECT artist_id,uuid,1,iif(conflict,observed,hash),failure,conflict FROM shared_portraits WHERE conflict OR pending
+         ) SELECT p.artist_id,min(a.id),p.uuid,photo,hash,failure,conflict FROM problems p
+           JOIN albums a ON a.album_artist_id=p.artist_id WHERE a.track_count>0 GROUP BY p.artist_id,photo")
+        .fetch_all(conn).await?
+    {
+        let (category,kind,name)=if photo{("covers","shared_photo","artist.jpg")}else{("metadata","shared_profile","artist.json")};
+        let mut row=SyncIssue::new(Music,Some(album),category,kind);
+        row.folder=crate::artists::shared::folder(&uuid);
+        row.detail=Some(name.into());
+        if !conflict{
+            row.pending=1;
+            row.reason=failure.as_deref().and_then(|s|serde_json::from_str(s).ok());
+        }
+        row.record(items,format!("{kind}:{artist}"),(hash,failure,conflict));
     }
     Ok(())
 }

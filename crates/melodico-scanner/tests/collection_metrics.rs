@@ -56,6 +56,7 @@ async fn ignored_pending_saves_and_conflicts_still_count_until_repaired() {
     assert!(repaired.contains(r#"collection_writes_total{library="music",result="conflict"} 1"#));
     assert!(repaired.contains(r#"collection_writes_total{library="music",result="read_only"} 2"#));
     assert!(!repaired.contains("Private"));
+    verify_shared_saves(db).await;
     verify_saved_ages(db).await;
 }
 
@@ -99,4 +100,33 @@ async fn verify_saved_ages(db: &melodico_core::db::Db) {
             .unwrap();
         }
     }
+}
+
+async fn verify_shared_saves(db: &melodico_core::db::Db) {
+    sqlx::raw_sql(
+        "INSERT INTO shared_profiles(artist_id,uuid,pending) SELECT artist_id,uuid,1 FROM artist_profiles;
+         INSERT INTO shared_portraits(artist_id,uuid,pending) SELECT artist_id,uuid,1 FROM artist_profiles;
+         INSERT INTO sync_issues(library,slot,revision,summary,detected_at)
+             SELECT 'music','shared_profile:'||artist_id,'a','{}',50 FROM shared_profiles
+             UNION ALL SELECT 'music','shared_photo:'||artist_id,'b','{}',60 FROM shared_portraits"
+    ).execute(db.write()).await.unwrap();
+    for timestamp in [50, 60] {
+        CollectionHistory::default().refresh(db).await.unwrap();
+        let text = metrics().render(db);
+        assert!(text.contains(&format!(
+            r#"collection_oldest_pending_timestamp_seconds{{library="music"}} {timestamp}"#
+        )));
+        assert!(text.contains(r#"collection_pending{library="music",kind="artwork"} 1"#));
+        if timestamp == 50 {
+            assert!(text.contains(r#"collection_pending{library="music",kind="metadata"} 1"#));
+            sqlx::query("DELETE FROM shared_profiles")
+                .execute(db.write())
+                .await
+                .unwrap();
+        }
+    }
+    sqlx::query("DELETE FROM shared_portraits")
+        .execute(db.write())
+        .await
+        .unwrap();
 }

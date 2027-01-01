@@ -3,6 +3,36 @@
 Every release of melodico: what changed for the people who install and use it. Versions follow
 [SemVer](https://semver.org).
 
+## [0.1.0-rc.23] - 2027-01-01
+
+### Artist profiles and photos
+
+- Albums by the same main artist can now share one profile and one photo in
+  `.melodico/artists/<uuid>/` under the music folder. Include this hidden
+  folder when backing up or moving your collection.
+- In **Data storage**, **Artist profiles** and **Artist photos** both start
+  in **Database**, including after an upgrade. To move existing data, back up
+  your library, run a full scan and resolve any conflicting copies. Choose
+  **Music folder** for either setting and **Export existing data too**.
+  Existing album files stay in place.
+- If you upgrade with artist changes still waiting to be written to album
+  folders, the changes stay in the catalog. The old queue is cleared.
+  Use **Export existing data too** to write them to the shared folder.
+- To restore the links on a new server, save album metadata in the music
+  folder too. If an older `melodico.json` lacks `artist.id`, save that
+  album’s metadata again before copying it.
+- Identical artist details from different sources no longer count as a
+  conflict. When older album profiles disagree and the dates cannot resolve
+  the difference, **Sync problems** shows one alert for that artist.
+
+### File permissions
+
+- Other accounts with access to the folder can now copy new album and
+  audiobook `melodico.json` files, shared `artist.json` files and shared
+  `artist.jpg` photos. These files normally use mode `0644`. Existing
+  private files keep their restrictions. Folder permissions, access control
+  lists and network share rules still apply.
+
 ## [0.1.0-rc.22] - 2026-12-31
 
 ### Playback

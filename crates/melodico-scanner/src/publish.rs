@@ -19,10 +19,15 @@ use crate::{covers, portable};
 // Serialize exchanges within this server. Shared collections support one writer.
 static PUBLISH: Mutex<()> = Mutex::new(());
 
+mod access;
+use access::DocumentAccess;
+pub(crate) use access::has_acl;
+
 /// Restrict names so no caller can replace an audio track or arbitrary file.
 #[derive(Clone, Copy, Debug)]
 pub enum Target<'a> {
     Metadata,
+    Artist,
     Book,
     Cover,
     BookCover,
@@ -33,6 +38,7 @@ pub enum Target<'a> {
 impl<'a> Target<'a> {
     fn name(self) -> io::Result<&'a str> {
         Ok(match self {
+            Self::Artist => "artist.json",
             Self::Metadata | Self::Book => FILE_NAME,
             Self::Cover | Self::BookCover => "cover.jpg",
             Self::Portrait => "artist.jpg",
@@ -49,9 +55,28 @@ impl<'a> Target<'a> {
         })
     }
 
+    // A replacement may narrow access, but must never turn a private document
+    // into a shared one. Check the same bits again around the atomic exchange.
+    fn set_document_mode(
+        self,
+        folder: &File,
+        staging_dir: &File,
+        staged: &File,
+        replacing: bool,
+    ) -> io::Result<Option<DocumentAccess>> {
+        if !matches!(
+            self,
+            Self::Metadata | Self::Book | Self::Artist | Self::Portrait
+        ) {
+            return Ok(None);
+        }
+        let inherited = has_acl(staging_dir, "system.posix_acl_default")?;
+        DocumentAccess::stage(folder, self.name()?, staged, replacing, inherited)
+    }
+
     fn max_bytes(self) -> u64 {
         match self {
-            Self::Metadata | Self::Book => collection::MAX_BYTES as u64,
+            Self::Artist | Self::Metadata | Self::Book => collection::MAX_BYTES as u64,
             Self::Cover | Self::Portrait | Self::BookCover => covers::MAX_BYTES,
             Self::Lyrics(_) => 256 * 1024,
         }
@@ -59,6 +84,15 @@ impl<'a> Target<'a> {
 }
 
 pub(crate) fn existing(folder: &File, name: &str, limit: u64) -> io::Result<Option<String>> {
+    check_existing(folder, name, limit, None)
+}
+
+fn check_existing(
+    folder: &File,
+    name: &str,
+    limit: u64,
+    required: Option<&DocumentAccess>,
+) -> io::Result<Option<String>> {
     let flags = OFlags::CLOEXEC | OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK;
     let input: File = match openat(folder, name, flags, Mode::empty()) {
         Err(Errno::NOENT) => return Ok(None),
@@ -67,6 +101,9 @@ pub(crate) fn existing(folder: &File, name: &str, limit: u64) -> io::Result<Opti
     let meta = input.metadata()?;
     if !meta.is_file() || meta.nlink() != 1 || meta.len() > limit {
         return Err(ErrorKind::AlreadyExists.into());
+    }
+    if let Some(access) = required {
+        access.check(&input, &meta)?;
     }
     let mut bytes = Vec::new();
     input.take(limit + 1).read_to_end(&mut bytes)?;
@@ -106,13 +143,17 @@ impl<'a> Stage<'a> {
         }
     }
 
-    fn prepare(&mut self, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+    fn prepare<T>(
+        &mut self,
+        write: impl FnOnce(&File, &mut File) -> io::Result<T>,
+    ) -> io::Result<T> {
         let flags =
             OFlags::CLOEXEC | OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW;
         let mut output: File = openat(&self.dir, "new", flags, Mode::from_raw_mode(0o644))?.into();
         self.discard = true;
-        write(&mut output)?;
-        output.sync_all()
+        let result = write(&self.dir, &mut output)?;
+        output.sync_all()?;
+        Ok(result)
     }
 
     fn rollback(&mut self, name: &str, limit: u64, next: &str) -> io::Result<()> {
@@ -123,13 +164,19 @@ impl<'a> Stage<'a> {
         Ok(())
     }
 
-    fn commit(&mut self, target: Target<'_>, expected: Option<&str>, next: &str) -> io::Result<()> {
+    fn commit(
+        &mut self,
+        target: Target<'_>,
+        expected: Option<&str>,
+        next: &str,
+        required: Option<&DocumentAccess>,
+    ) -> io::Result<()> {
         let name = target.name()?;
         let _guard = PUBLISH
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let limit = target.max_bytes();
-        let found = existing(self.parent, name, limit)?;
+        let found = check_existing(self.parent, name, limit, required)?;
         if found.as_deref() != expected {
             return Err(ErrorKind::AlreadyExists.into());
         }
@@ -145,8 +192,8 @@ impl<'a> Stage<'a> {
                 || renameat_with(&self.dir, "new", self.parent, name, RenameFlags::EXCHANGE);
             exchange()?;
             self.discard = false;
-            if !matches!(existing(&self.dir,"new",limit),Ok(Some(ref hash)) if Some(hash.as_str())==expected)
-            {
+            let displaced = check_existing(&self.dir, "new", limit, required);
+            if !matches!(displaced, Ok(Some(ref hash)) if Some(hash.as_str()) == expected) {
                 if existing(self.parent, name, limit)?.as_deref() == Some(next) {
                     self.rollback(name, limit, next)?;
                 }
@@ -204,6 +251,9 @@ fn write_file(
     if bytes.is_empty() || bytes.len() as u64 > target.max_bytes() {
         return Err(ErrorKind::InvalidData.into());
     }
+    if matches!(target, Target::Artist) {
+        collection::read_artist(bytes).map_err(|_| ErrorKind::InvalidData)?;
+    }
     if matches!(target, Target::Metadata) {
         collection::read_album(bytes).map_err(|_| ErrorKind::InvalidData)?;
     }
@@ -212,9 +262,12 @@ fn write_file(
     }
     let folder = portable::directory(root, relative)?;
     let mut stage = Stage::create(&folder)?;
-    stage.prepare(|file| file.write_all(bytes))?;
+    let required = stage.prepare(|staging_dir, file| {
+        file.write_all(bytes)?;
+        target.set_document_mode(&folder, staging_dir, file, expected.is_some())
+    })?;
     let hash = covers::hash(bytes);
-    stage.commit(target, expected, &hash)?;
+    stage.commit(target, expected, &hash, required.as_ref())?;
     Ok(hash)
 }
 

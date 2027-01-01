@@ -41,7 +41,14 @@ export function schemaProblem(detail?: string | null) {
     : m.sync_schema_expected({ field, expected });
 }
 
+export const sharedArtist = (item: SyncIssue) =>
+  item.kind === 'shared_profile' || item.kind === 'shared_photo';
+
 export function titleOf(item: SyncIssue) {
+  if (sharedArtist(item) || item.kind === 'artist_profile') {
+    const artist = item.creator || item.title || item.folder || m.page_artist();
+    return sharedArtist(item) && item.detail ? artist + ' · ' + item.detail : artist;
+  }
   const title = item.title || item.folder || folderOf(item.library);
   return item.detail && ['lyrics', 'covers'].includes(item.category)
     ? title + ' · ' + item.detail
@@ -109,6 +116,13 @@ export function describe(item: SyncIssue, local: boolean): Description {
         heading: m.sync_unreadable(),
         text: reasonOf({ reason: reason ?? 'io' }),
         location: waiting
+      };
+    case 'shared_profile':
+    case 'shared_photo':
+      return {
+        heading: kind === 'shared_profile' ? m.sync_shared_profile() : m.sync_shared_photo(),
+        text: m.sync_shared_hint(),
+        location: reason ? m.sync_pending() + ' · ' + reasonOf({ reason }) : undefined
       };
     case 'artist_photo':
       return {

@@ -81,7 +81,6 @@ Glass Harbour/
   01.flac
   01.lrc
   cover.jpg
-  artist.jpg
 ```
 
 Start from the full album example to inspect field names. Replace all synthetic file
@@ -93,28 +92,9 @@ alone cannot confirm that any referenced file exists or belongs to this edition.
 
 The document limit is 4 MiB, 16 levels below the root and 200,000 values including
 containers. A document can describe up to 10,000 tracks within these limits.
-Use `cover.jpg` for the album and `artist.jpg` for its main artist. The image destination
-controls both. Folder storage needs space for a photo in each album. Personal images
-are protected. Copying a folder preserves the component dates inside the document.
-For conflicting artist photos the latest reliable photo timestamp wins. If dates are
-unavailable or tied, an administrator must choose. Filesystem copy dates are irrelevant.
-
-For a multi-disc release, keep both images next to `CD1/` and `CD2/` in their
-common album folder. A 200 KiB portrait across ten albums takes about 2 MiB.
-These choices apply to new saves. Existing files are still read on read-only shares.
-
-| Metadata | Covers | Saved in the album folder |
-| --- | --- | --- |
-| Database | Database | Neither document nor images |
-| Music folder | Database | `melodico.json` with the artist profile |
-| Database | Music folder | `artist.jpg` and `cover.jpg` when available |
-| Music folder | Music folder | Document and available images, with separate picture dates |
-
-With both set to Music folder, check `artist.photo.sha256` against the bytes of
-`artist.jpg`. An image that differs from its recorded hash cannot rely on the recorded
-date. If copies disagree, compare the pictures and preserve the one you want before
-correcting the other copies. Update the picture's own hash and UTC date when replacing
-it manually, then rescan. Do not edit the album or profile date for that change.
+Use `cover.jpg` in the album folder. For multi-disc releases, keep it beside
+the disc folders. The main artist's portrait and profile have their own settings
+and share one [directory per artist](README.md#main-artist).
 
 ## Check the result and recover
 
@@ -154,42 +134,43 @@ with no current document. It cannot infer a previous artist change from the
 picture bytes. Before moving the album, either export the current metadata or
 check that the picture matches the main artist in the files you are copying.
 
-### Keep the main artist with one album
+### Move artist profiles to shared folders
 
-In [Glass Harbour](examples/album.json), Paper Coast is the main artist. Saffron Tide
-appears only in the track's `guests`. Copying just this album carries Paper Coast's
-profile, including the biography and its source. Its `artist.id` is a UUID reused on
-other albums by the same duo. A different band also called Paper Coast needs a
-different UUID. The parent folder is irrelevant. Keep the two track credits of the
-[compilation](examples/compilation.json) separate. Neither performer supplies the
-profile for the compilation.
+1. Back up the database and music. Run a full scan to read earlier album profiles
+   and pictures. Resolve genuine differences first. Profiles with the same values
+   and different sources agree. Among identical values a manual source takes
+   precedence over Deezer, then tags.
+2. In **Data storage**, choose **Music folder** for artist profiles and optionally
+   artist photos. Each starts in **Database**. Include existing data to transfer
+   earlier choices. To recover the links on a fresh server, also store album
+   metadata in the music folder. Older documents without `artist.id` need a
+   confirmed metadata save to add the link.
+3. Check `.melodico/artists/<uuid>/artist.json` and, if available and enabled,
+   `artist.jpg`. Ten albums by one main artist share a single directory. Album
+   covers, guest credits and artist names on individual tracks stay independent.
+   Existing album documents and pictures are left in place during transfer.
+   New shared profiles and portraits normally use mode `0644`, with `0755`
+   for new directories. Inherited ACLs and existing restrictions can limit
+   access further. No existing directory is made public by the transfer.
+4. Copy the albums and their hidden artist directories to the new music root.
+   Include hidden files in backups. Scan and check the biography, genres and
+   portrait. With a single album and no shared folder, only metadata present
+   on that album can be recovered. Switching back to **Database** stops new
+   writes and leaves existing files readable.
 
 ### Comparing copies
 
-In the album example, the album changed on March 4, the artist profile on March 5
-and the photo on March 7. A second album by Paper Coast can have its own March 8
-release correction while carrying the same March 5 profile and March 7 photo. An
-artist correction on March 9 writes the same profile timestamp to both copies.
-It leaves the dates of the albums and their photographs alone.
+A valid shared profile takes precedence over older album copies. Without one,
+the latest reliable `artist.updatedAt` selects between different album profiles.
+The album and photo dates cannot break a tie. If dates are equal or missing,
+**Sync problems** reports the affected artist once. Compare the `artist` sections
+across the albums sharing that UUID, preserve both versions and correct the chosen
+profile and its UTC date before scanning again. The scanner preserves the files.
 
-With Metadata set to **Music folder**, an administrator's confirmed change to
-the main artist updates the `artist` section across that artist's albums in
-the background. An unavailable folder can catch up after **Check again** or the
-scheduled scan. A concurrent change to a document blocks replacement there.
-Other albums continue. With **Database**, subsequent edits stay in the local
-catalog and existing documents remain in place.
-
-To recover a profile, scan a copy of just the album on a fresh server.
-The scan reads the local biography and genres even without a network or write
-access. The artist page API returns both. Subsonic apps can request the biography
-through `getArtistInfo` or `getArtistInfo2`.
-
-When several copies share an artist UUID, the latest reliable `artist.updatedAt`
-selects the profile. A timestamp on the album or photograph cannot break a tie.
-If different profiles have the same date or lack comparable dates, review the
-affected albums in **Sync problems**. Compare their `artist` sections, correct
-the chosen profile and its UTC date, and scan again. The scan leaves the original
-documents in place.
+If a shared document is missing, invalid or changed during a pending save, check
+the UUID, permissions and contents. Preserve the external edit separately before
+restoring the last known file. Scan again and retry the pending save. Unknown
+formats are never silently converted.
 
 Suppose the two discs of the example are replaced by a reissue. The old release ID
 ends in `0001`. If the new release ID ends in `0003`, check the possible edition
@@ -219,8 +200,8 @@ It reads the catalog, archived images and existing files. It never creates a tes
 or contacts a provider. The units are files.
 
 - Metadata counts one document per album, including an album with several discs.
-- Covers count each archived album image and one copy of the main artist's portrait
-  per album that uses it.
+- Covers count archived album images. Artist profiles and artist photos each count
+  once per main artist.
 - Lyrics count one transcript per recording. Confirmed instrumentals have no transcript.
   Missing lyrics include unsuccessful lookups. Neither group needs a text file.
 

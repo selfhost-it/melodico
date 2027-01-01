@@ -8,10 +8,13 @@ async fn each_storage_category_round_trips_independently_of_lookup_and_the_other
     })
     .await;
     let (_, admin) = app.user("ada", "admin").await;
-    for bits in 0..32 {
+    for bits in 0..128 {
         let dest = |mask| if bits & mask == 0 { "data" } else { "album" };
         let choices = json!({
-            "music": {"metadata":dest(1), "covers":dest(2), "lyrics":dest(4)},
+            "music": {
+                "metadata":dest(1), "covers":dest(2), "lyrics":dest(4),
+                "artist_metadata":dest(32), "artist_photos":dest(64)
+            },
             "audiobooks": {"metadata":dest(8), "covers":dest(16)}
         });
         let saved = put(&app, &admin, &json!({"storage":choices})).await;
@@ -46,7 +49,10 @@ async fn each_storage_category_round_trips_independently_of_lookup_and_the_other
     assert_eq!(
         fresh["storage"],
         json!({
-            "music":{"metadata":"album", "covers":"data", "lyrics":"album"},
+            "music":{
+                "metadata":"album", "covers":"data", "lyrics":"album",
+                "artist_metadata":"album", "artist_photos":"album"
+            },
             "audiobooks":{"metadata":"album", "covers":"album"}
         })
     );
@@ -61,7 +67,10 @@ async fn each_storage_category_round_trips_independently_of_lookup_and_the_other
     assert_eq!(fresh["lyrics"], both["lyrics"]);
     assert_eq!(
         fresh["storage"]["music"],
-        json!({"metadata":"album", "covers":"data", "lyrics":"data"})
+        json!({
+            "metadata":"album", "covers":"data", "lyrics":"data",
+            "artist_metadata":"album", "artist_photos":"album"
+        })
     );
     app.stop().await;
 }
@@ -81,6 +90,9 @@ async fn invalid_storage_cannot_partially_save_or_change_an_unconfigured_library
         json!({"music":null}),
         json!({"music":{}}),
         json!({"music":{"covers":null}}),
+        json!({"music":{"artist_metadata":null}}),
+        json!({"music":{"artist_metadata":"album","artist_photos":"external"}}),
+        json!({"audiobooks":{"artist_metadata":"album"}}),
         json!({"music":{"metadata":"album","lyrics":"external"}}),
         json!({"music":{"unknown":"data"}}),
         json!({"music":{"lyrics":"album"},"audiobooks":{"metadata":"album"}}),
@@ -107,7 +119,10 @@ async fn invalid_storage_cannot_partially_save_or_change_an_unconfigured_library
     assert_eq!(fresh["storage"]["audiobooks"]["covers"], "album");
     assert_eq!(
         fresh["storage"]["music"],
-        json!({"metadata":"data","covers":"data","lyrics":"album"})
+        json!({
+            "metadata":"data","covers":"data","lyrics":"album",
+            "artist_metadata":"data","artist_photos":"data"
+        })
     );
     app.stop().await;
 }
@@ -180,6 +195,51 @@ async fn invalid_sibling_sections_cannot_commit_storage_but_null_siblings_stay_u
     assert_eq!(
         &*events.recv().await.unwrap().data,
         r#"{"sections":["storage"]}"#
+    );
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn artist_storage_is_opt_in_and_preview_requires_music_access() {
+    use crate::common::http::send_json;
+    use reqwest::Method;
+
+    let app = TestApp::start().await;
+    let (id, admin) = app.user("ada", "admin").await;
+    let old = json!({"storage":{"music":{"metadata":"album","covers":"album"}}});
+    assert_eq!(put(&app, &admin, &old).await.status(), 200);
+    let music = &get(&app, &admin).await["storage"]["music"];
+    assert_eq!(music["artist_metadata"], "data");
+    assert_eq!(music["artist_photos"], "data");
+
+    let choices = json!({"music":{"artist_metadata":"album","artist_photos":"album"}});
+    let preview = || {
+        send_json(
+            &app,
+            &admin,
+            Method::POST,
+            "/api/admin/library/transfer/preview",
+            Some(choices.clone()),
+        )
+    };
+    let (status, estimates) = preview().await;
+    assert_eq!(status, 200);
+    assert_eq!(estimates[0]["category"], "artist_metadata");
+    assert_eq!(estimates[1]["category"], "artist_photos");
+    let profiles = json!({"storage":{"music":{"artist_metadata":"album"}}});
+    assert_eq!(put(&app, &admin, &profiles).await.status(), 200);
+    assert_eq!(preview().await.1, json!([estimates[1]]));
+    sqlx::query("UPDATE users SET lib_music=0 WHERE id=?")
+        .bind(id)
+        .execute(app.db.write())
+        .await
+        .unwrap();
+    assert_eq!(preview().await.0, 403);
+    let photos = json!({"storage":{"music":{"artist_photos":"album"}}});
+    assert_eq!(put(&app, &admin, &photos).await.status(), 403);
+    assert_eq!(
+        get(&app, &admin).await["storage"]["music"]["artist_photos"],
+        "data"
     );
     app.stop().await;
 }

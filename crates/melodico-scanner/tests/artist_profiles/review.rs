@@ -21,7 +21,7 @@ async fn choosing_a_provider_preserves_both_disputed_biographies_even_on_a_full_
     .unwrap();
     let id = main(&lib).await;
     selected(&lib, id, 901, "2024-01-03T00:00:00Z").await;
-    assert_eq!(issues(&lib).await, ["artist_profile", "artist_profile"]);
+    assert_eq!(issues(&lib).await, ["artist_profile"]);
     for folder in ["A", "B"] {
         let album: i64 = sqlx::query_scalar(
             "SELECT a.id FROM albums a JOIN folders f ON a.folder_id=f.id WHERE f.path=?",
@@ -59,9 +59,15 @@ async fn first_export_reads_the_latest_profile_after_an_internal_album_save() {
     selected(&lib, id, 900, "2024-01-03T00:00:00Z").await;
     let mut tx = lib.db.begin_write().await.unwrap();
     let before = portable::current(&mut tx, album).await.unwrap();
-    assert_eq!(before.visible["artist"]["deezerId"]["value"], 900);
+    assert!(before.visible["artist"].get("deezerId").is_none());
     portable::save(&mut tx, album, &before).await.unwrap();
     tx.commit().await.unwrap();
+    settings::save(
+        &lib.db,
+        &[Category::ArtistMetadata.setting(Destination::Album)],
+    )
+    .await
+    .unwrap();
     selected(&lib, id, 901, "2024-01-04T00:00:00Z").await;
     settings::save(
         &lib.db,
@@ -76,11 +82,10 @@ async fn first_export_reads_the_latest_profile_after_an_internal_album_save() {
         current.visible["artist"]["id"],
         before.visible["artist"]["id"]
     );
-    assert_eq!(current.visible["artist"]["deezerId"]["value"], 901);
-    assert_eq!(
-        current.visible["artist"]["updatedAt"],
-        "2024-01-04T00:00:00Z"
-    );
+    let profile = shared(&lib, id).await;
+    assert_eq!(current.visible["artist"], json!({"id":profile["id"]}));
+    assert_eq!(profile["deezerId"]["value"], 901);
+    assert_eq!(profile["updatedAt"], "2024-01-04T00:00:00Z");
 }
 
 #[tokio::test]
@@ -103,6 +108,7 @@ async fn retry_compares_a_concurrent_biography_even_without_an_album_edit() {
         let album = lib.count("SELECT id FROM albums WHERE track_count>0").await;
         lib.rename("A", "../offline");
         selected(&lib, id, 901, "2024-01-03T00:00:00Z").await;
+        legacy_pending(&lib, album).await;
         lib.rename("../offline", "A");
         let mut doc = document(&lib, "A");
         if title {
@@ -245,6 +251,7 @@ async fn a_concurrent_uuid_change_is_not_resolvable_by_a_title_choice() {
     let album = lib.count("SELECT id FROM albums WHERE track_count>0").await;
     lib.rename("A", "../offline");
     selected(&lib, id, 901, "2024-01-03T00:00:00Z").await;
+    legacy_pending(&lib, album).await;
     lib.rename("../offline", "A");
     let mut doc = document(&lib, "A");
     let original = doc["artist"]["id"].clone();
@@ -259,6 +266,7 @@ async fn a_concurrent_uuid_change_is_not_resolvable_by_a_title_choice() {
                 .unwrap()
                 .unwrap();
             assert_eq!(offline.issue.as_deref(), Some("unreadable"));
+            legacy_pending(&lib, album).await;
             lib.rename("../offline", "A");
         }
         let saved = recovery::refresh(&lib.db, &lib.root, album)
@@ -269,4 +277,21 @@ async fn a_concurrent_uuid_change_is_not_resolvable_by_a_title_choice() {
         assert_eq!(saved.visible["artist"]["id"], original);
         assert_eq!(document(&lib, "A"), doc);
     }
+}
+
+// A previous version may still have a queued, offline per-album edit.
+// New artist choices no longer manufacture these snapshots.
+async fn legacy_pending(lib: &Lib, album: i64) {
+    let mut tx = lib.db.begin_write().await.unwrap();
+    let mut state = melodico_scanner::portable::current(&mut tx, album)
+        .await
+        .unwrap();
+    state.pending = true;
+    state.patch = melodico_scanner::portable::Patch::Artist;
+    state.visible["artist"]["deezerId"] = json!({"value":901,"source":"deezer"});
+    state.visible["artist"]["updatedAt"] = json!("2024-01-03T00:00:00Z");
+    melodico_scanner::portable::save(&mut tx, album, &state)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
 }

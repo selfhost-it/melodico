@@ -217,6 +217,7 @@ pub(super) async fn source(
     item: Item,
 ) -> sqlx::Result<Result<Source, Finding>> {
     let source = match item.part {
+        Part::ArtistProfile | Part::ArtistPhoto => return Ok(Err(Finding::Missing)),
         Part::BookCover | Part::BookMetadata => {
             return super::books::source(db, data, item, false).await;
         }
@@ -251,6 +252,16 @@ pub(super) async fn source(
 }
 
 pub(super) async fn check(db: &Db, root: &Path, data: &Path, item: Item) -> sqlx::Result<Finding> {
+    if matches!(item.part, Part::ArtistProfile | Part::ArtistPhoto) {
+        use crate::artists::shared::ResultFile;
+        return Ok(match shared(db, root, data, item, true).await? {
+            ResultFile::Available(n) => Finding::Available(n),
+            ResultFile::Matching | ResultFile::Written => Finding::Matching,
+            ResultFile::Conflict => Finding::Conflict,
+            ResultFile::Missing => Finding::Missing,
+            ResultFile::Failed(_) => Finding::Denied(0),
+        });
+    }
     let source = match source(db, Some(root), data, item).await? {
         Ok(source) => source,
         Err(finding) => return Ok(finding),
@@ -314,4 +325,29 @@ pub(super) async fn estimate(
         }
     })
     .await
+}
+
+pub(super) async fn shared(
+    db: &Db,
+    root: &Path,
+    data: &Path,
+    item: Item,
+    preview: bool,
+) -> sqlx::Result<crate::artists::shared::ResultFile> {
+    if item.part == Part::ArtistPhoto {
+        portraits::publish_shared(db, root, data, item.id, preview).await
+    } else {
+        use crate::artists::shared::Action;
+        crate::artists::shared::publish(
+            db,
+            root,
+            item.id,
+            if preview {
+                Action::Preview
+            } else {
+                Action::Transfer
+            },
+        )
+        .await
+    }
 }

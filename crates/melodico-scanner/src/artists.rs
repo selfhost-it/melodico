@@ -1,10 +1,11 @@
 //! Shared artist profiles. The queue belongs to the confirmed edit, never to a scan
-//! or format upgrade. Each publication uses the guard and original hash of its album.
+//! or format upgrade. A shared file is identified by its portable UUID.
 pub(crate) mod identity;
 pub mod portraits;
 pub(crate) mod recover;
+pub(crate) mod shared;
 
-use crate::{portable, sync};
+use crate::portable;
 use melodico_core::{
     db::Db,
     settings::storage::{Category, Destination},
@@ -72,7 +73,7 @@ async fn disputed(db: &mut SqliteConnection, album: i64, id: i64) -> sqlx::Resul
         .bind(album).bind(id).fetch_one(db).await
 }
 
-/// A new album document is self-contained. Retain the album-specific photo
+/// Reference the shared identity from a new album. Retain a legacy photo
 /// reference and avoid assigning a profile to a different album credit.
 pub(crate) async fn include(
     db: &mut SqliteConnection,
@@ -94,19 +95,18 @@ pub(crate) async fn include(
             state.visible["unassignedArtistPhoto"] = json!(hash);
         }
         let artist = get(db, id).await?;
-        let mut profile = artist.document();
-        let item = &state.visible["album"];
-        if artist.profile.is_none() {
-            if let Some(name) = item["artists"]["value"].get(0) {
-                profile["name"] = json!({"value":name,"source":item["artists"]["source"]});
-            }
-            if let Some(mbid) = item["musicBrainzArtists"]["value"].get(0)
-                && item["artists"]["source"] == item["musicBrainzArtists"]["source"]
-            {
-                profile["musicBrainzArtist"] =
-                    json!({"value":mbid,"source":item["musicBrainzArtists"]["source"]});
-            }
+        // A new document carries the stable link only. Do not silently drop
+        // hand-written metadata or photographs from a legacy album.
+        if state.file["artist"].is_object()
+            && state.visible["artist"].is_object()
+            && state.visible["artist"]["id"]
+                .as_str()
+                .is_none_or(|old| old == artist.uuid)
+        {
+            state.visible["artist"]["id"] = json!(artist.uuid);
+            return Ok(());
         }
+        let profile = json!({"id":artist.uuid});
         attach(state, profile);
     }
     Ok(())
@@ -159,15 +159,8 @@ async fn save_profile(db: &mut SqliteConnection, id: i64, profile: &Value) -> sq
         .bind(id)
         .execute(&mut *db)
         .await?;
-    if Category::MusicMetadata.read(db).await? == Destination::Album {
-        sqlx::query(
-            "INSERT INTO artist_updates(album_id,artist_id,metadata)
-          SELECT id,album_artist_id,1 FROM albums WHERE album_artist_id=? AND track_count>0
-          ON CONFLICT(album_id) DO UPDATE SET artist_id=excluded.artist_id,metadata=1",
-        )
-        .bind(id)
-        .execute(&mut *db)
-        .await?;
+    if Category::ArtistMetadata.read(db).await? == Destination::Album {
+        queue(db, id, true).await?;
     }
     Ok(())
 }
@@ -190,65 +183,29 @@ pub(crate) async fn imported(
     if import.is_some_and(|request| request.artist.is_some()) {
         confirmed(db, id, stamp, Some(&state.visible["album"]["artists"])).await?;
     }
+    if Category::ArtistMetadata.read(db).await? == Destination::Album
+        && !disputed(db, album, id).await?
+    {
+        queue(db, id, false).await?;
+    }
     if import.is_some() {
         portraits::available(db, album, id).await?;
     }
     include(db, album, state).await?;
     state.patch = crate::portable::Patch::Full;
-    // The full album publication already includes this version.
-    sqlx::query("DELETE FROM artist_updates WHERE album_id=? AND NOT portrait")
-        .bind(album)
-        .execute(db)
-        .await?;
     Ok(())
 }
 
-async fn prepare(db: &Db, album: i64) -> sqlx::Result<bool> {
-    let mut tx = db.begin_write().await?;
-    let row=sqlx::query_scalar::<_,i64>(
-        "SELECT u.artist_id FROM artist_updates u JOIN albums a ON a.id=u.album_id
-            AND a.album_artist_id=u.artist_id WHERE u.album_id=? AND u.metadata AND a.track_count>0")
-        .bind(album).fetch_optional(&mut *tx).await?;
-    let Some(id) = row else { return Ok(false) };
-    let mut state = portable::current(&mut tx, album).await?;
-    let enabled = Category::MusicMetadata.read(&mut tx).await? == Destination::Album;
-    if enabled && !state.keep_database && (state.issue.is_some() || !state.conflicts.is_empty()) {
-        // Keep the version queued until the administrator has chosen whether
-        // this copy should be recreated or remain catalog-only.
-        return Ok(false);
-    }
-    if enabled && !state.keep_database && !disputed(&mut tx, album, id).await? {
-        let profile = get(&mut tx, id).await?.document();
-        if state.visible["artist"]["id"]
-            .as_str()
-            .is_some_and(|old| profile["id"] != old)
-        {
-            state.issue = Some("changed".into());
-        } else {
-            attach(&mut state, profile);
-            if !state.pending {
-                state.patch = if state.file.is_null() {
-                    portable::Patch::Full
-                } else {
-                    portable::Patch::Artist
-                };
-            }
-            state.references.standalone = false;
-            state.pending = true;
-            state.repair_version = None;
-        }
-        portable::save(&mut tx, album, &state).await?;
-    }
-    sqlx::query("UPDATE artist_updates SET metadata=0 WHERE album_id=?")
-        .bind(album)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("DELETE FROM artist_updates WHERE album_id=? AND NOT portrait")
-        .bind(album)
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await?;
-    Ok(enabled && state.pending)
+async fn queue(db: &mut SqliteConnection, id: i64, selected: bool) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO shared_profiles(artist_id,uuid,pending)
+        SELECT artist_id,uuid,1 FROM artist_profiles WHERE artist_id=?1 AND EXISTS(SELECT 1 FROM albums WHERE album_artist_id=?1 AND track_count>0)
+        ON CONFLICT(artist_id) DO UPDATE SET pending=1,failure=NULL WHERE ?2 OR (hash IS NULL AND NOT conflict)",
+    )
+    .bind(id).bind(selected)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 pub async fn propagate(
@@ -258,26 +215,9 @@ pub async fn propagate(
     artist: Option<i64>,
     cancelled: impl Fn() -> bool,
 ) -> sqlx::Result<()> {
-    let albums = sqlx::query_scalar::<_, i64>(
-        "SELECT album_id FROM artist_updates WHERE (?1 IS NULL OR artist_id=?1) AND (metadata OR portrait)",
-    )
-    .bind(artist)
-    .fetch_all(db.read())
-    .await?;
-    for album in albums {
-        if cancelled() {
-            break;
-        }
-        let _guard = sync::lock(album).await;
-        let metadata = prepare(db, album).await?;
-        let photo = if let Some(data) = data {
-            portraits::flush(db, root, album, data).await?
-        } else {
-            false
-        };
-        if metadata || photo {
-            sync::flush(db, root, album).await?;
-        }
+    shared::propagate(db, root, artist, &cancelled).await?;
+    if let Some(data) = data {
+        portraits::propagate_shared(db, root, data, artist, &cancelled).await?;
     }
     Ok(())
 }

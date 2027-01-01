@@ -4779,11 +4779,15 @@ export interface components {
             plays: number;
         };
         MusicStorage: {
+            artist_metadata: components["schemas"]["StorageDestination"];
+            artist_photos: components["schemas"]["StorageDestination"];
             covers: components["schemas"]["StorageDestination"];
             lyrics: components["schemas"]["StorageDestination"];
             metadata: components["schemas"]["StorageDestination"];
         };
         MusicStorageChange: {
+            artist_metadata?: components["schemas"]["StorageDestination"];
+            artist_photos?: components["schemas"]["StorageDestination"];
             covers?: components["schemas"]["StorageDestination"];
             lyrics?: components["schemas"]["StorageDestination"];
             metadata?: components["schemas"]["StorageDestination"];
@@ -6035,7 +6039,7 @@ export interface components {
             url?: string | null;
         };
         /** @enum {string} */
-        StorageCategory: "music_metadata" | "music_covers" | "music_lyrics" | "audiobook_metadata" | "audiobook_covers";
+        StorageCategory: "music_metadata" | "music_covers" | "music_lyrics" | "artist_metadata" | "artist_photos" | "audiobook_metadata" | "audiobook_covers";
         StorageChange: {
             audiobooks?: components["schemas"]["AudiobookStorageChange"];
             music?: components["schemas"]["MusicStorageChange"];

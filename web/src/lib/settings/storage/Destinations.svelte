@@ -43,6 +43,7 @@
       draft.changes.find((item) => item.library === library && item.category === category)
         ?.destination ?? saved}
     {@const label = categoryLabels[category]()}
+    {@const note = category.startsWith('artist_') ? ' storage-artist-files' : ''}
     <div class="choice">
       <div>
         <strong>{label}</strong>
@@ -63,7 +64,7 @@
         {value}
         hideLabel
         label={label + ' · ' + nameOf(library)}
-        describedBy={id + '-' + category}
+        describedBy={id + '-' + category + note}
         disabled={draft.saving}
         onchange={(next) => select(category, next)}
       />

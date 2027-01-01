@@ -345,6 +345,9 @@ fn anonymous_write(event: &Event, path: &Path) -> bool {
 /// A path that is gone and not audio may have been a folder: that folder.
 fn folder_of(root: &Path, path: &Path) -> Option<String> {
     let relative = path.strip_prefix(root).ok()?.to_str()?;
+    if relative.starts_with(".melodico") {
+        return crate::artists::shared::event(relative);
+    }
     let skipped = |name: &str| name.starts_with('.') || SKIPPED_DIRS.contains(&name);
     if relative.split('/').any(skipped) {
         return None;

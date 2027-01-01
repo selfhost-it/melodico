@@ -194,7 +194,10 @@ MusicBrainz release identifiers indicate a different edition, the scanner leaves
 images untouched. Until the edition is confirmed, it uses neither those images nor artwork
 from the previous import. An embedded picture in the replacement audio can still be displayed.
 
-The scanner reads `artist.jpg` independently at the album root, even without
+A full scan checks `.melodico/artists/<uuid>/` for a shared profile and portrait.
+Only the matching main artist can use these files. The directory is excluded
+from audio discovery. To recover older pictures where no shared one is available,
+the scanner reads `artist.jpg` independently at the album root, even without
 `melodico.json`. It only groups pictures for the same main artist. The file stamp can
 avoid decoding unchanged pictures. Only a matching `artist.photo.updatedAt` can rank
 different pictures. A known hash mismatch invalidates that date. Identical pictures

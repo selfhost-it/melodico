@@ -26,6 +26,8 @@ impl Item {
         match self.part {
             Part::Cover => "cover",
             Part::Portrait => "portrait",
+            Part::ArtistPhoto => "artist_photos",
+            Part::ArtistProfile => "artist_metadata",
             Part::Lyrics => "lyrics",
             Part::Metadata => "metadata",
             Part::BookMetadata => "book_metadata",
@@ -122,13 +124,8 @@ async fn write(
             lyrics::open_audio(&root, &audio)?;
             return lyrics::write_sidecar(&root, &audio, &source.lines);
         }
-        let target = if item.part == Part::Portrait {
-            Target::Portrait
-        } else {
-            covers::portable::check_reference(&portable::directory(&root, &source.directory)?)?;
-            Target::Cover
-        };
-        publish::write(&root, &source.directory, target, &source.bytes, None).map(|_| ())
+        covers::portable::check_reference(&portable::directory(&root, &source.directory)?)?;
+        publish::write(&root, &source.directory, Target::Cover, &source.bytes, None).map(|_| ())
     })
     .await
     .map_err(|e| sqlx::Error::Protocol(e.to_string()))
@@ -163,10 +160,7 @@ async fn record(
             .bind(item.id)
             .execute(&mut *tx)
             .await?;
-        if result == Outcome::Written && item.part == Part::Portrait {
-            crate::artists::portraits::record(&mut tx, item.album, item.id, revision, None, true)
-                .await?;
-        } else if result == Outcome::Written && item.part == Part::Cover {
+        if result == Outcome::Written && item.part == Part::Cover {
             covers::portable::exported(&mut tx, item.album, revision).await?;
         } else if result == Outcome::Written {
             sqlx::query(
@@ -199,6 +193,8 @@ async fn resume_document(db: &Db, root: &Path, item: Item) -> sqlx::Result<Outco
     })
 }
 
+mod artist;
+
 /// Check every source again under its album guard. A historical copy may never
 /// replace a personal file or become a source of authority over it on retry.
 pub async fn copy(
@@ -208,6 +204,9 @@ pub async fn copy(
     item: Item,
     retry: bool,
 ) -> sqlx::Result<Outcome> {
+    if item.part == Part::Portrait {
+        return Ok(Outcome::Kept);
+    }
     if item.part.is_book() {
         return super::books::copy(db, root, data, item).await;
     }
@@ -231,6 +230,11 @@ pub async fn copy(
     if !retry && !selection.contains(&category) {
         return Ok(Outcome::Kept);
     }
+    if matches!(item.part, Part::ArtistPhoto | Part::ArtistProfile)
+        && !artist::belongs(db, item).await?
+    {
+        return record(db, item, Outcome::Kept, "", false).await;
+    }
     // A prior conflict never grants permission to create or replace a file.
     // A read-only comparison can retire it, even after a missing archive or
     // an inaccessible volume temporarily prevented us from comparing bytes.
@@ -242,6 +246,9 @@ pub async fn copy(
             Ok(_) => Ok(Outcome::Kept),
             Err(error) => Err(error),
         };
+    }
+    if matches!(item.part, Part::ArtistPhoto | Part::ArtistProfile) {
+        return artist::shared_copy(db, root, data, item, queued.is_some()).await;
     }
     let source = match inspect::source(db, Some(root), data, item).await {
         Ok(Ok(source)) => source,
@@ -313,7 +320,8 @@ pub async fn retry(
         }
         let part = match kind.as_str() {
             "metadata" => Part::Metadata,
-            "portrait" => Part::Portrait,
+            "artist_metadata" => Part::ArtistProfile,
+            "artist_photos" => Part::ArtistPhoto,
             "cover" => Part::Cover,
             "lyrics" => Part::Lyrics,
             _ => continue,

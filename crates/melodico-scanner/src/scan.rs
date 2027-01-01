@@ -251,6 +251,7 @@ pub(crate) async fn apply_walk(
     if !stopped {
         crate::portable::update(db, root, scope, walked.documents, &touched, observer).await?;
         crate::artists::portraits::scan(db, root, scope, walked.portraits, observer).await?;
+        crate::artists::shared::scan(db, root, scope, observer).await?;
         crate::artists::recover::refresh(db, observer).await?;
         crate::lyrics::scan(db, root, scope, &walked.lyrics, observer).await?;
     }

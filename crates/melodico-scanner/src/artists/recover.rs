@@ -76,6 +76,14 @@ pub(crate) async fn observe(
     if let Some(fields) = profile.as_object_mut() {
         fields.remove("photo");
     }
+    // A UUID by itself links to the shared file, it is not an empty
+    // competing profile. Ignore a date without any descriptive fields too.
+    if profile.as_object().is_some_and(|o| {
+        o.keys()
+            .all(|key| matches!(key.as_str(), "id" | "updatedAt"))
+    }) {
+        profile = Value::Null;
+    }
     let changed = if profile.as_object().is_none_or(serde_json::Map::is_empty) {
         if previous != Some(id) {
             return Ok(());
@@ -106,6 +114,15 @@ pub(crate) async fn observe(
 }
 
 async fn reconcile(db: &mut SqliteConnection, id: i64) -> sqlx::Result<()> {
+    if sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM shared_profiles WHERE artist_id=? AND hash IS NOT NULL)",
+    )
+    .bind(id)
+    .fetch_one(&mut *db)
+    .await?
+    {
+        return Ok(());
+    }
     let copies=sqlx::query_scalar::<_,Json<Value>>(
         "SELECT c.profile FROM artist_copies c JOIN albums a ON a.id=c.album_id
             AND a.album_artist_id=c.artist_id WHERE c.artist_id=? AND c.profile IS NOT NULL AND a.track_count>0")
@@ -120,8 +137,30 @@ async fn reconcile(db: &mut SqliteConnection, id: i64) -> sqlx::Result<()> {
         if let Some(fields) = value.as_object_mut() {
             fields.remove("id");
         }
-        let key = value.to_string();
-        contents.insert(key.clone(), value);
+        // Old album exports could credit the same value to different sources.
+        // Compare the values, retaining the strongest attribution for each one.
+        let mut comparable = value.clone();
+        if let Some(fields) = comparable.as_object_mut() {
+            for field in fields.values_mut() {
+                if let Some(entry) = field.as_object_mut() {
+                    entry.remove("source");
+                }
+            }
+        }
+        let key = comparable.to_string();
+        let best = contents.entry(key.clone()).or_insert_with(|| value.clone());
+        if let Some(fields) = value.as_object() {
+            for (name, field) in fields {
+                let rank = |v: &Value| match v["source"].as_str() {
+                    Some("manual") => 2,
+                    Some("deezer") => 1,
+                    _ => 0,
+                };
+                if rank(field) > rank(&best[name]) {
+                    best[name] = field.clone();
+                }
+            }
+        }
         candidates.push((key, stamp.and_then(|v| v.as_str().map(str::to_owned))));
     }
     let chosen = latest(candidates.iter().map(|(k, t)| (k.as_str(), t.as_deref())));

@@ -58,7 +58,7 @@ async fn importing_another_artist_detaches_both_the_tag_mbid_and_the_existing_ph
             &lib.db,
             &[
                 Category::MusicMetadata.setting(Destination::Album),
-                Category::MusicCovers.setting(Destination::Album),
+                Category::ArtistPhotos.setting(Destination::Album),
             ],
         )
         .await
@@ -99,7 +99,7 @@ async fn importing_another_artist_detaches_both_the_tag_mbid_and_the_existing_ph
         let saved =
             melodico_core::collection::read_album(&fs::read(lib.path("A/melodico.json")).unwrap())
                 .unwrap();
-        assert_eq!(saved["artist"]["name"]["value"], "Blue Harbour");
+        assert_eq!(saved["album"]["artists"]["value"][0], "Blue Harbour");
         assert!(saved["artist"].get("photo").is_none());
         assert!(saved["artist"].get("biography").is_none());
         assert!(saved["artist"].get("musicBrainzArtist").is_none());
@@ -120,12 +120,12 @@ async fn importing_another_artist_detaches_both_the_tag_mbid_and_the_existing_ph
         );
         verify_offline(&lib).await;
         select_new_portrait(&lib, next).await;
-        let expected = if managed {
+        let uuid = saved["artist"]["id"].as_str().unwrap();
+        assert_eq!(fs::read(jpg).unwrap(), original);
+        assert_eq!(
+            fs::read(lib.path(".melodico/artists").join(uuid).join("artist.jpg")).unwrap(),
             fs::read(lib.data_dir().join("deezer/artists/900.jpg")).unwrap()
-        } else {
-            original
-        };
-        assert_eq!(fs::read(jpg).unwrap(), expected);
+        );
     }
 }
 
@@ -295,7 +295,10 @@ async fn a_catalog_only_credit_survives_scanning_and_retains_the_detached_photo_
         .unwrap();
         let mut tx = lib.db.begin_write().await.unwrap();
         let mut state = portable::current(&mut tx, album).await.unwrap();
-        assert_eq!(state.visible["artist"]["name"]["value"], "Blue Harbour");
+        assert_eq!(
+            state.visible["album"]["artists"]["value"][0],
+            "Blue Harbour"
+        );
         assert_eq!(state.visible["unassignedArtistPhoto"], original);
         assert!(state.visible["artist"].get("biography").is_none());
         assert!(state.visible["artist"].get("photo").is_none());

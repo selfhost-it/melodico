@@ -55,9 +55,17 @@ pub(crate) fn read_with(
     folder: &File,
     decode: fn(&[u8]) -> Result<Value, collection::Error>,
 ) -> Document {
+    read_named(folder, FILE_NAME, decode)
+}
+
+pub(crate) fn read_named(
+    folder: &File,
+    name: &str,
+    decode: fn(&[u8]) -> Result<Value, collection::Error>,
+) -> Document {
     use std::os::unix::fs::MetadataExt;
     let flags = OFlags::CLOEXEC | OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK;
-    let file: File = match openat(folder, FILE_NAME, flags, Mode::empty()) {
+    let file: File = match openat(folder, name, flags, Mode::empty()) {
         Err(Errno::NOENT) => return Document::Missing,
         Err(_) => return Document::Unreadable,
         Ok(fd) => fd.into(),

@@ -69,6 +69,13 @@ describe('storage estimate', () => {
     expect(estimateLabel('audiobook_metadata')).toBe(
       m.lib_audiobooks() + ' · ' + m.storage_metadata()
     );
+    expect(estimateLabel('artist_metadata')).toBe(
+      m.lib_music() + ' · ' + m.storage_artist_metadata()
+    );
+    expect(estimateLabel('artist_photos')).toBe(m.lib_music() + ' · ' + m.storage_artist_photos());
+    expect(countLabel({ ...estimate, category: 'artist_metadata' })).toBe(
+      m.deezer_files({ count: 11 })
+    );
     expect(countLabel({ ...estimate, category: 'music_covers' })).toBe(
       m.deezer_files({ count: 11 })
     );

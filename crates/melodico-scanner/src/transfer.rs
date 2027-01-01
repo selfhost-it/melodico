@@ -1,5 +1,5 @@
 //! Local inventory of the files that could travel with the selected libraries.
-//! One item per target filename. A portrait shared by many albums is one copy per album.
+//! One item per target filename. Shared artist files have a single representative album.
 mod books;
 mod inspect;
 mod publish;
@@ -21,7 +21,9 @@ use std::path::Path;
 #[serde(rename_all = "snake_case")]
 pub enum Part {
     Cover,
-    Portrait,
+    Portrait, // Old plans only. Never publish per-album portraits again.
+    ArtistProfile,
+    ArtistPhoto,
     Lyrics,
     Metadata,
     BookCover,
@@ -36,6 +38,8 @@ impl Part {
     pub fn category(self) -> Category {
         match self {
             Self::Cover | Self::Portrait => Category::MusicCovers,
+            Self::ArtistProfile => Category::ArtistMetadata,
+            Self::ArtistPhoto => Category::ArtistPhotos,
             Self::Lyrics => Category::MusicLyrics,
             Self::Metadata => Category::MusicMetadata,
             Self::BookCover => Category::AudiobookCovers,
@@ -62,8 +66,11 @@ pub async fn items(
         "SELECT id AS album, 0 AS part, id FROM albums
          WHERE ?1 AND track_count>0 AND json_extract(override_values,'$.cover_source')='deezer'
          UNION ALL
-         SELECT a.id, 1, r.id FROM albums a JOIN artists r ON r.id=a.album_artist_id
-         WHERE ?1 AND a.track_count>0 AND r.image_ref IS NOT NULL
+         SELECT min(a.id), 1, r.id FROM albums a JOIN artists r ON r.id=a.album_artist_id
+         WHERE ?6 AND a.track_count>0 AND r.image_ref IS NOT NULL GROUP BY r.id
+         UNION ALL
+         SELECT min(id), 6, album_artist_id FROM albums
+         WHERE ?7 AND album_artist_id IS NOT NULL AND track_count>0 GROUP BY album_artist_id
          UNION ALL
          SELECT t.album_id, 2, t.id FROM tracks t JOIN track_lyrics l ON l.track_id=t.id
          WHERE ?2 AND t.missing_since IS NULL AND l.fingerprint=t.fingerprint AND l.retry_at IS NULL
@@ -82,6 +89,8 @@ pub async fn items(
     .bind(categories.contains(&Category::MusicMetadata))
     .bind(categories.contains(&Category::AudiobookCovers))
     .bind(categories.contains(&Category::AudiobookMetadata))
+    .bind(categories.contains(&Category::ArtistPhotos))
+    .bind(categories.contains(&Category::ArtistMetadata))
     .fetch_all(conn)
     .await?;
     Ok(rows
@@ -91,7 +100,8 @@ pub async fn items(
             id,
             part: match part {
                 0 => Part::Cover,
-                1 => Part::Portrait,
+                1 => Part::ArtistPhoto,
+                6 => Part::ArtistProfile,
                 2 => Part::Lyrics,
                 3 => Part::Metadata,
                 4 => Part::BookCover,

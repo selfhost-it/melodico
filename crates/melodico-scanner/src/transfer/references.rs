@@ -15,19 +15,15 @@ pub(super) async fn include(
     state: &mut State,
 ) -> sqlx::Result<()> {
     if selection.contains(&Category::MusicCovers) {
-        let (artist, cover, stamp, photo_stamp, photo_hash) =
-            sqlx::query_as::<_, (Option<i64>, bool, String, Option<String>, Option<String>)>(
-                "SELECT r.id, json_extract(a.override_values,'$.cover_source') IS 'deezer',
+        let (cover, stamp) = sqlx::query_as::<_, (bool, String)>(
+            "SELECT json_extract(a.override_values,'$.cover_source') IS 'deezer',
                 coalesce(json_extract(d.state,'$.cover.choice.updated_at'),
-                         strftime('%Y-%m-%dT%H:%M:%SZ',a.updated_at,'unixepoch')),
-                p.photo_updated,p.photo_hash
-             FROM albums a LEFT JOIN artists r ON a.album_artist_id=r.id AND r.image_ref IS NOT NULL
-             LEFT JOIN artist_profiles p ON p.artist_id=r.id AND p.photo_ref=r.image_ref
-             LEFT JOIN album_documents d ON a.id=d.album_id WHERE a.id=?",
-            )
-            .bind(album)
-            .fetch_one(db.read())
-            .await?;
+                         strftime('%Y-%m-%dT%H:%M:%SZ',a.updated_at,'unixepoch'))
+             FROM albums a LEFT JOIN album_documents d ON a.id=d.album_id WHERE a.id=?",
+        )
+        .bind(album)
+        .fetch_one(db.read())
+        .await?;
         if cover
             && inspect::check(
                 db,
@@ -46,32 +42,6 @@ pub(super) async fn include(
             let reference = json!({"path":"cover.jpg","updatedAt":stamp});
             state.cover.link_export(&state.visible["cover"], &reference);
             state.visible["cover"] = reference;
-        }
-        if let Some(id) = artist
-            && inspect::check(
-                db,
-                root,
-                data,
-                Item {
-                    album,
-                    part: Part::Portrait,
-                    id,
-                },
-            )
-            .await?
-                == Finding::Matching
-        {
-            state
-                .references
-                .remember_photo(&state.visible["artist"]["photo"]);
-            let mut reference = json!({"path":"artist.jpg"});
-            if let Some(date) = photo_stamp {
-                reference["updatedAt"] = json!(date);
-            }
-            if let Some(hash) = photo_hash {
-                reference["sha256"] = json!(hash);
-            }
-            state.visible["artist"]["photo"] = reference;
         }
     }
     if selection.contains(&Category::MusicLyrics) {

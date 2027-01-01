@@ -11,17 +11,23 @@ export type Change = { library: LibraryRoot; category: Category; destination: De
 export const categoryLabels = {
   metadata: m.storage_metadata,
   covers: m.storage_covers,
-  lyrics: m.storage_lyrics
+  lyrics: m.storage_lyrics,
+  artist_metadata: m.storage_artist_metadata,
+  artist_photos: m.storage_artist_photos
 };
 export const destinationName = (library: LibraryRoot, value: Destination) =>
   value === 'data' ? m.settings_lyrics_data() : folderOf(library);
 
 export function categories(library: LibraryRoot): Category[] {
-  return library === 'music' ? ['metadata', 'covers', 'lyrics'] : ['metadata', 'covers'];
+  return library === 'music'
+    ? ['metadata', 'covers', 'lyrics', 'artist_metadata', 'artist_photos']
+    : ['metadata', 'covers'];
 }
 
 export function savedDestination(storage: Storage, library: LibraryRoot, category: Category) {
-  return category === 'lyrics' ? storage.music.lyrics : storage[library][category];
+  return category === 'metadata' || category === 'covers'
+    ? storage[library][category]
+    : storage.music[category];
 }
 
 /** Re-evaluate the pending patch on every refresh, including changes by another administrator. */
@@ -52,6 +58,10 @@ export function categoryHint(library: LibraryRoot, category: Category, folder: b
       return folder ? m.storage_books_covers_file() : m.storage_books_covers_hint();
     return folder ? m.storage_books_metadata_file() : m.storage_books_metadata_hint();
   }
+  if (category === 'artist_metadata')
+    return folder ? m.storage_artist_metadata_file() : m.storage_artist_metadata_hint();
+  if (category === 'artist_photos')
+    return folder ? m.storage_artist_photos_file() : m.storage_artist_photos_hint();
   if (category === 'lyrics') return folder ? m.storage_lyrics_file() : m.storage_lyrics_hint();
   if (category === 'covers')
     return folder ? m.storage_music_covers_file() : m.storage_music_covers_hint();

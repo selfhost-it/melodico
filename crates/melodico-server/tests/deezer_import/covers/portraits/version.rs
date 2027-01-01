@@ -2,15 +2,16 @@ use super::*;
 use melodico_scanner::{artists, portable as documents};
 
 #[tokio::test]
-async fn resolving_a_document_conflict_allows_the_pending_picture_and_its_original_date() {
+async fn a_document_conflict_never_blocks_an_independent_portrait() {
     for missing in [false, true] {
-        deferred(missing).await;
+        independent(missing).await;
     }
 }
 
-async fn deferred(missing: bool) {
+async fn independent(missing: bool) {
     let (_server, app, id, admin, url) = setup().await;
-    destination(&app, Destination::Album, Destination::Album).await;
+    destination(&app, Destination::Data, Destination::Album).await;
+    photo_destination(&app, Destination::Album).await;
     let mut body = import_body(&app, &admin, id).await;
     body["use_cover"] = json!(false);
     assert_eq!(
@@ -56,16 +57,9 @@ async fn deferred(missing: bool) {
     } else {
         assert_eq!(document(&dir), previous);
     }
-    assert_eq!(fs::read(dir.join(PHOTO)).unwrap(), jpeg([40, 40, 200]));
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM artist_updates WHERE portrait AND metadata"
-        )
-        .fetch_one(app.db.read())
-        .await
-        .unwrap(),
-        1
-    );
+    assert!(!dir.join(PHOTO).exists());
+    assert_eq!(fs::read(shared(&app, artist).await).unwrap(), bytes);
+    assert_eq!(photo_date(&app, artist).await, NEW);
     assert!(
         sync::recovery::apply(&app.db, &root, id, pending, Destination::Album)
             .await
@@ -74,12 +68,9 @@ async fn deferred(missing: bool) {
     job::retry_music(&app.db, &root, app.data_dir(), || false)
         .await
         .unwrap();
-    assert_eq!(fs::read(dir.join(PHOTO)).unwrap(), bytes);
-    assert_eq!(document(&dir)["artist"]["deezerId"]["value"], 91);
-    assert_eq!(
-        document(&dir)["artist"]["photo"],
-        json!({"path":PHOTO,"updatedAt":NEW,"sha256":hash(&bytes)})
-    );
+    assert_eq!(fs::read(shared(&app, artist).await).unwrap(), bytes);
+    assert_eq!(photo_date(&app, artist).await, NEW);
+    assert!(document(&dir)["artist"]["photo"].is_null());
 }
 
 #[tokio::test]

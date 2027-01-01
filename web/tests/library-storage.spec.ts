@@ -1,88 +1,7 @@
-import type { Page } from '@playwright/test';
 import type { components } from '../src/lib/api/schema';
-import type { Settings, SettingsChange } from '../src/lib/settings/settings';
-import type { Report } from '../src/lib/settings/storage/access.svelte';
 import { checkA11y, expect, signIn, test } from './fixtures';
-
-const url = '/settings/configuration';
-
-// Isolate the settings of each browser from the other listeners on this server.
-async function setup(page: Page, readOnly = false) {
-  await signIn(page);
-  const changes: SettingsChange[] = [];
-  const probes: string[] = [];
-  const settings: Settings = await (await page.request.get('/api/admin/settings')).json();
-  settings.storage = {
-    music: { metadata: 'data', covers: 'data', lyrics: 'data' },
-    audiobooks: { metadata: 'data', covers: 'data' }
-  };
-  await page.route('**/api/admin/settings', async (route) => {
-    if (route.request().method() === 'PUT') {
-      const change: SettingsChange = route.request().postDataJSON();
-      changes.push(change);
-      Object.assign(settings.storage.music, change.storage?.music);
-      Object.assign(settings.storage.audiobooks, change.storage?.audiobooks);
-    }
-    await route.fulfill({ json: settings });
-  });
-  await page.route('**/api/admin/library/transfer/preview', async (route) => {
-    const patch: NonNullable<SettingsChange['storage']> = route.request().postDataJSON();
-    const rows = Object.entries(patch).flatMap(([library, categories]) =>
-      Object.keys(categories).map((category) => ({
-        category: (library === 'music' ? 'music_' : 'audiobook_') + category,
-        counts: {
-          available: 3,
-          matching: 1,
-          conflicts: 0,
-          pending: 0,
-          denied: 0,
-          missing: 0,
-          instrumental: 0,
-          bytes: 1048576
-        }
-      }))
-    );
-    await route.fulfill({ json: rows });
-  });
-  const access = '**/api/admin/library/access';
-  const reports: Report[] = (['music', 'audiobooks'] as const).map((root) => ({
-    preliminary: {
-      root,
-      access: readOnly ? 'read_only' : 'appears_writable',
-      reason: readOnly ? 'read_only_mount' : null,
-      checked_at: 10
-    },
-    last_probe: null,
-    partial: false,
-    affected_works: 0,
-    problems: []
-  }));
-  await page.route(access, (route) => route.fulfill({ json: reports }));
-  await page.route(access + '/*', async (route) => {
-    const report = reports.find((item) =>
-      route
-        .request()
-        .url()
-        .endsWith('/' + item.preliminary.root)
-    )!;
-    probes.push(report.preliminary.root + ' ' + route.request().postDataJSON().action);
-    report.last_probe = {
-      writable: !readOnly,
-      checked_at: 20 + probes.length,
-      folders_checked: 0,
-      failure: readOnly ? { stage: 'create', reason: 'read_only_mount' } : null
-    };
-    await route.fulfill({ json: report });
-  });
-  await page.goto(url);
-  return { changes, probes, reports };
-}
-
-async function choose(page: Page, name: string, value: string) {
-  await page.getByRole('combobox', { name, exact: true }).press('Enter');
-  await page.getByRole('option', { name: value, exact: true }).click();
-  await expect(page.getByRole('option')).toHaveCount(0);
-}
+import { issue, list } from './issues';
+import { choose, setup } from './storage';
 
 test('music and books save together, only explicit folder choices start a test', async ({
   page
@@ -91,10 +10,10 @@ test('music and books save together, only explicit folder choices start a test',
   const storage = page.getByRole('region', { name: 'Data storage' });
   const music = storage.getByRole('region', { name: 'Music' });
   const save = storage.getByRole('button', { name: 'Save settings' });
-  await expect(storage.getByRole('combobox')).toHaveCount(5);
+  await expect(storage.getByRole('combobox')).toHaveCount(7);
   await expect(save).toBeDisabled();
   await expect(music.getByRole('combobox', { name: /Covers/ })).toHaveAccessibleDescription(
-    /artist photos/
+    /Album covers/
   );
   await choose(page, 'Metadata · Music Database', 'Music folder');
   await expect(music.locator('time')).toHaveAttribute('datetime', new Date(21000).toISOString());
@@ -154,6 +73,15 @@ test.describe('Italian, read-only on a phone', () => {
     const music = page.getByRole('region', { name: 'Musica', exact: true });
     const save = page.locator('#storage').getByRole('button', { name: 'Salva impostazioni' });
     await expect(music.getByText(/Nessun dato va/)).toBeVisible();
+    await expect(
+      music.getByRole('combobox', { name: /Profili degli artisti/ })
+    ).toHaveAccessibleDescription(
+      /Esporta anche quelli esistenti.*artist\.id.*Se manca.*Copia anche la cartella nascosta/
+    );
+    await expect(
+      music.getByRole('combobox', { name: /Foto degli artisti/ })
+    ).toHaveAccessibleDescription(/Una sola copia per artista.*melodico\/artists/);
+    await checkA11y(page);
     await choose(page, 'Copertine · Musica Database', 'Cartella della musica');
     await save.click();
     const dialog = page.getByRole('dialog');
@@ -314,7 +242,7 @@ test('only configured folders show choices and checking books keeps both drafts'
   const storage = page.locator('#storage');
   const music = storage.getByRole('region', { name: 'Music', exact: true });
   const books = storage.getByRole('region', { name: 'Audiobooks', exact: true });
-  await expect(storage.getByRole('combobox')).toHaveCount(5);
+  await expect(storage.getByRole('combobox')).toHaveCount(7);
   reports[0].preliminary.access = 'unconfigured';
   reports[1].preliminary.access = 'unreachable';
   reports[1].preliminary.reason = 'missing';
@@ -327,7 +255,7 @@ test('only configured folders show choices and checking books keeps both drafts'
   reports[1].preliminary.access = 'unconfigured';
   await page.reload();
   await expect(books).toHaveCount(0);
-  await expect(storage.getByRole('combobox')).toHaveCount(3);
+  await expect(storage.getByRole('combobox')).toHaveCount(5);
   reports[1].preliminary.access = 'read_only';
   reports[1].preliminary.reason = 'read_only_mount';
   await page.reload();
@@ -343,5 +271,104 @@ test('only configured folders show choices and checking books keeps both drafts'
   await expect(music.locator('time')).toHaveAttribute('datetime', new Date(21000).toISOString());
   await expect(storage.getByRole('combobox', { name: /folder/ })).toHaveCount(2);
   expect(probes).toEqual(['music select', 'audiobooks select', 'audiobooks recheck']);
+  await checkA11y(page);
+});
+
+test('artist files can be exported independently of album covers and metadata', async ({
+  page
+}) => {
+  const { changes } = await setup(page);
+  const storage = page.locator('#storage');
+  const save = storage.getByRole('button', { name: 'Save settings' });
+  await choose(page, 'Artist profiles · Music Database', 'Music folder');
+  await choose(page, 'Artist photos · Music Database', 'Music folder');
+  await expect(
+    storage.getByRole('combobox', { name: /Artist profiles/ })
+  ).toHaveAccessibleDescription(
+    /artist.json.*One copy per artist.*Metadata.*artist\.id.*If missing.*Copy the hidden .melodico\/artists/
+  );
+  await expect(
+    storage.getByRole('combobox', { name: /Artist photos/ })
+  ).toHaveAccessibleDescription(/artist.jpg.*Existing files in albums stay in place/);
+  await save.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('rowheader')).toHaveText([
+    'Music · Artist profiles',
+    'Music · Artist photos'
+  ]);
+  await dialog.getByRole('radio', { name: 'Export existing data too' }).check();
+  await checkA11y(page);
+  await dialog.getByRole('button', { name: 'Save and export' }).click();
+  await expect(save).toBeDisabled();
+  await expect(dialog).toHaveCount(0);
+  expect(changes).toEqual([
+    {
+      storage: { music: { artist_metadata: 'album', artist_photos: 'album' } },
+      export_existing: true
+    }
+  ]);
+  await choose(page, 'Artist photos · Music Music folder', 'Database');
+  await save.click();
+  await expect(save).toBeDisabled();
+  expect(changes[1]).toEqual({ storage: { music: { artist_photos: 'data' } } });
+  await page.reload();
+  await expect(storage.getByRole('combobox', { name: /Music folder/ })).toHaveAccessibleName(
+    'Artist profiles · Music Music folder'
+  );
+});
+
+test('shared artist files have their own alerts and never open album comparisons', async ({
+  page
+}) => {
+  await signIn(page);
+  const folder = '.melodico/artists/08d63c99-8984-450c-9219-f1060e774fff';
+  await list(page, [
+    {
+      ...issue(1, 'shared_profile', 'Greatest Hits'),
+      creator: 'North',
+      folder,
+      detail: 'artist.json'
+    },
+    {
+      ...issue(3, 'shared_profile', 'Greatest Hits'),
+      creator: 'South',
+      folder: '.melodico/artists/5f92c099-a98a-450c-9219-f1060e774fff',
+      detail: 'artist.json'
+    },
+    { ...issue(4, 'artist_profile', 'Greatest Hits'), creator: 'East' },
+    {
+      ...issue(2, 'shared_photo', 'Greatest Hits'),
+      creator: 'North',
+      folder,
+      detail: 'artist.jpg',
+      category: 'covers',
+      reason: 'permission_denied'
+    }
+  ]);
+  await page.goto('/settings/library#sync-problems');
+  const section = page.locator('#sync-problems');
+  await expect(section.getByText('Check the shared artist profile')).toHaveCount(2);
+  await expect(section.getByText('Check the shared artist photo')).toBeVisible();
+  await expect(section.getByText(folder)).toHaveCount(2);
+  await expect(section.getByText(/Save pending · permission denied/)).toBeVisible();
+  await expect(section.getByText('Profiles in album folders')).toBeVisible();
+  await expect(section.getByText(/Greatest Hits/)).toHaveCount(0);
+  for (const artist of [
+    'North · artist.json',
+    'South · artist.json',
+    'North · artist.jpg',
+    'East'
+  ]) {
+    await expect(
+      section.getByRole('button', { name: 'Check again · ' + artist, exact: true })
+    ).toBeVisible();
+    await expect(
+      section.getByRole('button', {
+        name: 'Ignore the alert for every administrator · ' + artist,
+        exact: true
+      })
+    ).toBeVisible();
+  }
+  await expect(section.getByRole('button', { name: /Compare and choose/ })).toHaveCount(0);
   await checkA11y(page);
 });

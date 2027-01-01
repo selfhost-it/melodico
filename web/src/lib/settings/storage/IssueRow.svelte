@@ -5,7 +5,7 @@
   import type { ServerAdminInfo } from '../settings';
   import AccessGuide from './AccessGuide.svelte';
   import type { AccessChecks } from './access.svelte';
-  import { describe, decision, titleOf } from './issueText';
+  import { describe, decision, sharedArtist, titleOf } from './issueText';
   import type { IssueState, SyncIssue } from './issues';
   import { probeTime } from './status';
 
@@ -56,7 +56,9 @@
   <div>
     <strong><bdi>{title}</bdi></strong>
     <p>
-      {#if item.work_id == null}{m.sync_kind_library()}
+      {#if sharedArtist(item)}<bdi>{item.folder}</bdi>
+      {:else if item.kind === 'artist_profile'}{m.sync_artist_profiles_in_albums()}
+      {:else if item.work_id == null}{m.sync_kind_library()}
       {:else if item.library === 'music'}{item.creator
           ? m.sync_kind_album({ artist: item.creator })
           : m.page_album()}

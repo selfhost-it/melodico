@@ -28,12 +28,15 @@ pub async fn failures(db: &Db) -> sqlx::Result<Vec<Failure>> {
 
 pub(crate) async fn failures_on(conn: &mut sqlx::SqliteConnection) -> sqlx::Result<Vec<Failure>> {
     let rows = sqlx::query_as::<_, (i64, String, i64, String, bool, String, String, Option<String>)>(
-        "SELECT x.album_id,x.kind,x.item_id,x.reason,x.conflict,x.revision,f.path,
+        "SELECT x.album_id,x.kind,x.item_id,x.reason,x.conflict,x.revision,
+            CASE WHEN x.kind IN ('artist_metadata','artist_photos') THEN '.melodico/artists/'||p.uuid ELSE f.path END,
             CASE x.kind WHEN 'lyrics' THEN t.path WHEN 'portrait' THEN 'artist.jpg'
+             WHEN 'artist_metadata' THEN 'artist.json' WHEN 'artist_photos' THEN 'artist.jpg'
              WHEN 'cover' THEN 'cover.jpg' END
          FROM collection_failures x JOIN albums a ON a.id=x.album_id
          JOIN folders f ON a.folder_id=f.id
-         LEFT JOIN tracks t ON x.kind='lyrics' AND t.id=x.item_id AND t.album_id=a.id WHERE a.track_count>0",
+         LEFT JOIN artist_profiles p ON p.artist_id=a.album_artist_id
+         LEFT JOIN tracks t ON x.kind='lyrics' AND t.id=x.item_id AND t.album_id=a.id WHERE a.track_count>0 AND (x.kind NOT IN ('artist_metadata','artist_photos') OR x.item_id=p.artist_id)",
     )
     .fetch_all(conn)
     .await?;

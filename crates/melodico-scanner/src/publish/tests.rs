@@ -1,6 +1,6 @@
 use super::*;
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use tempfile::tempdir;
 
 const DOC: &[u8] = include_bytes!("../../../../docs/collection/examples/album.json");
@@ -42,7 +42,7 @@ fn full_disk_and_interrupted_staging_preserve_the_previous_document() {
     fs::write(&target, DOC).unwrap();
     for fail in [true, false] {
         let mut stage = Stage::create(&dir).unwrap();
-        let result = stage.prepare(|f| {
+        let result = stage.prepare(|_, f| {
             f.write_all(b"partial bytes")?;
             if fail {
                 return Err(Errno::NOSPC.into());
@@ -139,7 +139,7 @@ fn rollback_retains_a_second_edit_in_the_recovery_directory() {
     let root = tempdir().unwrap();
     let dir = File::open(root.path()).unwrap();
     let mut stage = Stage::create(&dir).unwrap();
-    stage.prepare(|f| f.write_all(b"first edit")).unwrap();
+    stage.prepare(|_, f| f.write_all(b"first edit")).unwrap();
     stage.discard = false;
     let displaced = root.path().join(&stage.name).join("new");
     fs::write(root.path().join(FILE_NAME), b"second edit").unwrap();
@@ -150,4 +150,129 @@ fn rollback_retains_a_second_edit_in_the_recovery_directory() {
         b"first edit"
     );
     assert_eq!(fs::read(displaced).unwrap(), b"second edit");
+}
+
+fn mode(path: &Path) -> u32 {
+    fs::metadata(path).unwrap().mode() & 0o7777
+}
+
+#[test]
+fn document_modes_under_service_umask() {
+    // Set the mask before the child starts, never in the shared test process.
+    const CHILD: &str = "MELODICO_TEST_DOCUMENT_MODES";
+    if std::env::var_os(CHILD).is_none() {
+        let child = std::process::Command::new("sh")
+            .args(["-c", r#"umask 077 && exec "$@""#, "sh"])
+            .arg(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "publish::tests::document_modes_under_service_umask",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let out = String::from_utf8_lossy(&child.stdout);
+        let err = String::from_utf8_lossy(&child.stderr);
+        assert!(
+            child.status.success() && out.contains("1 passed"),
+            "{out}{err}"
+        );
+        return;
+    }
+
+    let book = include_bytes!("../../../../docs/collection/examples/audiobook.json");
+    let profile=melodico_core::collection::encode_artist(&serde_json::json!({"id":"41e5cbaa-7032-48f6-85d5-de37d3816ecd","name":{"value":"Example","source":"tags"}})).unwrap();
+    for (target, bytes) in [
+        (Target::Metadata, DOC),
+        (Target::Book, book.as_slice()),
+        (Target::Artist, profile.as_slice()),
+        (Target::Portrait, b"picture".as_slice()),
+    ] {
+        let root = tempdir().unwrap();
+        let dir = root.path();
+        let path = dir.join(target.name().unwrap());
+        let save = |bytes: &[u8], expected: Option<&str>| {
+            write(dir, Path::new(""), target, bytes, expected)
+        };
+        let hash = save(bytes, None).unwrap();
+        let created = mode(&path);
+
+        // A change in the serialized bytes exercises the exchange path.
+        let updated = [bytes, b"\n"].concat();
+        save(&updated, Some(&hash)).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), updated);
+        assert_eq!((created, mode(&path)), (0o644, 0o644));
+
+        // Restricting one document must survive the next replacement.
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        save(bytes, Some(&covers::hash(&updated))).unwrap();
+        assert_eq!(mode(&path), 0o600);
+    }
+
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    for target in [Target::Cover, Target::BookCover, Target::Lyrics("song.lrc")] {
+        let path = dir.join(target.name().unwrap());
+        write(dir, Path::new(""), target, b"example", None).unwrap();
+        assert_eq!(mode(&path), 0o600);
+        fs::remove_file(path).unwrap();
+    }
+    let private = dir.join("private");
+    fs::write(&private, b"private").unwrap();
+    assert_eq!(mode(&private), 0o600);
+}
+
+#[test]
+fn replacing_a_document_keeps_narrower_modes_and_limits_write_access() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    let path = dir.join(FILE_NAME);
+    let next = include_bytes!("../../../../docs/collection/examples/discs.json");
+    for (before, after) in [
+        (0o600, 0o600),
+        (0o640, 0o640),
+        (0o666, 0o644),
+        (0o444, 0o444),
+    ] {
+        fs::write(&path, DOC).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(before)).unwrap();
+        write(
+            dir,
+            Path::new(""),
+            Target::Metadata,
+            next,
+            Some(&covers::hash(DOC)),
+        )
+        .unwrap();
+        assert_eq!(fs::read(&path).unwrap(), next);
+        assert_eq!(mode(&path), after);
+    }
+}
+
+#[test]
+fn a_concurrent_permission_restriction_prevents_replacement() {
+    let root = tempdir().unwrap();
+    let dir = File::open(root.path()).unwrap();
+    let path = root.path().join(FILE_NAME);
+    fs::write(&path, DOC).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    let target = Target::Metadata;
+    let mut stage = Stage::create(&dir).unwrap();
+    let next = include_bytes!("../../../../docs/collection/examples/discs.json");
+    let required = stage
+        .prepare(|staging_dir, file| {
+            file.write_all(next)?;
+            target.set_document_mode(&dir, staging_dir, file, true)
+        })
+        .unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    let result = stage.commit(
+        target,
+        Some(&covers::hash(DOC)),
+        &covers::hash(next),
+        required.as_ref(),
+    );
+    assert_eq!(result.unwrap_err().kind(), ErrorKind::AlreadyExists);
+    assert_eq!(fs::read(&path).unwrap(), DOC);
+    assert_eq!(mode(&path), 0o600);
 }

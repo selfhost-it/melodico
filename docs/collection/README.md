@@ -20,7 +20,7 @@ follow remote references or request provider data during validation or import.
 ## Reading and writing
 
 A scan reads valid files offline even on a read-only share. An administrator chooses the
-destination of new data independently for music metadata, images and lyrics, and for book
+destination of new data independently for album metadata, covers, artist profiles, artist photos and lyrics, and for book
 metadata and images. **Database** keeps changes in internal storage. Selecting the library
 folder allows writes for that category. Access to a library alone gives no right to edit it.
 
@@ -67,8 +67,7 @@ prior document for comparison. On first import the reader honors the declared or
 Undoing a Deezer import removes only values still attributable to that import.
 
 Each component has its own UTC `updatedAt` timestamp. Album metadata, individual tracks,
-artist profile, artist photo, cover and lyrics can change independently. A shared artist
-update carries the same timestamp to the artist's albums. Prefer the latest reliable update
+artist profile, artist photo, cover and lyrics can change independently. For older albums that include a profile or photo, prefer the latest reliable update
 for that component. Conflicting values without comparable dates need an administrator's
 decision. Copying, scanning, moving or converting a document preserves these dates.
 
@@ -151,6 +150,31 @@ Each track can also carry ReplayGain fields `trackGain` and `albumGain` (decibel
 and `trackPeak` and `albumPeak` (linear peak values). Each measurement retains its source.
 
 ### Main artist
+
+New album documents use `artist.id` to reference a shared directory under the music
+root. For example, an album with artist ID `41e5cbaa-7032-48f6-85d5-de37d3816ecd`
+uses `.melodico/artists/41e5cbaa-7032-48f6-85d5-de37d3816ecd/`. Its name is independent
+of display names and folder layout. Copy this hidden directory along with your music.
+A full scan can recover the shared profile offline, even on a read-only mount.
+
+Each directory can hold an independent `artist.jpg` and an `artist.json` such as
+
+```json
+{
+  "format": "melodico",
+  "schemaVersion": 1,
+  "type": "artist",
+  "artist": {
+    "id": "41e5cbaa-7032-48f6-85d5-de37d3816ecd",
+    "name": {"value": "Paper Coast", "source": "tags"},
+    "updatedAt": "2025-03-05T00:00:00Z"
+  }
+}
+```
+
+The envelope above has exactly four fields. The artist uses the album v2 artist
+definition with a required matching UUID and no inline photo reference. The server
+accepts only known UUIDs. Changing the directory name breaks this link.
 
 The optional v2 `artist` object describes the first artist of `album.artists`. An
 export uses a stable, lowercase UUID in `artist.id`, independent of any database key,

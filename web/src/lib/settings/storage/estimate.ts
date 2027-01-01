@@ -12,13 +12,17 @@ export function existing(counts: Counts) {
 }
 
 export function estimateLabel(category: Estimate['category']) {
-  const library = category.startsWith('music_') ? 'music' : 'audiobooks';
-  const field = category.endsWith('_lyrics')
-    ? 'lyrics'
-    : category.endsWith('_covers')
-      ? 'covers'
-      : 'metadata';
-  return nameOf(library) + ' · ' + categoryLabels[field]();
+  const library = category.startsWith('audiobook_') ? 'audiobooks' : 'music';
+  const fields = {
+    music_metadata: 'metadata',
+    music_covers: 'covers',
+    music_lyrics: 'lyrics',
+    artist_metadata: 'artist_metadata',
+    artist_photos: 'artist_photos',
+    audiobook_metadata: 'metadata',
+    audiobook_covers: 'covers'
+  } as const;
+  return nameOf(library) + ' · ' + categoryLabels[fields[category]]();
 }
 
 export function countLabel({ category, counts }: Estimate) {

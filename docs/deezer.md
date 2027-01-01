@@ -293,14 +293,11 @@ name of the artist; other words search again.
 
 All three require the Admin role and Music access. Errors `502` and `409` follow the same rules as search.
 
-When **Covers** uses **Music folder**, choosing a portrait queues one `artist.jpg` per
-main album, including the picture selected by an album import. A new picture replaces
-only copies still matching the last publication. Existing personal files stay intact,
-even when they match an earlier selection. Each pending write retains the UTC time
-of the original choice for later retries. With **Metadata** also using **Music folder**,
-the document records the matching photo's relative path, hash and independent date.
-Changing just the profile preserves the photo date. Undoing an album import keeps
-the shared artist picture.
+With **Artist photos** set to **Music folder**, choosing a portrait queues
+one `artist.jpg` in [the artist directory](collection/README.md#main-artist).
+A new picture replaces only an unchanged copy published by this server.
+Personal pictures and previous album copies stay intact. The artist profile has
+its own destination. Undoing an album import keeps the shared artist picture.
 
 ## Local archive
 

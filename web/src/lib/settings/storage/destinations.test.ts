@@ -6,7 +6,13 @@ import { saveSettings } from '../settings';
 vi.mock('../settings', () => ({ saveSettings: vi.fn() }));
 
 const original: Storage = {
-  music: { metadata: 'album', covers: 'album', lyrics: 'data' },
+  music: {
+    metadata: 'album',
+    covers: 'album',
+    lyrics: 'data',
+    artist_metadata: 'data',
+    artist_photos: 'album'
+  },
   audiobooks: { metadata: 'data', covers: 'album' }
 };
 
@@ -29,12 +35,24 @@ describe('library destinations', () => {
     expect(changedCategories(refreshed, draft.changes, ['music'])).toEqual([]);
   });
 
-  it('excludes lyrics from audiobooks and changes to a missing library', () => {
+  it('keeps individual artist choices independent from album choices and hidden libraries', () => {
+    const draft = new StorageDraft();
+    draft.select({ library: 'music', category: 'artist_photos', destination: 'data' }, 'album');
+    draft.select({ library: 'music', category: 'artist_metadata', destination: 'album' }, 'data');
+    expect(storageChange(changedCategories(original, draft.changes, ['music']))).toEqual({
+      music: { artist_photos: 'data', artist_metadata: 'album' }
+    });
+    expect(changedCategories(original, draft.changes, ['audiobooks'])).toEqual([]);
+  });
+
+  it('excludes music-only categories from audiobooks and changes to a missing library', () => {
     expect(
       changedCategories(
         original,
         [
           { library: 'audiobooks', category: 'lyrics', destination: 'album' },
+          { library: 'audiobooks', category: 'artist_metadata', destination: 'album' },
+          { library: 'audiobooks', category: 'artist_photos', destination: 'data' },
           { library: 'music', category: 'covers', destination: 'data' }
         ],
         ['audiobooks']

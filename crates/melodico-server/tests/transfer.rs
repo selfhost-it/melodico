@@ -59,7 +59,28 @@ async fn music(app: &TestApp) {
 }
 
 fn all() -> Value {
-    json!({"music":{"metadata":"album","covers":"album","lyrics":"album"}})
+    json!({"music":{"metadata":"album","covers":"album","lyrics":"album",
+        "artist_metadata":"album","artist_photos":"album"}})
+}
+
+fn counts<'a>(report: &'a Value, category: &str) -> &'a Value {
+    let entry = report
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["category"] == category)
+        .unwrap();
+    &entry["counts"]
+}
+
+async fn shared(app: &TestApp) -> String {
+    let uuid: String = sqlx::query_scalar(
+        "SELECT uuid FROM artist_profiles p JOIN albums a ON a.album_artist_id=p.artist_id LIMIT 1",
+    )
+    .fetch_one(app.db.read())
+    .await
+    .unwrap();
+    format!(".melodico/artists/{uuid}")
 }
 
 #[tokio::test]
@@ -75,17 +96,21 @@ async fn preview_is_read_only_scoped_and_counts_files_once() {
     let (status, report) = preview().await;
     assert_eq!(status, 200, "{report}");
     assert_eq!(preview().await.1, report);
-    assert_eq!(report[0]["counts"]["available"], 2);
-    assert_eq!(report[1]["counts"]["available"], 2);
+    assert_eq!(counts(&report, "music_metadata")["available"], 2);
+    assert_eq!(counts(&report, "music_covers")["available"], 0);
+    assert_eq!(counts(&report, "artist_metadata")["available"], 1);
+    let photos = counts(&report, "artist_photos");
+    assert_eq!(photos["available"], 1);
     assert_eq!(
-        report[1]["counts"]["bytes"],
-        2 * fs::metadata(app.data_dir().join("deezer/artists/99.jpg"))
+        photos["bytes"],
+        fs::metadata(app.data_dir().join("deezer/artists/99.jpg"))
             .unwrap()
             .len()
     );
-    assert_eq!(report[2]["counts"]["available"], 1);
-    assert_eq!(report[2]["counts"]["instrumental"], 1);
-    assert_eq!(report[2]["counts"]["missing"], 1);
+    assert_eq!(counts(&report, "music_lyrics")["available"], 1);
+    assert_eq!(counts(&report, "music_lyrics")["instrumental"], 1);
+    assert_eq!(counts(&report, "music_lyrics")["missing"], 1);
+    assert!(!root.join(".melodico").exists());
     assert_eq!(stamp(), before);
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM album_documents")
@@ -94,11 +119,10 @@ async fn preview_is_read_only_scoped_and_counts_files_once() {
             .unwrap(),
         0
     );
-    fs::copy(
-        app.data_dir().join("deezer/artists/99.jpg"),
-        root.join("Set/artist.jpg"),
-    )
-    .unwrap();
+    let folder = root.join(shared(&app).await);
+    fs::create_dir_all(&folder).unwrap();
+    let portrait = folder.join("artist.jpg");
+    fs::copy(app.data_dir().join("deezer/artists/99.jpg"), &portrait).unwrap();
     fs::write(root.join("Solo/artist.jpg"), "personal").unwrap();
     let (status, _) = send_json(
         &app,
@@ -110,10 +134,17 @@ async fn preview_is_read_only_scoped_and_counts_files_once() {
     .await;
     assert_eq!(status, 200);
     let (_, report) = preview().await;
-    assert_eq!(report.as_array().unwrap().len(), 2);
-    assert_eq!(report[1]["counts"]["bytes"], 0);
-    assert_eq!(report[1]["counts"]["matching"], 1);
-    assert_eq!(report[1]["counts"]["conflicts"], 1);
+    assert_eq!(report.as_array().unwrap().len(), 4);
+    assert_eq!(counts(&report, "artist_photos")["bytes"], 0);
+    assert_eq!(counts(&report, "artist_photos")["matching"], 1);
+    assert_eq!(counts(&report, "artist_photos")["conflicts"], 0);
+    fs::write(&portrait, "personal shared photo").unwrap();
+    let (_, report) = preview().await;
+    assert_eq!(counts(&report, "artist_photos")["conflicts"], 1);
+    assert_eq!(
+        fs::read_to_string(&portrait).unwrap(),
+        "personal shared photo"
+    );
     assert_eq!(
         send_json(&app, &listener, Method::POST, PREVIEW, Some(all()))
             .await
@@ -179,9 +210,18 @@ async fn export_is_offline_create_only_and_can_only_start_on_a_transition() {
     let bytes = fs::read(root.join("Set/melodico.json")).unwrap();
     let doc = melodico_core::collection::read_album(&bytes).unwrap();
     assert_eq!(doc["album"]["title"]["source"], "tags");
-    assert_eq!(doc["artist"]["photo"]["path"], "artist.jpg");
-    // A legacy archive carries no evidence of when the photo was chosen.
-    assert!(doc["artist"]["photo"].get("updatedAt").is_none());
+    let folder = root.join(shared(&app).await);
+    let profile =
+        melodico_core::collection::read_artist(&fs::read(folder.join("artist.json")).unwrap())
+            .unwrap();
+    assert_eq!(doc["artist"], json!({"id":profile["artist"]["id"]}));
+    assert_eq!(profile["artist"]["name"]["value"], "Example");
+    assert_eq!(
+        fs::read(folder.join("artist.jpg")).unwrap(),
+        fs::read(app.data_dir().join("deezer/artists/99.jpg")).unwrap()
+    );
+    assert!(!root.join("Set/artist.jpg").exists());
+    assert!(!root.join("Solo/artist.jpg").exists());
     assert_eq!(doc["tracks"][0]["lyrics"]["plain"], "CD1/01.txt");
     assert_eq!(doc["tracks"][1]["lyrics"]["instrumental"], true);
     assert_eq!(doc["tracks"][0]["title"]["source"], "tags");
@@ -230,7 +270,8 @@ async fn interruption_resumes_only_approved_categories_and_cannot_reenable_retir
         .await
         .unwrap();
     let guard = melodico_scanner::sync::lock(first).await;
-    let storage = json!({"music":{"metadata":"album","covers":"album"}});
+    let storage =
+        json!({"music":{"metadata":"album","artist_metadata":"album","artist_photos":"album"}});
     assert_eq!(start(&app, &admin, storage.clone()).await, 200);
     let (_, running) = send_json(&app, &admin, Method::GET, TRANSFER, None).await;
     let id = running["last"]["id"].clone();
@@ -265,6 +306,9 @@ async fn interruption_resumes_only_approved_categories_and_cannot_reenable_retir
     let done = wait(&app, &admin).await;
     assert_eq!(done["state"], "done", "{done}");
     assert_eq!(done["written"], 2);
+    let folder = root.join(shared(&app).await);
+    assert!(folder.join("artist.jpg").exists());
+    assert!(folder.join("artist.json").exists());
     assert!(!root.join("Set/melodico.json").exists());
     assert!(!root.join("Solo/melodico.json").exists());
     assert!(!root.join("Set/CD1/01.txt").exists());
@@ -279,15 +323,14 @@ async fn retry_only_failed_items_and_preserve_a_personal_file_that_appears_later
     let (_, admin) = app.user("ada", "admin").await;
     let root = app.music_dir();
     fs::rename(root.join("Set"), root.join("Away")).unwrap();
-    assert_eq!(start(&app, &admin, all()).await, 200);
+    let storage = json!({"music":{"metadata":"album","lyrics":"album"}});
+    assert_eq!(start(&app, &admin, storage).await, 200);
     let status = wait(&app, &admin).await;
-    assert_eq!(status["failed"], 3, "{status}");
-    assert_eq!(status["written"], 2);
+    assert_eq!(status["failed"], 2, "{status}");
+    assert_eq!(status["written"], 1);
     fs::rename(root.join("Away"), root.join("Set")).unwrap();
     let personal = root.join("Set/CD1/01.txt");
     fs::write(&personal, "Personal text").unwrap();
-    let portrait = root.join("Set/artist.jpg");
-    fs::write(&portrait, "Personal portrait").unwrap();
     let check = || {
         send_json(
             &app,
@@ -301,18 +344,10 @@ async fn retry_only_failed_items_and_preserve_a_personal_file_that_appears_later
     assert_eq!(status, 200, "{report}");
     assert_eq!(report["retried"]["done"], 1, "{report}");
     assert_eq!(report["saves"]["pending"], 0);
-    assert_eq!(report["saves"]["conflicts"], 2);
+    assert_eq!(report["saves"]["conflicts"], 1);
     assert!(root.join("Set/melodico.json").exists());
     assert_eq!(check().await.1["saves"], report["saves"]);
     assert_eq!(fs::read_to_string(&personal).unwrap(), "Personal text");
-    assert_eq!(fs::read_to_string(&portrait).unwrap(), "Personal portrait");
-    fs::remove_file(&portrait).unwrap();
-    assert_eq!(check().await.1["saves"]["conflicts"], 2);
-    assert!(!portrait.exists());
-    fs::copy(app.data_dir().join("deezer/artists/99.jpg"), &portrait).unwrap();
-    let stamp = fs::metadata(&portrait).unwrap().modified().unwrap();
-    assert_eq!(check().await.1["saves"]["conflicts"], 1);
-    assert_eq!(fs::metadata(&portrait).unwrap().modified().unwrap(), stamp);
     melodico_scanner::scan(&app.db, &app.events, &root)
         .await
         .unwrap();
@@ -324,43 +359,4 @@ async fn retry_only_failed_items_and_preserve_a_personal_file_that_appears_later
     fs::write(&personal, "Example\n").unwrap();
     assert_eq!(check().await.1["saves"]["conflicts"], 0);
     app.stop().await;
-}
-
-#[tokio::test]
-async fn transfer_copies_local_portraits_without_the_archive_and_keeps_their_date() {
-    let app = TestApp::start().await;
-    music(&app).await;
-    let root = app.music_dir();
-    let source = root.join("Solo/artist.jpg");
-    let archive = app.data_dir().join("deezer/artists/99.jpg");
-    fs::rename(&archive, &source).unwrap();
-    let bytes = fs::read(&source).unwrap();
-    let hash = melodico_scanner::covers::hash(&bytes);
-    sqlx::query("UPDATE artists SET image_ref=NULL")
-        .execute(app.db.write())
-        .await
-        .unwrap();
-    let photo = json!({"path":"artist.jpg","updatedAt":"2021-02-02T00:00:00Z","sha256":hash});
-    let doc = json!({"type":"album","format":"melodico","schemaVersion":2,"album":{},"artist":{"photo":photo}});
-    fs::write(root.join("Solo/melodico.json"), doc.to_string()).unwrap();
-    melodico_scanner::scan(&app.db, &app.events, &root)
-        .await
-        .unwrap();
-    let (_, admin) = app.user("ada", "admin").await;
-    assert_eq!(start(&app, &admin, all()).await, 200);
-    let status = wait(&app, &admin).await;
-    assert_eq!(status["state"], "done", "{status}");
-    assert_eq!(fs::read(root.join("Set/artist.jpg")).unwrap(), bytes);
-    let target =
-        melodico_core::collection::read_album(&fs::read(root.join("Set/melodico.json")).unwrap())
-            .unwrap();
-    assert_eq!(target["artist"]["photo"], photo);
-    let managed = sqlx::query_scalar::<_, String>(
-        "SELECT managed FROM artist_copies WHERE managed IS NOT NULL",
-    )
-    .fetch_all(app.db.read())
-    .await
-    .unwrap();
-    assert_eq!(managed, [hash]);
-    assert!(!archive.exists());
 }

@@ -1,7 +1,9 @@
 //! Inspect only known portraits and paths from the walk. The file stamp can
 //! avoid decoding an unchanged JPEG. Only a component date can select a winner.
 use crate::{
-    Scope, covers, portable,
+    Scope,
+    artists::shared,
+    covers, portable,
     progress::Observer,
     scan::{ScanError, blocking},
     sync,
@@ -27,17 +29,42 @@ struct Observation {
     withheld: bool,
 }
 
-fn inspect(root: &Path, album: &Observation) -> io::Result<(Option<String>, Option<String>)> {
+impl Observation {
+    fn picture_date(&self, hash: Option<&String>) -> Option<&String> {
+        // A date without a checksum can describe the initial image, but an
+        // external replacement must not inherit that date on a later scan.
+        self.date.as_ref().filter(|_| {
+            hash.is_some()
+                && match &self.expected {
+                    Some(expected) => Some(expected) == hash,
+                    None => {
+                        self.declared_date != self.date
+                            || (self.prior.is_some() && self.hash.as_ref() == hash)
+                    }
+                }
+        })
+    }
+}
+
+// Only a decodable picture can be served. Even invalid bytes identify
+// a distinct competing version for an ignored conflict.
+type Inspection = (Option<String>, Option<String>, Option<String>);
+fn inspect(
+    root: &Path,
+    path: &str,
+    known: Option<&String>,
+    hash: Option<&String>,
+) -> io::Result<Inspection> {
     use rustix::fs::{Mode, OFlags, openat};
-    let dir = portable::directory(root, Path::new(&album.path))?;
+    let dir = portable::directory(root, Path::new(path))?;
     let flags = OFlags::CLOEXEC | OFlags::PATH | OFlags::NOFOLLOW;
     let file: std::fs::File = match openat(&dir, "artist.jpg", flags, Mode::empty()) {
-        Err(rustix::io::Errno::NOENT) => return Ok((None, None)),
+        Err(rustix::io::Errno::NOENT) => return Ok((None, None, None)),
         result => result?.into(),
     };
     let m = file.metadata()?;
     if !m.is_file() || m.len() > covers::MAX_BYTES {
-        return Ok((None, None));
+        return Ok((None, None, None));
     }
     let stamp = format!(
         "{}:{}:{}:{}.{}:{}.{}",
@@ -49,20 +76,28 @@ fn inspect(root: &Path, album: &Observation) -> io::Result<(Option<String>, Opti
         m.ctime(),
         m.ctime_nsec()
     );
-    if album.stamp.as_ref() == Some(&stamp) {
-        return Ok((album.hash.clone(), Some(stamp)));
+    if known == Some(&stamp) {
+        return Ok((hash.cloned(), Some(stamp), None));
     }
-    let bytes = super::read(root, &album.path)?;
+    let bytes = super::read(root, path)?;
     let _permit = images::background_permit();
-    let hash = images::decode(&bytes).ok().map(|_| covers::hash(&bytes));
-    Ok((hash, Some(stamp)))
+    let raw = covers::hash(&bytes);
+    let hash = images::decode(&bytes).ok().map(|_| raw.clone());
+    Ok((hash, Some(stamp), Some(raw)))
 }
 
 pub(crate) async fn reconcile(db: &mut SqliteConnection, id: i64) -> sqlx::Result<()> {
     let copies = sqlx::query_as::<_, (String, Option<String>)>(
-        "SELECT c.photo_hash,c.photo_updated FROM artist_copies c JOIN albums a
+        "WITH central AS (
+            SELECT s.hash,CASE WHEN s.hash=p.photo_hash THEN p.photo_updated END AS updated
+              FROM shared_portraits s JOIN artist_profiles p USING(artist_id,uuid)
+              WHERE s.artist_id=?1 AND s.hash IS NOT NULL
+         )
+         SELECT hash,updated FROM central UNION ALL
+         SELECT c.photo_hash,c.photo_updated FROM artist_copies c JOIN albums a
             ON a.id=c.album_id AND c.artist_id=a.album_artist_id
-         WHERE c.artist_id=? AND c.photo_hash IS NOT NULL AND a.track_count>0",
+         WHERE c.artist_id=?1 AND c.photo_hash IS NOT NULL AND a.track_count>0
+           AND NOT EXISTS(SELECT 1 FROM central)",
     )
     .bind(id)
     .fetch_all(&mut *db)
@@ -111,6 +146,7 @@ pub(crate) async fn scan(
     observer: &dyn Observer,
 ) -> Result<(), ScanError> {
     let ids = scope.album_ids(db, |p| p.ends_with("/artist.jpg")).await?;
+    shared_photos(db, root, scope, ids.as_deref(), observer).await?;
     let albums = sqlx::query_as::<_, Observation>(
         "SELECT a.id AS album,a.album_artist_id AS artist,f.path,c.stamp,c.photo_hash AS hash,c.photo_updated AS prior,c.declared_date,
           CASE WHEN x.hash IS NULL AND json_extract(d.state,'$.issue') IS NULL AND json_extract(d.state,'$.file.artist.photo.path')='artist.jpg'
@@ -148,32 +184,23 @@ pub(crate) async fn scan(
         let dir = root.to_owned();
         let (album, result) = blocking(move || {
             let result = if album.blocked {
-                Ok((None, None))
+                Ok((None, None, None))
             } else {
-                inspect(&dir, &album)
+                inspect(&dir, &album.path, album.stamp.as_ref(), album.hash.as_ref())
             };
             (album, result)
         })
         .await?;
-        let Ok((hash, stamp)) = result else { continue };
+        let Ok((hash, stamp, _)) = result else {
+            continue;
+        };
         let withheld = hash.is_some() && hash == album.unassigned && hash != album.expected;
         let (hash, stamp) = if withheld {
             (None, None)
         } else {
             (hash, stamp)
         };
-        // A date without a checksum can describe the initial image, but an
-        // external replacement must not inherit that date on a later scan.
-        let date = album.date.as_ref().filter(|_| {
-            hash.is_some()
-                && match &album.expected {
-                    Some(expected) => Some(expected) == hash.as_ref(),
-                    None => {
-                        album.declared_date != album.date
-                            || (album.prior.is_some() && album.hash == hash)
-                    }
-                }
-        });
+        let date = album.picture_date(hash.as_ref());
         if album.withheld == withheld
             && album.stamp == stamp
             && album.hash == hash
@@ -204,6 +231,113 @@ pub(crate) async fn scan(
         .await?;
         if changed.rows_affected() > 0 {
             super::super::recover::invalidate(&mut tx, album.artist).await?;
+        }
+        tx.commit().await?;
+    }
+    Ok(())
+}
+
+#[derive(sqlx::FromRow)]
+struct Shared {
+    artist_id: i64,
+    uuid: String,
+    hash: Option<String>,
+    stamp: Option<String>,
+}
+
+/// The walk ignores hidden directories. Join only the UUIDs on disk and prior
+/// observations, so a library without portable portraits needs no album probes.
+async fn shared_photos(
+    db: &Db,
+    root: &Path,
+    scope: &Scope,
+    albums: Option<&str>,
+    observer: &dyn Observer,
+) -> Result<(), ScanError> {
+    let all = scope.contains(".melodico/artists");
+    let uuids = if all {
+        let dir = root.to_owned();
+        blocking(move || shared::directories(&dir))
+            .await?
+            .unwrap_or_default()
+    } else if let Scope::Partial(paths) = scope {
+        // A removed directory no longer appears in the listing. Resolve
+        // watcher paths against catalog UUIDs, never as filesystem input.
+        paths
+            .iter()
+            .filter_map(|path| {
+                let item = path.strip_prefix(".melodico/artists/")?;
+                Some(item.strip_suffix("/artist.jpg").unwrap_or(item).to_owned())
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let artists = sqlx::query_as::<_, Shared>(
+        "SELECT p.artist_id,p.uuid,s.hash,s.stamp
+         FROM artist_profiles p LEFT JOIN shared_portraits s USING(artist_id,uuid)
+         WHERE p.artist_id IN (
+            SELECT p.artist_id FROM json_each(?1) u CROSS JOIN artist_profiles p ON p.uuid=u.value
+            UNION ALL SELECT artist_id FROM shared_portraits WHERE ?3
+            UNION ALL SELECT a.album_artist_id FROM json_each(?2) j CROSS JOIN albums a ON a.id=j.value
+         ) AND EXISTS(SELECT 1 FROM albums WHERE album_artist_id=p.artist_id AND track_count>0)",
+    )
+    .bind(Json(uuids))
+    .bind(albums)
+    .bind(all)
+    .fetch_all(db.read())
+    .await?;
+    for photo in artists {
+        if observer.cancelled() {
+            break;
+        }
+        let _guard = shared::lock(photo.artist_id).await;
+        let root = root.to_owned();
+        let (photo, inspected) = blocking(move || {
+            let path = shared::folder(&photo.uuid);
+            let result = inspect(&root, &path, photo.stamp.as_ref(), photo.hash.as_ref());
+            (photo, result)
+        })
+        .await?;
+        let (hash, stamp, raw) = match inspected {
+            Ok(found) => found,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (None, None, None),
+            Err(_) => continue,
+        };
+        if photo.stamp == stamp && photo.hash == hash {
+            continue;
+        }
+        let mut tx = db.begin_write().await?;
+        sqlx::query(
+            "INSERT INTO shared_portraits(artist_id,uuid,hash,stamp,observed)
+             SELECT artist_id,uuid,?3,?4,?5 FROM artist_profiles WHERE artist_id=?1 AND uuid=?2
+             ON CONFLICT(artist_id) DO UPDATE SET hash=?3,stamp=?4,observed=?5,
+               managed=CASE WHEN managed=?3 OR ?3 IS NULL THEN managed END WHERE uuid=?2",
+        )
+        .bind(photo.artist_id)
+        .bind(&photo.uuid)
+        .bind(&hash)
+        .bind(stamp)
+        .bind(raw)
+        .execute(&mut *tx)
+        .await?;
+        if let Some(hash) = &hash {
+            // Identical bytes retire the outstanding change. A repair by
+            // another writer does not give us ownership of its file.
+            sqlx::query(
+                "UPDATE shared_portraits SET pending=0,conflict=0,failure=NULL,managed=iif(conflict,NULL,managed)
+                 WHERE artist_id=?1 AND uuid=?2 AND (pending OR conflict)
+                   AND EXISTS(SELECT 1 FROM artist_profiles p JOIN artists r ON r.id=p.artist_id
+                              WHERE p.artist_id=?1 AND p.photo_hash=?3 AND p.photo_ref=r.image_ref)",
+            )
+            .bind(photo.artist_id)
+            .bind(&photo.uuid)
+            .bind(hash)
+            .execute(&mut *tx)
+            .await?;
+        }
+        if photo.hash != hash {
+            super::super::recover::invalidate(&mut tx, photo.artist_id).await?;
         }
         tx.commit().await?;
     }

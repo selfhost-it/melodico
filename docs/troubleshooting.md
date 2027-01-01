@@ -32,6 +32,41 @@ remove setup codes, paths, addresses and any other private information.
 | New files do not show up | The file watcher sees local changes within seconds; on a network share (NFS, SMB) it sees nothing from other machines, so the nightly scan or **Scan now** finds them. Past the Linux limit of watched folders, the log says so and gives the `sysctl` to raise it ([scan.md](scan.md#file-watcher)) |
 | `transcoding is off: tracks play as their original files` | ffmpeg or ffprobe is missing, or ffmpeg lacks the encoders `libmp3lame` and `libopus`. Install a full ffmpeg, or set `ffmpeg_path` and `ffprobe_path`. The NixOS module brings its own |
 
+### Cannot copy `melodico.json`
+
+On a Unix filesystem, melodico publishes a new album or audiobook document with mode
+`0644`. Anyone who can reach the file can read its metadata, relative filenames and
+fingerprints, subject to access control lists (ACLs) and share rules. Only the owner
+gets write permission. The service keeps its private `0077` mask for internal data.
+
+Earlier versions could leave these documents at `0600`. An update cannot distinguish
+an older generated file from one you deliberately made private. Replacing a document
+therefore keeps narrower read permissions. A scan does not repair old permissions.
+
+1. Check the path as the account that copies the collection. Run
+   `namei -l -- "/srv/music/Example/melodico.json"` with your own path. The account
+   needs search permission (`x`) on every directory, read permission to list a folder
+   and read permission on the file. Check share rules, user and group mappings, and
+   `getfacl` where available. A directory's default POSIX ACL can restrict a new
+   document below `0644`. For an extended POSIX ACL, the group bits show the ACL
+   mask. They do not prove that the owning group can read the file. If replacement
+   would change an extended ACL or its owner or group, melodico leaves the original
+   file in place. Check the ACLs of the file and its parent directory before retrying.
+   If the replacement would belong to a different group and the group and others
+   have different read permissions, melodico limits reading to the owner. A group
+   change during the save can also cause a conflict. Check the owning group and
+   the directory's group inheritance before trying again. The service becomes the
+   owner of a new file. If the owner would lack read access (for example, mode
+   `0044`), melodico refuses to publish the document. Check the original owner's
+   access policy before making any change.
+2. As the file owner, verify that this is a generated, regular file with one link in
+   a trusted folder. If it has no custom ACL and you want all folder readers to read
+   it, run `chmod go+r -- "/srv/music/Example/melodico.json"` on that file alone.
+   For a shared group only, check the owning group and use `g+r` instead. Leave
+   private files, audio, directories and the service mask unchanged.
+3. Retry the copy as the intended reader. If an ACL or network share controls access,
+   ask its administrator to check the effective permissions and inheritance.
+
 ## Browser and network
 
 | What you see | What to do |

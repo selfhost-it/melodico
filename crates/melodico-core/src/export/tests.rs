@@ -29,6 +29,8 @@ const NOT_USER_DATA: &[&str] = &[
     "folders",
     "artists",
     "artist_profiles", // Shared artist metadata and synchronization state.
+    "shared_profiles",
+    "shared_portraits",
     "artist_updates",
     "artist_copies",
     "artist_refresh",

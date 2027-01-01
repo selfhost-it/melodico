@@ -122,6 +122,9 @@ impl CollectionHistory {
                 FROM sync_issues WHERE resolved_at IS NULL
             ), normalized AS (
                 SELECT library,detected_at,CASE
+                    WHEN slot GLOB 'shared_profile:*' THEN 'artist_metadata:'||substr(slot,16)
+                    WHEN slot GLOB 'shared_photo:*' THEN 'artist_photos:'||substr(slot,14)
+                    WHEN slot GLOB 'legacy_artist:*' THEN 'legacy-profile:'||substr(slot,15)
                     WHEN slot GLOB 'artist_photo:*' THEN 'portrait:'||substr(slot,14)
                     WHEN slot GLOB 'transfer:*:*:*' THEN
                         CASE WHEN substr(transfer,instr(transfer,':')+1) GLOB 'portrait:*'
@@ -145,8 +148,8 @@ impl CollectionHistory {
         let now = jiff::Timestamp::now().as_second();
         for (books, slot, conflict, detected) in rows {
             let item = match slot.split_once(':').map(|(kind, _)| kind) {
-                Some("metadata") => 0,
-                Some("cover" | "portrait") => 1,
+                Some("metadata" | "artist_metadata" | "legacy-profile") => 0,
+                Some("cover" | "portrait" | "artist_photos") => 1,
                 Some("lyrics") => 2,
                 _ => 3,
             };

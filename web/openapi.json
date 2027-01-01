@@ -14209,9 +14209,17 @@
         "required": [
           "metadata",
           "covers",
-          "lyrics"
+          "lyrics",
+          "artist_metadata",
+          "artist_photos"
         ],
         "properties": {
+          "artist_metadata": {
+            "$ref": "#/components/schemas/StorageDestination"
+          },
+          "artist_photos": {
+            "$ref": "#/components/schemas/StorageDestination"
+          },
           "covers": {
             "$ref": "#/components/schemas/StorageDestination"
           },
@@ -14227,6 +14235,12 @@
       "MusicStorageChange": {
         "type": "object",
         "properties": {
+          "artist_metadata": {
+            "$ref": "#/components/schemas/StorageDestination"
+          },
+          "artist_photos": {
+            "$ref": "#/components/schemas/StorageDestination"
+          },
           "covers": {
             "$ref": "#/components/schemas/StorageDestination"
           },
@@ -17675,6 +17689,8 @@
           "music_metadata",
           "music_covers",
           "music_lyrics",
+          "artist_metadata",
+          "artist_photos",
           "audiobook_metadata",
           "audiobook_covers"
         ]

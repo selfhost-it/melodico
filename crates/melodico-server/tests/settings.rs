@@ -39,7 +39,10 @@ fn defaults() -> Value {
         "openlibrary":{"enabled":true},
         "lyrics": { "mode": "automatic" },
         "storage": {
-            "music": {"metadata":"data","covers":"data","lyrics":"data"},
+            "music": {
+                "metadata":"data","covers":"data","lyrics":"data",
+                "artist_metadata":"data","artist_photos":"data"
+            },
             "audiobooks":{"metadata":"data","covers":"data"}
         },
         "radio": { "weekday": "sunday", "time": "05:00" },

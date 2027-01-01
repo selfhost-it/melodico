@@ -109,8 +109,8 @@ async fn tag_and_partial_album_identifiers_separate_portraits_and_profile_update
         settings::save(
             &lib.db,
             &[
-                Category::MusicMetadata.setting(Destination::Album),
-                Category::MusicCovers.setting(Destination::Album),
+                Category::ArtistMetadata.setting(Destination::Album),
+                Category::ArtistPhotos.setting(Destination::Album),
             ],
         )
         .await
@@ -128,9 +128,9 @@ async fn tag_and_partial_album_identifiers_separate_portraits_and_profile_update
             .unwrap();
         tx.commit().await.unwrap();
         assert_eq!(
-            lib.count("SELECT count(*) FROM artist_updates WHERE portrait AND metadata")
+            lib.count("SELECT count(*) FROM shared_profiles p JOIN shared_portraits s USING(artist_id,uuid) WHERE s.pending AND p.pending")
                 .await,
-            2
+            1
         );
         artists::propagate(&lib.db, &lib.root, None, Some(id), || false)
             .await

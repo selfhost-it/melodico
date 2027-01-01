@@ -10,9 +10,13 @@ async fn scan_a_read_only_copy_on_an_empty_server_including_cached_lyrics() {
     assert_eq!(wait(&source, &admin).await["written"], 5);
     let app = TestApp::start().await;
     let root = app.music_dir();
+    let directory = shared(&source).await;
+    let photo = format!("{directory}/artist.jpg");
+    let profile = format!("{directory}/artist.json");
     let files = [
         "Set/melodico.json",
-        "Set/artist.jpg",
+        &photo,
+        &profile,
         "Set/CD1/01.flac",
         "Set/CD2/01.flac",
         "Set/CD1/01.txt",
@@ -23,7 +27,15 @@ async fn scan_a_read_only_copy_on_an_empty_server_including_cached_lyrics() {
         fs::copy(source.music_dir().join(name), &target).unwrap();
         fs::set_permissions(&target, fs::Permissions::from_mode(0o444)).unwrap();
     }
-    let folders = ["Set/CD1", "Set/CD2", "Set", ""];
+    let folders = [
+        "Set/CD1",
+        "Set/CD2",
+        "Set",
+        &directory,
+        ".melodico/artists",
+        ".melodico",
+        "",
+    ];
     for folder in folders {
         fs::set_permissions(root.join(folder), fs::Permissions::from_mode(0o555)).unwrap();
     }
@@ -36,6 +48,16 @@ async fn scan_a_read_only_copy_on_an_empty_server_including_cached_lyrics() {
         .await
         .unwrap();
     assert_eq!(tracks.len(), 2);
+    let expected = melodico_scanner::covers::hash(&fs::read(root.join(&photo)).unwrap());
+    let recovered: String = sqlx::query_scalar(
+        "SELECT r.image_ref FROM artists r JOIN albums a ON a.album_artist_id=r.id",
+    )
+    .fetch_one(app.db.read())
+    .await
+    .unwrap();
+    assert_eq!(recovered, format!("local-{expected}"));
+    assert_eq!(shared(&app).await, directory);
+    assert!(!root.join("Set/artist.jpg").exists());
     let get = |id| format!("/api/tracks/{id}/lyrics");
     let (status, lyrics) = send_json(&app, &client, Method::GET, &get(tracks[0]), None).await;
     assert_eq!(status, 200, "{lyrics}");
@@ -107,10 +129,13 @@ async fn later_exports_do_not_replace_the_categories_of_an_earlier_retry() {
     assert_eq!(wait(&app, &admin).await["failed"], 2);
     fs::rename(root.join("Away"), root.join("Set")).unwrap();
     assert_eq!(
-        start(&app, &admin, json!({"music":{"covers":"album"}})).await,
+        start(&app, &admin, json!({"music":{"artist_photos":"album"}})).await,
         200
     );
-    assert_eq!(wait(&app, &admin).await["written"], 2);
+    assert_eq!(wait(&app, &admin).await["written"], 1);
+    let directory = root.join(shared(&app).await);
+    assert!(directory.join("artist.jpg").exists());
+    assert!(!directory.join("artist.json").exists());
     melodico_scanner::transfer::retry(&app.db, &root, app.data_dir(), || false)
         .await
         .unwrap();
@@ -123,7 +148,7 @@ async fn later_exports_do_not_replace_the_categories_of_an_earlier_retry() {
 }
 
 #[tokio::test]
-async fn the_plan_excludes_missing_artwork_and_recognizes_embedded_lyrics() {
+async fn the_plan_skips_a_missing_portrait_and_recognizes_embedded_lyrics() {
     let app = TestApp::start().await;
     music(&app).await;
     let (_, admin) = app.user("ada", "admin").await;
@@ -131,11 +156,18 @@ async fn the_plan_excludes_missing_artwork_and_recognizes_embedded_lyrics() {
     sqlx::query("UPDATE tracks SET file_tags=json_set(file_tags,'$.embedded_lyrics','plain') WHERE path='Solo/01.flac'")
         .execute(app.db.write()).await.unwrap();
     let (_, report) = send_json(&app, &admin, Method::POST, PREVIEW, Some(all())).await;
-    assert_eq!(report[1]["counts"]["missing"], 2);
-    assert_eq!(report[2]["counts"]["missing"], 0);
+    assert_eq!(counts(&report, "artist_photos")["missing"], 1);
+    assert_eq!(counts(&report, "music_lyrics")["missing"], 0);
     assert_eq!(start(&app, &admin, all()).await, 200);
     let status = wait(&app, &admin).await;
-    assert_eq!(status["total"], 3, "{status}");
+    assert_eq!(status["written"], 4, "{status}");
+    assert_eq!(status["kept"], 1);
+    assert!(
+        !app.music_dir()
+            .join(shared(&app).await)
+            .join("artist.jpg")
+            .exists()
+    );
     assert_eq!(status["failed"], 0);
     app.stop().await;
 }
@@ -215,5 +247,95 @@ async fn writing_a_transcript_counts_even_when_the_new_document_is_still_waiting
     assert_eq!(result["retried"]["done"], 1, "{result}");
     assert!(!path.join("melodico.json").exists());
     assert_eq!(result["retried"]["pending"], 1, "{result}");
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn transfer_copies_local_portraits_without_the_archive_and_keeps_their_date() {
+    let app = TestApp::start().await;
+    music(&app).await;
+    let root = app.music_dir();
+    let source = root.join("Solo/artist.jpg");
+    let archive = app.data_dir().join("deezer/artists/99.jpg");
+    fs::rename(&archive, &source).unwrap();
+    let bytes = fs::read(&source).unwrap();
+    let hash = melodico_scanner::covers::hash(&bytes);
+    sqlx::query("UPDATE artists SET image_ref=NULL")
+        .execute(app.db.write())
+        .await
+        .unwrap();
+    let photo = json!({"path":"artist.jpg","updatedAt":"2021-02-02T00:00:00Z","sha256":hash});
+    let doc = json!({"type":"album","format":"melodico","schemaVersion":2,"album":{},"artist":{"photo":photo}});
+    fs::write(root.join("Solo/melodico.json"), doc.to_string()).unwrap();
+    melodico_scanner::scan(&app.db, &app.events, &root)
+        .await
+        .unwrap();
+    let (_, admin) = app.user("ada", "admin").await;
+    assert_eq!(start(&app, &admin, all()).await, 200);
+    let status = wait(&app, &admin).await;
+    assert_eq!(status["state"], "done", "{status}");
+    let central = root.join(shared(&app).await).join("artist.jpg");
+    assert_eq!(fs::read(central).unwrap(), bytes);
+    assert_eq!(fs::read(&source).unwrap(), bytes);
+    assert!(!root.join("Set/artist.jpg").exists());
+    let target =
+        melodico_core::collection::read_album(&fs::read(root.join("Set/melodico.json")).unwrap())
+            .unwrap();
+    assert!(target["artist"]["photo"].is_null());
+    let date: String =
+        sqlx::query_scalar("SELECT photo_updated FROM artist_profiles WHERE photo_hash=?")
+            .bind(&hash)
+            .fetch_one(app.db.read())
+            .await
+            .unwrap();
+    assert_eq!(photo["updatedAt"], date);
+    let managed = sqlx::query_scalar::<_, String>(
+        "SELECT managed FROM shared_portraits WHERE managed IS NOT NULL",
+    )
+    .fetch_all(app.db.read())
+    .await
+    .unwrap();
+    assert_eq!(managed, [hash]);
+    assert!(!archive.exists());
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn retry_preserves_a_personal_portrait_and_recognizes_a_manual_repair() {
+    let app = TestApp::start().await;
+    music(&app).await;
+    let (_, admin) = app.user("ada", "admin").await;
+    let folder = app.music_dir().join(shared(&app).await);
+    fs::create_dir_all(&folder).unwrap();
+    let portrait = folder.join("artist.jpg");
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+    let body = json!({"music":{"artist_photos":"album"}});
+    assert_eq!(start(&app, &admin, body).await, 200);
+    let status = wait(&app, &admin).await;
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(status["failed"], 1, "{status}");
+    fs::write(&portrait, "Personal portrait").unwrap();
+    let check = || {
+        send_json(
+            &app,
+            &admin,
+            Method::POST,
+            "/api/admin/library/access/music",
+            Some(json!({"action":"recheck"})),
+        )
+    };
+    let (status, report) = check().await;
+    assert_eq!(status, 200, "{report}");
+    assert_eq!(report["saves"]["pending"], 0);
+    assert_eq!(report["saves"]["conflicts"], 1);
+    assert_eq!(fs::read_to_string(&portrait).unwrap(), "Personal portrait");
+    fs::remove_file(&portrait).unwrap();
+    assert_eq!(check().await.1["saves"]["conflicts"], 1);
+    assert!(!portrait.exists());
+    fs::copy(app.data_dir().join("deezer/artists/99.jpg"), &portrait).unwrap();
+    let stamp = fs::metadata(&portrait).unwrap().modified().unwrap();
+    assert_eq!(check().await.1["saves"]["conflicts"], 0);
+    assert_eq!(fs::metadata(&portrait).unwrap().modified().unwrap(), stamp);
+    assert!(!folder.join("artist.json").exists());
     app.stop().await;
 }

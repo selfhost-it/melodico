@@ -40,6 +40,12 @@ pub(super) struct MusicStorageChange {
     #[serde(default, deserialize_with = "present")]
     #[schema(nullable = false)]
     lyrics: Option<Destination>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(nullable = false)]
+    artist_metadata: Option<Destination>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(nullable = false)]
+    artist_photos: Option<Destination>,
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -65,12 +71,18 @@ impl StorageChange {
             if state.music_dir.is_none() {
                 return Err("storage.music: music folder is not configured");
             }
-            if music.metadata.is_none() && music.covers.is_none() && music.lyrics.is_none() {
+            for (category, choice) in [
+                (Category::MusicMetadata, music.metadata),
+                (Category::MusicCovers, music.covers),
+                (Category::MusicLyrics, music.lyrics),
+                (Category::ArtistMetadata, music.artist_metadata),
+                (Category::ArtistPhotos, music.artist_photos),
+            ] {
+                rows.extend(choice.map(|v| category.setting(v)));
+            }
+            if rows.is_empty() {
                 return Err("storage.music: choose at least one category");
             }
-            rows.extend(music.metadata.map(|v| Category::MusicMetadata.setting(v)));
-            rows.extend(music.covers.map(|v| Category::MusicCovers.setting(v)));
-            rows.extend(music.lyrics.map(|v| Category::MusicLyrics.setting(v)));
         }
         if let Some(books) = &self.audiobooks {
             if state.audiobooks_dir.is_none() {
