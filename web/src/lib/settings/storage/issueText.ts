@@ -104,7 +104,42 @@ export function describe(item: SyncIssue, local: boolean): Description {
         };
       return { heading: m.sync_conflict_title(), text: m.sync_conflict_text(), location: both };
     case 'lyrics_ambiguous':
+      return {
+        heading: m.recordings_lyrics(),
+        text: m.recordings_lyrics_hint(),
+        location: waiting
+      };
     case 'ambiguous':
+      if (decision(item) === 'recordings' && item.tracks) {
+        return {
+          heading:
+            item.tracks === 1
+              ? m.recordings_one()
+              : m.recordings_many({ count: formatNumber(item.tracks) }),
+          text: m.recordings_hint(),
+          location: waiting
+        };
+      }
+      if (item.library === 'music') {
+        if (detail === 'artist_identity')
+          return {
+            heading: m.recordings_profile(),
+            text: m.sync_artist_profile_hint(),
+            location: waiting
+          };
+        if (detail === 'export_changed')
+          return {
+            heading: m.recordings_export(),
+            text: m.recordings_export_hint(),
+            location: waiting
+          };
+        if (detail === 'unmatched_paths')
+          return {
+            heading: m.recordings_paths(),
+            text: m.sync_ambiguous_hint(),
+            location: waiting
+          };
+      }
       return {
         heading: m.sync_ambiguous(),
         text:
@@ -179,6 +214,13 @@ export function describe(item: SyncIssue, local: boolean): Description {
 
 export function decision(item: SyncIssue) {
   if (item.work_id != null) {
+    if (
+      item.library === 'music' &&
+      item.kind === 'ambiguous' &&
+      item.category === 'metadata' &&
+      item.tracks
+    )
+      return 'recordings';
     if (item.library === 'music' && item.kind === 'edition') return 'edition';
     if (['conflict', 'changed', 'missing'].includes(item.kind)) return 'album';
   }

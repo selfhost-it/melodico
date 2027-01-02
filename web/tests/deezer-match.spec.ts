@@ -10,6 +10,7 @@ test.use({ locale: 'it-IT', expectedErrors: [/status of 404/] });
 /** The panel at step 3 for the first result, reached from the keyboard. */
 async function match(page: Page): Promise<Locator> {
   const panel = await compare(page);
+  await expect(panel.getByRole('button', { name: 'Continua: abbina i brani' })).toBeEnabled();
   await panel.getByRole('button', { name: 'Continua: abbina i brani' }).focus();
   await page.keyboard.press('Enter');
   await expect(panel.getByRole('listitem').filter({ hasText: 'Abbina i brani' })).toHaveAttribute(
@@ -110,8 +111,10 @@ test('the files match by themselves, and the user changes the matches by keyboar
   await panel.getByRole('button', { name: 'Indietro' }).focus();
   await page.keyboard.press('Enter');
   await expect(panel.getByRole('button', { name: 'Sostituisci con Deezer' })).toBeFocused();
+  await expect(panel.getByRole('button', { name: 'Continua: abbina i brani' })).toBeEnabled();
   await panel.getByRole('button', { name: 'Continua: abbina i brani' }).focus();
   await page.keyboard.press('Enter');
+  await expect(anyway).toBeEnabled();
   await anyway.focus();
   await page.keyboard.press('Enter');
   await expect(panel).toBeHidden();

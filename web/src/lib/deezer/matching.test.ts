@@ -20,6 +20,7 @@ const file = (
 const track = (id: number) => ({ id, title: `T${id}`, duration: 200, disc: 1, position: id });
 
 const matching: Matching = {
+  revision: 'v1',
   deezer_album_id: 7,
   files: [file(1, 11, 'same_title'), file(2, 12, 'duration_twin'), file(3, null, 'none')],
   tracks: [track(11), track(12), track(13)]

@@ -5,6 +5,7 @@ use crate::{covers, portable, sync};
 use melodico_core::{
     config::media::Reason,
     db::Db,
+    library::lyrics::RECORDINGS,
     settings::storage::{Category, Destination},
 };
 use serde_json::json;
@@ -30,20 +31,27 @@ struct Copy {
 
 impl Copy {
     async fn get(db: &Db, id: i64) -> sqlx::Result<Option<Self>> {
-        sqlx::query_as(
-            "SELECT t.id AS track, t.album_id AS album,t.path,t.fingerprint,
+        static COPY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+            format!(
+                "{RECORDINGS}
+             SELECT t.id AS track, t.album_id AS album,t.path,t.fingerprint,
                     coalesce(l.duration_ms,t.duration_ms) AS duration_ms, l.body,
                     CASE WHEN l.replace_confirmed THEN l.baseline END AS baseline,
                     coalesce(l.updated_at,strftime('%Y-%m-%dT%H:%M:%fZ','now')) AS updated_at,
                     l.origin, l.pending
-             FROM tracks t JOIN track_lyrics l ON l.track_id=t.id AND l.fingerprint=t.fingerprint
-             WHERE t.id=? AND t.missing_since IS NULL AND l.retry_at IS NULL
+             FROM selected s JOIN tracks t ON t.id=s.id
+             JOIN track_lyrics l ON l.track_id=t.id AND l.fingerprint=t.fingerprint
+             WHERE NOT s.disputed AND l.retry_at IS NULL
                 AND (l.pending=0 OR t.path=l.audio_path)
-                AND NOT EXISTS (SELECT 1 FROM lyrics_ambiguous a WHERE a.id=t.id)",
-        )
-        .bind(id)
-        .fetch_optional(db.read())
-        .await
+                AND NOT EXISTS (SELECT 1 FROM lyrics_ambiguous a WHERE a.id=t.id)"
+            )
+        });
+        sqlx::query_as(COPY.as_str())
+            .bind(id)
+            .bind(id)
+            .bind(1)
+            .fetch_optional(db.read())
+            .await
     }
 
     fn lines(&self) -> sqlx::Result<Option<Vec<Line>>> {

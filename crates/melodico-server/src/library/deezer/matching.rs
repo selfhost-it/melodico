@@ -6,7 +6,7 @@ use std::path::Path as FilePath;
 
 use axum::Json;
 use axum::extract::{Path, State};
-use melodico_core::library::albums::{self, AlbumFile};
+use melodico_core::library::albums::AlbumFile;
 use melodico_providers::deezer::matching::{self, File, Method};
 use serde::{Deserialize, Serialize};
 
@@ -55,6 +55,8 @@ pub(crate) struct DeezerTrack {
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 #[schema(as = DeezerMatching)]
 pub(crate) struct Matching {
+    /// Opaque revision of the album files and the selected Deezer edition.
+    revision: String,
     deezer_album_id: u64,
     /// The files of the album, in the order of its page.
     files: Vec<FileMatch>,
@@ -72,7 +74,8 @@ pub(crate) struct Matching {
     tag = "library",
     params(("id" = i64, Path)),
     request_body = MatchRequest,
-    responses((status = 200, description = "OK", body = Matching))
+    responses((status = 200, description = "OK", body = Matching),
+              (status = 409, description = "Resolve the album metadata conflict first"))
 )]
 pub(crate) async fn matches(
     _user: CurrentUser,
@@ -80,7 +83,8 @@ pub(crate) async fn matches(
     Path(id): Path<i64>,
     Json(request): Json<MatchRequest>,
 ) -> Result<Json<Matching>, ApiError> {
-    let files = albums::files(&state.db, id).await?;
+    let comparison = super::comparison(&state, id, request.deezer_album_id).await?;
+    let files = comparison.files;
     let (_, tracks) = state
         .deezer
         .album(request.deezer_album_id)
@@ -89,6 +93,7 @@ pub(crate) async fn matches(
     let local: Vec<File> = files.iter().map(file).collect();
     let found = matching::matches(&local, &tracks);
     Ok(Json(Matching {
+        revision: comparison.revision,
         deezer_album_id: request.deezer_album_id,
         files: files
             .into_iter()

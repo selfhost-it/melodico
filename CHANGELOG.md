@@ -3,6 +3,25 @@
 Every release of melodico: what changed for the people who install and use it. Versions follow
 [SemVer](https://semver.org).
 
+## [0.1.0-rc.24] - 2027-01-02
+
+### Reviewing changed music files
+
+- After upgrading, scan your music library to revisit uncertain matches.
+  Repeated checks now keep conflicting recordings apart and preserve local
+  corrections while you decide which files match.
+- In **Settings → Library management → Sync problems**, choose **Review tracks**
+  to compare saved data with the current files. Listen to a track, confirm
+  matching groups with exceptions or leave individual choices for later.
+  The audio files stay untouched.
+- When a sync problem blocks a Deezer import or restore, the dialog takes
+  you to the affected album in Settings. For imports, check the refreshed
+  comparison before saving. To undo an import, return to the album and
+  choose the undo command again.
+- REST clients importing Deezer metadata must now send the `revision`
+  returned by preview and track matching. If either revision changes,
+  refresh the comparison and confirm the new matches before importing.
+
 ## [0.1.0-rc.23] - 2027-01-01
 
 ### Artist profiles and photos

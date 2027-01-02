@@ -6,6 +6,7 @@ use axum::http::Method;
 use melodico_core::access::{Library, Permission};
 
 use super::{Route, route};
+use crate::admin::recordings;
 use crate::auth::{Requirement, contribute_in, require_in, require_library};
 use crate::library::lyrics::replace::{confirm, preview};
 use crate::library::{
@@ -20,8 +21,11 @@ pub(super) fn routes() -> Vec<Route> {
     let listen = require_library(Library::Music);
     let save = require_in(Permission::DownloadOriginals, Library::Music);
     let edit = Requirement::AdminIn(Library::Music);
+    let recordings = "/admin/library/albums/{id}/recordings";
     let mut routes = vec![
         route(M::GET, "/library/summary", listen, albums::summary),
+        route(M::GET, recordings, edit, recordings::review),
+        route(M::POST, recordings, edit, recordings::apply),
         route(M::GET, "/albums", listen, albums::list),
         route(M::GET, "/albums/{id}", listen, albums::show),
         route(

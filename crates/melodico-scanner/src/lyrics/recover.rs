@@ -276,9 +276,10 @@ async fn recover(
             .flatten()
             .filter_map(|t| Some((folder.join(t["path"].as_str()?), t["durationMs"].as_i64()?)))
             .collect();
+        let disputed = state.disputed_lyrics();
         tracks
             .iter()
-            .filter(|t| scope.contains(&t.path))
+            .filter(|t| scope.contains(&t.path) && !disputed.contains(&t.id))
             .filter_map(|t| {
                 let path = Path::new(&t.path);
                 let doc = documents.get(&t.id).copied().unwrap_or(&Value::Null);

@@ -147,6 +147,19 @@ After a tag edit changes a fingerprint, the scanner remembers the original finge
 if the sampled audio matches and the track's release identifier stays the same. Each
 further fingerprint change requires another sample check.
 
+A unique replacement can also match a previously accepted correction in the album
+document, for example when an editor writes a corrected title to the audio tags.
+The scanner checks the same artist, album, position and duration rules as for a
+replacement by original tags. Conflicting MusicBrainz recording identifiers prevent
+reuse even if a title and position agree.
+
+When identity remains uncertain, the catalog keeps the previous corrections apart
+from the new recording. Rechecking an unchanged file still compares it with the
+last trusted recording. It cannot establish a match merely by seeing the replacement
+twice. If the original returns, its corrections can be restored. An upgrade rechecks
+existing ambiguous documents on the next scan. It cannot recreate corrections that
+are absent from both the album document and the saved database state.
+
 Document changes do not require an audio change. The walk records the document names
 it sees. A partial scan checks only affected folders, including the parent album for a
 disc. The watcher queues the album even for a removed document and skips temporary

@@ -1,4 +1,4 @@
-{"rest_paths": 159, "extra": ["unmatched", "/healthz", "/rest/{method}", "/rest/stream", "/rest/stream.view", "/rest/download", "/rest/download.view", "/rest/radio/{key}/{station}"],
+{"rest_paths": 160, "extra": ["unmatched", "/healthz", "/rest/{method}", "/rest/stream", "/rest/stream.view", "/rest/download", "/rest/download.view", "/rest/radio/{key}/{station}"],
  "families": {
     "melodico_http_requests": {"kind": "counter", "unit": null, "labels": {"method": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "other"], "route": ["@route"], "status": ["@status"]}, "bounds": []},
     "melodico_http_request_duration_seconds": {"kind": "histogram", "unit": "seconds", "labels": {"method": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "other"], "route": ["@route"]}, "bounds": [0.001, 0.002, 0.004, 0.008, 0.016, 0.032, 0.064, 0.128, 0.256, 0.512, 1.024, 2.048, 4.096, 8.192, 16.384]},

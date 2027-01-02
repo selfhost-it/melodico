@@ -271,6 +271,12 @@ has a server-issued ID. Send `ignore`, `refresh` or `edition` as the `action` in
 `POST /api/admin/library/issues/{id}`. An outdated decision returns 409. Reload the
 list and review the current problem before deciding again.
 
+The [Deezer dialog](deezer.md#when-an-album-needs-a-decision) opens a filtered view of
+**Sync problems**. `GET /api/admin/library/issues?album_id={id}` replaces the state filter
+and scopes both the rows and the counts to that album's open and ignored decisions that
+block metadata changes. It returns an empty list and zero counts without Music access.
+Choose **All sync problems** to return to the full list.
+
 ## Recovering an album edit
 
 The same steps apply to audiobook metadata. An administrator with Audiobooks access uses

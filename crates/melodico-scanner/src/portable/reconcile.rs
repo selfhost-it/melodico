@@ -4,12 +4,12 @@
 use super::{
     Document, State,
     catalog::overlay,
-    matching::{associate_catalog, same_recording, tracks},
+    matching::{associate_catalog, tracks},
     retag::Verified,
 };
 use melodico_core::collection::Error;
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 struct Component<'a> {
     path: String,
@@ -138,42 +138,6 @@ impl Merge<'_> {
     }
 }
 
-fn lookup(
-    old: &State,
-    fresh: &State,
-    file: &Value,
-    verified: &Verified,
-) -> (Vec<Option<usize>>, Vec<Option<usize>>) {
-    let ids: HashMap<_, _> = old.ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
-    let mut paths = HashMap::new();
-    for (i, t) in tracks(file).iter().enumerate() {
-        if let Some(path) = t["path"].as_str() {
-            paths.insert(path, i);
-        }
-    }
-    let previous: Vec<_> = fresh.ids.iter().map(|id| ids.get(id).copied()).collect();
-    let known = previous
-        .iter()
-        .enumerate()
-        .map(|(i, index)| {
-            let j = (*index)?;
-            if !same_recording(old, j, fresh, i, verified) {
-                return None;
-            }
-            let source = old
-                .bindings
-                .get(j)
-                .copied()
-                .flatten()
-                .and_then(|k| old.file["tracks"].get(k))
-                .unwrap_or(&old.visible["tracks"][j]);
-            let k = *paths.get(source["path"].as_str()?)?;
-            (source["fingerprint"] == file["tracks"][k]["fingerprint"]).then_some(k)
-        })
-        .collect();
-    (previous, known)
-}
-
 fn entry(doc: &Value, i: Option<usize>) -> &Value {
     i.map_or(&Value::Null, |i| &doc["tracks"][i])
 }
@@ -229,8 +193,28 @@ fn shared(old: &State, next: &mut State) {
     }
 }
 
+fn hold_edition(old: &State, next: &mut State, previous: &[Option<usize>], accepted: &[bool]) {
+    next.issue.get_or_insert_with(|| "edition".into());
+    next.visible = next.tags.clone();
+    next.local["album"] = old.local["album"].clone();
+    next.fallback["album"] = old.fallback["album"].clone();
+    for (i, j) in previous.iter().copied().enumerate() {
+        if let Some(k) = j
+            && !accepted[i]
+        {
+            next.hold(old, k);
+        } else if j.is_some() {
+            next.local["tracks"][i] = entry(&old.local, j).clone();
+            next.fallback["tracks"][i] = entry(&old.fallback, j).clone();
+        }
+    }
+}
+
 fn merge(old: &State, next: &mut State, verified: &Verified) {
-    let (previous, known) = lookup(old, next, &next.file, verified);
+    let concurrent = old.pending && old.file != next.file;
+    let trusted = super::protection::trusted(old, next);
+    let (previous, known, accepted) = super::lookup::lookup(&trusted, next, old, verified);
+    let old = trusted.as_ref();
     next.verified_originals = super::retag::originals(old, next, &previous, &known, verified);
     if let Some(signature) = &old.approved_edition
         && next.edition_signature() == *signature
@@ -240,16 +224,7 @@ fn merge(old: &State, next: &mut State, verified: &Verified) {
     let links = associate_catalog(&next.file, &next.tags, &known, Some(next));
     next.bindings = links.tracks;
     if links.edition {
-        next.issue.get_or_insert_with(|| "edition".into());
-        next.visible = next.tags.clone();
-        next.local["album"] = old.local["album"].clone();
-        next.fallback["album"] = old.fallback["album"].clone();
-        for (i, j) in previous.into_iter().enumerate() {
-            if j.is_some() {
-                next.local["tracks"][i] = entry(&old.local, j).clone();
-                next.fallback["tracks"][i] = entry(&old.fallback, j).clone();
-            }
-        }
+        hold_edition(old, next, &previous, &accepted);
         return;
     }
     if links.ambiguous && next.issue.is_none() {
@@ -257,7 +232,7 @@ fn merge(old: &State, next: &mut State, verified: &Verified) {
     }
     let mut merge = Merge {
         previous: old,
-        concurrent: old.pending && old.file != next.file,
+        concurrent,
         changed: false,
         conflicts: Vec::new(),
         alternatives: std::collections::BTreeMap::new(),
@@ -276,17 +251,33 @@ fn merge(old: &State, next: &mut State, verified: &Verified) {
         local: &next.local["album"],
     });
     shared(old, next);
+    let unbound = old.unbound();
     for (i, j) in previous.into_iter().enumerate() {
         let index = next.bindings[i];
         let incoming = entry(&next.file, index);
         let tags = &next.tags["tracks"][i];
-        let mut j = j;
-        if j.is_some_and(|k| !same_recording(old, k, next, i, verified)) {
+        if unbound.contains(&next.ids[i])
+            && !incoming.is_null()
+            && tags["musicBrainzRecording"]["value"].is_string()
+            && !incoming["musicBrainzRecording"]["value"].is_string()
+        {
+            next.bindings[i] = None;
+            next.issue.get_or_insert_with(|| "ambiguous".into());
+            next.visible["tracks"][i] = tags.clone();
             next.fallback["tracks"][i] = json!({});
-            if incoming["fingerprint"] != tags["fingerprint"] {
+            continue;
+        }
+        let mut j = j;
+        if let Some(k) = j
+            && !accepted[i]
+        {
+            next.fallback["tracks"][i] = json!({});
+            if !super::lookup::replacement(&old.tags["tracks"][k], incoming, tags) {
                 next.bindings[i] = None;
                 next.visible["tracks"][i] = tags.clone();
-                next.issue.get_or_insert_with(|| "ambiguous".into());
+                if next.hold(old, k) {
+                    next.issue.get_or_insert_with(|| "ambiguous".into());
+                }
                 continue;
             }
             // An updated document explicitly names the new recording. Its old

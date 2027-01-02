@@ -43,7 +43,9 @@ test('"Annulla importazione Deezer" asks first, then the album shows its files a
 
   await albumMenu(page);
   await pickEntry(page, 'Annulla importazione Deezer');
-  await dialog.getByRole('button', { name: 'Annulla importazione', exact: true }).focus();
+  const confirm = dialog.getByRole('button', { name: 'Annulla importazione', exact: true });
+  await expect(confirm).toBeEnabled();
+  await confirm.focus();
   await page.keyboard.press('Enter');
   await expect(dialog).toBeHidden();
   await expect(page.getByText('Importazione da Deezer annullata')).toBeVisible();

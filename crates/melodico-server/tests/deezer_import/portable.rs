@@ -1,3 +1,5 @@
+#[path = "portable/conflict.rs"]
+mod conflict;
 #[path = "portable/recovery.rs"]
 mod recovery;
 #[path = "portable/retry.rs"]
@@ -170,6 +172,7 @@ async fn local_changes_survive_an_external_edit_and_only_the_chosen_fields_win()
         let endpoint = format!("/api/admin/library/albums/{id}/comparison");
         let mut external = state(&app, id).await.file;
         destination(&app, Destination::Data).await;
+        body["revision"] = edition_body(&app, &admin, id, 4).await["revision"].take();
         body["deezer_album_id"] = json!(4);
         assert_eq!(
             post(
@@ -227,6 +230,7 @@ async fn stale_comparison_or_non_admin_cannot_publish_a_resolution() {
     let (_, listener) = app.user("listener", "user").await;
     destination(&app, Destination::Data).await;
     let mut external = state(&app, id).await.file;
+    body["revision"] = edition_body(&app, &admin, id, 4).await["revision"].take();
     body["deezer_album_id"] = json!(4);
     assert_eq!(
         post(

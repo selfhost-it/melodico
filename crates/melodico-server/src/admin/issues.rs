@@ -14,6 +14,9 @@ use crate::{AppState, auth::RequireAdmin, error::ApiError};
 #[derive(Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in=Query)]
 pub(crate) struct IssueQuery {
+    /// If set, only active metadata decisions for this music album, including ignored ones.
+    /// Replaces the state filter.
+    album_id: Option<i64>,
     state: Option<IssueState>,
     offset: Option<u32>,
     /// Zero returns only counters. At most 100 results per page.
@@ -47,14 +50,20 @@ pub(crate) async fn list(
     Query(query): Query<IssueQuery>,
 ) -> Result<Response, ApiError> {
     let allowed = permitted(&state, &admin).await;
-    let result = issues::list(
-        &state.db,
-        &allowed,
-        query.state.unwrap_or_default(),
-        query.offset.unwrap_or_default(),
-        query.limit.unwrap_or(20),
-    )
-    .await
+    let offset = query.offset.unwrap_or_default();
+    let limit = query.limit.unwrap_or(20);
+    let result = if let Some(id) = query.album_id {
+        issues::album_decisions(&state.db, &allowed, id, offset, limit).await
+    } else {
+        issues::list(
+            &state.db,
+            &allowed,
+            query.state.unwrap_or_default(),
+            offset,
+            limit,
+        )
+        .await
+    }
     .map_err(ApiError::internal)?;
     Ok(super::health::report(result))
 }

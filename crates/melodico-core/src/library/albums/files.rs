@@ -6,12 +6,16 @@ use crate::db::Db;
 use crate::library::Error;
 
 /// A present file of an album.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct AlbumFile {
     /// The id of its track.
     pub id: i64,
     /// Relative to the music folder.
     pub path: String,
+    pub fingerprint: String,
+    pub file_mtime: i64,
+    pub recording: Option<String>,
+    pub isrc: Option<String>,
     /// The title of the track; none when the file has no title tag, and the title comes from its name.
     pub title: Option<String>,
     /// From 1.
@@ -21,10 +25,12 @@ pub struct AlbumFile {
 }
 
 /// The present files of the album `id`, in the order of its page; `NotFound` without any.
-pub async fn files(db: &Db, id: i64) -> Result<Vec<AlbumFile>, Error> {
+pub async fn files(db: &mut sqlx::SqliteConnection, id: i64) -> Result<Vec<AlbumFile>, Error> {
     let files = sqlx::query_as!(
         AlbumFile,
-        r#"SELECT id AS "id!", path,
+        r#"SELECT id AS "id!", path, fingerprint, file_mtime,
+                  json_extract(file_tags, '$.musicbrainz.recording') AS "recording?: String",
+                  json_extract(file_tags, '$.isrc') AS "isrc?: String",
                   CASE WHEN json_extract(file_tags, '$.title') IS NULL THEN NULL ELSE title END
                       AS "title?: String",
                   coalesce(disc_no, 1) AS "disc!: i64", track_no AS number, duration_ms
@@ -33,7 +39,7 @@ pub async fn files(db: &Db, id: i64) -> Result<Vec<AlbumFile>, Error> {
            ORDER BY coalesce(disc_no, 1), track_no IS NULL, track_no, sort_title, id"#,
         id
     )
-    .fetch_all(db.read())
+    .fetch_all(db)
     .await?;
     if files.is_empty() {
         return Err(Error::NotFound);

@@ -131,6 +131,7 @@ export function preview(id: number, mode: Mode, fileCover = true) {
     outcome
   });
   return {
+    revision: 'v1',
     deezer_album_id: id,
     mode,
     file_cover: fileCover ? { width: 600, height: 600 } : null,
@@ -195,6 +196,7 @@ export function matching(id: number, { same = false, twins = false } = {}) {
     position: n
   });
   return {
+    revision: 'v1',
     deezer_album_id: id,
     files: same
       ? [

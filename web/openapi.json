@@ -584,6 +584,98 @@
         }
       }
     },
+    "/api/admin/library/albums/{id}/recordings": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_recordings_review",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Review ambiguous recordings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingReview"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No current recording comparison"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_recordings_resolve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordingResolution"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Decisions saved in the database, album write pending"
+          },
+          "204": {
+            "description": "Selected decisions saved"
+          },
+          "409": {
+            "description": "The comparison or selection is no longer valid"
+          },
+          "default": {
+            "description": "An error: 4xx or 5xx, with its code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/library/audiobooks/{id}/comparison": {
       "get": {
         "tags": [
@@ -1080,6 +1172,16 @@
         ],
         "operationId": "admin_sync_issues",
         "parameters": [
+          {
+            "name": "album_id",
+            "in": "query",
+            "description": "If set, only active metadata decisions for this music album, including ignored ones.\nReplaces the state filter.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
           {
             "name": "state",
             "in": "query",
@@ -2442,6 +2544,9 @@
               }
             }
           },
+          "409": {
+            "description": "Resolve the album metadata conflict or compare the current recordings again"
+          },
           "default": {
             "description": "An error: 4xx or 5xx, with its code",
             "content": {
@@ -2493,6 +2598,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Resolve the album metadata conflict first"
           },
           "default": {
             "description": "An error: 4xx or 5xx, with its code",
@@ -2546,6 +2654,9 @@
               }
             }
           },
+          "409": {
+            "description": "Resolve the album metadata conflict first"
+          },
           "default": {
             "description": "An error: 4xx or 5xx, with its code",
             "content": {
@@ -2580,6 +2691,9 @@
         "responses": {
           "204": {
             "description": "Restored"
+          },
+          "409": {
+            "description": "Resolve the album metadata conflict first"
           },
           "default": {
             "description": "An error: 4xx or 5xx, with its code",
@@ -2632,6 +2746,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Resolve the album metadata conflict first"
           },
           "default": {
             "description": "An error: 4xx or 5xx, with its code",
@@ -11863,6 +11980,7 @@
         "type": "object",
         "description": "The request of an import.",
         "required": [
+          "revision",
           "deezer_album_id",
           "use_cover",
           "mapping"
@@ -11884,6 +12002,10 @@
           "mode": {
             "$ref": "#/components/schemas/DeezerMode",
             "description": "`replace` when absent."
+          },
+          "revision": {
+            "type": "string",
+            "description": "Revision from the current comparison. An older client must compare again."
           },
           "use_cover": {
             "type": "boolean",
@@ -11975,6 +12097,7 @@
         "type": "object",
         "description": "The matches of step 3.",
         "required": [
+          "revision",
           "deezer_album_id",
           "files",
           "tracks"
@@ -11991,6 +12114,10 @@
               "$ref": "#/components/schemas/DeezerFileMatch"
             },
             "description": "The files of the album, in the order of its page."
+          },
+          "revision": {
+            "type": "string",
+            "description": "Opaque revision of the album files and the selected Deezer edition."
           },
           "tracks": {
             "type": "array",
@@ -12023,6 +12150,7 @@
         "type": "object",
         "description": "The preview of step 2.",
         "required": [
+          "revision",
           "deezer_album_id",
           "mode",
           "fields"
@@ -12064,6 +12192,10 @@
           },
           "mode": {
             "$ref": "#/components/schemas/DeezerMode"
+          },
+          "revision": {
+            "type": "string",
+            "description": "Opaque revision of the album files and the selected Deezer edition."
           }
         }
       },
@@ -16358,6 +16490,202 @@
           }
         ]
       },
+      "RecordingDecision": {
+        "type": "object",
+        "required": [
+          "track_id",
+          "same"
+        ],
+        "properties": {
+          "same": {
+            "type": "boolean"
+          },
+          "track_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RecordingGroup": {
+        "type": "string",
+        "enum": [
+          "position",
+          "guests"
+        ]
+      },
+      "RecordingReason": {
+        "type": "string",
+        "enum": [
+          "title",
+          "artist",
+          "album",
+          "disc",
+          "number",
+          "duration",
+          "recording_id",
+          "release_id",
+          "multiple",
+          "identity"
+        ]
+      },
+      "RecordingResolution": {
+        "type": "object",
+        "required": [
+          "revision",
+          "decisions"
+        ],
+        "properties": {
+          "decisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordingDecision"
+            },
+            "description": "Omit a track to leave it unresolved."
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RecordingReview": {
+        "type": "object",
+        "required": [
+          "revision",
+          "destination",
+          "rows"
+        ],
+        "properties": {
+          "destination": {
+            "$ref": "#/components/schemas/StorageDestination"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordingRow"
+            }
+          }
+        }
+      },
+      "RecordingRow": {
+        "type": "object",
+        "required": [
+          "track_id",
+          "saved",
+          "current",
+          "reasons",
+          "group",
+          "can_confirm"
+        ],
+        "properties": {
+          "can_confirm": {
+            "type": "boolean"
+          },
+          "current": {
+            "$ref": "#/components/schemas/RecordingValues"
+          },
+          "group": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecordingGroup"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordingReason"
+            }
+          },
+          "saved": {
+            "$ref": "#/components/schemas/RecordingValues"
+          },
+          "track_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "RecordingValues": {
+        "type": "object",
+        "required": [
+          "path",
+          "title",
+          "artist",
+          "album",
+          "disc",
+          "number",
+          "duration_ms",
+          "recording_id",
+          "release_id"
+        ],
+        "properties": {
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "disc": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "path": {
+            "type": "string"
+          },
+          "recording_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "release_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "ReplayGain": {
         "type": "object",
         "description": "`ReplayGain` tags of the original file. Each value is null if missing or invalid.",
@@ -17866,6 +18194,14 @@
           },
           "title": {
             "type": "string"
+          },
+          "tracks": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Only same-path pairs that can actually be reviewed.",
+            "minimum": 0
           },
           "work_id": {
             "type": [

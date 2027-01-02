@@ -16,8 +16,11 @@ pub(crate) async fn rebind(
     let rebound: Option<(Option<String>, String, String)> = sqlx::query_as(
         "UPDATE track_lyrics SET fingerprint=?1,audio_path=?4,replace_confirmed=0,
             issue=CASE WHEN pending=1 THEN 'lyrics_pending' ELSE issue END,failure=NULL
-         WHERE track_id=?2 AND (fingerprint<>?1 OR audio_path IS NOT ?4) AND EXISTS(
+         WHERE track_id=?2 AND EXISTS(
              SELECT 1 FROM tracks t WHERE t.id=?2 AND t.fingerprint=track_lyrics.fingerprint
+             AND (t.fingerprint<>?1 OR track_lyrics.audio_path IS NOT ?4
+               OR (track_lyrics.replace_confirmed=1 AND
+                   json_extract(t.file_tags,'$.musicbrainz.recording') IS NOT json_extract(?3,'$.musicbrainz.recording')))
              AND (t.fingerprint=?1 OR (track_lyrics.body IS NOT NULL
               AND json_extract(t.file_tags,'$.title')=json_extract(?3,'$.title')
               AND coalesce(json_extract(t.file_tags,'$.artists[0]'),json_extract(t.file_tags,'$.album_artists[0]'))

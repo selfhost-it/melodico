@@ -1,3 +1,7 @@
+import { goto } from '$app/navigation';
+import { settingsHref } from '../settings/tabs';
+import { refreshIssues } from '../settings/storage/issues';
+import { conflictKind, type Resume } from './conflict';
 import { ApiError, api, queryClient } from '../api';
 import type { components } from '../api/schema';
 import { invalidations } from '../api/queries';
@@ -15,8 +19,25 @@ function reload(): Promise<unknown> {
   );
 }
 
+export async function reviewIssues({ album, edition, restore }: Resume) {
+  const query = new URLSearchParams({ deezerAlbum: String(album) });
+  if (restore) query.set('restore', '1');
+  else if (edition) query.set('edition', String(edition));
+  // The dialog may have been reopened from this same page after another decision.
+  void refreshIssues();
+  // eslint-disable-next-line svelte/no-navigation-without-resolve -- settingsHref resolves the section
+  return goto(settingsHref('library') + '?' + query + '#sync-problems');
+}
+
 /** A refused change: a toast, unless the API client showed the one of a 403 already. */
-export function failed(e: unknown): void {
+export function failed(e: unknown, resume?: Resume): void {
+  if (resume && conflictKind(e)) {
+    toast(resume.restore ? m.deezer_sync_restore() : m.deezer_sync_import(), 10000, {
+      label: m.deezer_sync_review(),
+      run: () => void reviewIssues(resume)
+    });
+    return;
+  }
   if (!(e instanceof ApiError && e.status === 403)) toast(m.action_failed());
 }
 

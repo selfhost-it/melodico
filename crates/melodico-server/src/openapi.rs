@@ -70,6 +70,8 @@ impl Modify for Errors {
         crate::admin::library_access::check,
         crate::admin::issues::list,
         crate::admin::issues::change,
+        crate::admin::recordings::review,
+        crate::admin::recordings::apply,
         crate::admin::resolution::compare,
         crate::admin::resolution::apply,
         crate::admin::resolution::books::compare,

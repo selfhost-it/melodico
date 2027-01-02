@@ -153,24 +153,9 @@ async fn post(app: &TestApp, client: &reqwest::Client, url: &str, body: &Value) 
     (status, response.json().await.unwrap_or(Value::Null))
 }
 
-/// The body of an import in `replace` mode with the cover, with the matches of step 3 as they come.
-async fn import_body(app: &TestApp, client: &reqwest::Client, id: i64) -> Value {
-    let (status, matched) = post(
-        app,
-        client,
-        &format!("/api/albums/{id}/deezer/match"),
-        &json!({"deezer_album_id": 2}),
-    )
-    .await;
-    assert_eq!(status, 200, "{matched}");
-    let mapping: Vec<Value> = matched["files"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|f| json!({"track_id": f["track_id"], "deezer_track_id": f["deezer_track_id"]}))
-        .collect();
-    json!({"deezer_album_id": 2, "mode": "replace", "use_cover": true, "mapping": mapping})
-}
+#[path = "deezer_import/body.rs"]
+mod body;
+use body::{edition_body, import_body};
 
 /// The album page, without what a listen changes.
 async fn album(app: &TestApp, client: &reqwest::Client, id: i64) -> Value {
@@ -208,6 +193,7 @@ async fn an_import_shows_deezer_and_a_restore_gives_back_the_files() {
     .await;
     assert_eq!(status, 200, "{preview}");
     let body = import_body(&app, &admin, id).await;
+    assert_eq!(preview["revision"], body["revision"]);
     let (status, imported) = post(
         &app,
         &admin,
@@ -319,9 +305,8 @@ async fn the_preview_predicts_the_actual_values_on_a_change_of_edition_and_mode(
     let id = library(&app).await;
     let (_, admin) = app.user("anna", "admin").await;
     let url = format!("/api/albums/{id}/deezer");
-    let mut body = import_body(&app, &admin, id).await;
     for (edition, mode) in [(2, "replace"), (4, "replace"), (2, "fill")] {
-        body["deezer_album_id"] = json!(edition);
+        let mut body = edition_body(&app, &admin, id, edition).await;
         body["mode"] = json!(mode);
         let before = album(&app, &admin, id).await;
         let (status, preview) = post(&app, &admin, &format!("{url}/preview"), &body).await;
@@ -358,6 +343,7 @@ async fn a_wrong_mapping_is_a_422_and_an_admin_is_needed() {
     let id = library(&app).await;
     let (_, admin) = app.user("anna", "admin").await;
     let url = format!("/api/albums/{id}/deezer/import");
+    let revision = import_body(&app, &admin, id).await["revision"].take();
     let first: i64 = sqlx::query_scalar("SELECT min(id) FROM tracks")
         .fetch_one(app.db.read())
         .await
@@ -368,7 +354,7 @@ async fn a_wrong_mapping_is_a_422_and_an_admin_is_needed() {
         json!([{"track_id": first, "deezer_track_id": 10}, {"track_id": first, "deezer_track_id": 11}]),
         json!([{"track_id": first, "deezer_track_id": 10}, {"track_id": first + 1, "deezer_track_id": 10}]),
     ] {
-        let body = json!({"deezer_album_id": 2, "use_cover": false, "mapping": mapping});
+        let body = json!({"deezer_album_id": 2, "use_cover": false, "mapping": mapping,"revision":revision});
         let (status, body) = post(&app, &admin, &url, &body).await;
         assert_eq!(status, 422, "{mapping}: {body}");
     }

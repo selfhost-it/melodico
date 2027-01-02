@@ -13,6 +13,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use melodico_core::library::albums::{self, AlbumPage};
 use melodico_providers::deezer::{Error, Found, Local};
+use melodico_scanner::{covers, portable};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
@@ -53,7 +54,8 @@ pub(crate) struct Search {
     tag = "library",
     params(("id" = i64, Path)),
     request_body = SearchRequest,
-    responses((status = 200, description = "OK", body = Search))
+    responses((status = 200, description = "OK", body = Search),
+              (status = 409, description = "Resolve the album metadata conflict first"))
 )]
 pub(crate) async fn search(
     user: CurrentUser,
@@ -62,6 +64,20 @@ pub(crate) async fn search(
     Json(request): Json<SearchRequest>,
 ) -> Result<Json<Search>, ApiError> {
     let album = albums::album(&state.db, user.user_id, id).await?;
+    {
+        let mut conn = state
+            .db
+            .read()
+            .acquire()
+            .await
+            .map_err(ApiError::internal)?;
+        if let Some(previous) = portable::load(&mut conn, id)
+            .await
+            .map_err(ApiError::internal)?
+        {
+            ensure_editable(&previous)?;
+        }
+    }
     let query = request.q.as_deref().map_or_default(str::trim);
     if query.chars().count() > MAX_QUERY {
         return Err(ApiError::new(
@@ -125,4 +141,57 @@ pub(crate) fn deezer_error(e: Error) -> ApiError {
             ApiError::new(StatusCode::BAD_GATEWAY, "deezer_unreachable", e.to_string())
         }
     }
+}
+
+/// Check before any provider I/O. Import and restore check again under the album lock.
+fn ensure_editable(album: &portable::State) -> Result<(), ApiError> {
+    if let Some(kind) = album.metadata_conflict() {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "metadata_conflict",
+            "Resolve the existing album conflict first.".to_owned(),
+        )
+        .with_details(serde_json::json!({"kind": kind})));
+    }
+    Ok(())
+}
+
+/// Keep the album decision and the files used for matching in one read snapshot.
+/// Release it before contacting the provider.
+struct Comparison {
+    previous: Option<portable::State>,
+    files: Vec<albums::AlbumFile>,
+    revision: String,
+}
+
+async fn comparison(state: &AppState, id: i64, edition: u64) -> Result<Comparison, ApiError> {
+    let mut tx = state.db.read().begin().await.map_err(ApiError::internal)?;
+    let previous = portable::load(&mut tx, id)
+        .await
+        .map_err(ApiError::internal)?;
+    if let Some(album) = &previous {
+        ensure_editable(album)?;
+    }
+    let files = albums::files(&mut tx, id).await?;
+    tx.commit().await.map_err(ApiError::internal)?;
+    let revision = revision(id, edition, &files)?;
+    Ok(Comparison {
+        previous,
+        files,
+        revision,
+    })
+}
+
+/// Includes the fingerprint as a rescan may retain the id of a replaced recording.
+fn revision(id: i64, edition: u64, files: &[albums::AlbumFile]) -> Result<String, ApiError> {
+    let bytes = serde_json::to_vec(&(id, edition, files)).map_err(ApiError::internal)?;
+    Ok(covers::hash(&bytes))
+}
+
+fn comparison_changed() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "comparison_changed",
+        "Compare the current recordings again.",
+    )
 }

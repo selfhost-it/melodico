@@ -115,6 +115,8 @@ pub(crate) struct Size {
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 #[schema(as = DeezerPreview)]
 pub(crate) struct Preview {
+    /// Opaque revision of the album files and the selected Deezer edition.
+    revision: String,
     deezer_album_id: u64,
     mode: Mode,
     /// Title, artist, release date, label, genres and number of tracks, in this order.
@@ -135,7 +137,8 @@ pub(crate) struct Preview {
     tag = "library",
     params(("id" = i64, Path)),
     request_body = PreviewRequest,
-    responses((status = 200, description = "OK", body = Preview))
+    responses((status = 200, description = "OK", body = Preview),
+              (status = 409, description = "Resolve the album metadata conflict first"))
 )]
 pub(crate) async fn preview(
     user: CurrentUser,
@@ -144,6 +147,7 @@ pub(crate) async fn preview(
     Json(request): Json<PreviewRequest>,
 ) -> Result<Json<Preview>, ApiError> {
     let mut album = albums::album(&state.db, user.user_id, id).await?;
+    let comparison = super::comparison(&state, id, request.deezer_album_id).await?;
     let (mut deezer, tracks) = state
         .deezer
         .album(request.deezer_album_id)
@@ -168,7 +172,7 @@ pub(crate) async fn preview(
     // A new import replaces all overrides. Calculate the same result as import()
     // from the tags, but describe the change from what the listener sees now.
     let mut rows = fields(&album, &deezer, tracks.len(), request.mode);
-    before_import(&state.db, &mut album).await?;
+    before_import(&state.db, &mut album, comparison.previous.as_ref()).await?;
     // Keep Deezer's spelling in its column. The import links artists and genres
     // by normalized name, so the resulting display names may differ.
     melodico_scanner::links::display_names(
@@ -183,6 +187,7 @@ pub(crate) async fn preview(
         row.compare_result(next);
     }
     Ok(Json(Preview {
+        revision: comparison.revision,
         deezer_album_id: request.deezer_album_id,
         mode: request.mode,
         fields: rows,
@@ -196,21 +201,12 @@ pub(crate) async fn preview(
 pub(super) async fn before_import(
     db: &melodico_core::db::Db,
     album: &mut AlbumPage,
+    previous: Option<&melodico_scanner::portable::State>,
 ) -> Result<(), ApiError> {
     if album.deezer_id.is_none() {
         return Ok(());
     }
-    let Some(state) = melodico_scanner::portable::load(
-        db.read()
-            .acquire()
-            .await
-            .map_err(ApiError::internal)?
-            .as_mut(),
-        album.id,
-    )
-    .await
-    .map_err(ApiError::internal)?
-    else {
+    let Some(state) = previous else {
         albums::from_files(db, album).await?;
         return Ok(());
     };

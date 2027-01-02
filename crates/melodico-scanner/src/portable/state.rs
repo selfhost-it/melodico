@@ -59,6 +59,15 @@ pub struct State {
     pub ids: Vec<i64>,
     /// Matching index in `file.tracks`, parallel to `visible.tracks`.
     pub bindings: Vec<Option<usize>>,
+    /// Earlier corrections are kept apart until the recording is identified.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(super) held: std::collections::BTreeMap<i64, super::protection::Prior>,
+    /// An administrator rejected the exact pairing, leaving its data in the database.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(super) different: std::collections::BTreeMap<i64, super::protection::Different>,
+    /// Corrections for earlier recordings that may return at the same path.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(super) archived: std::collections::BTreeMap<i64, Vec<super::protection::Prior>>,
     /// Original release id per recording, independent of the prevailing edition.
     pub track_releases: Vec<Option<String>>,
     /// Document fingerprints confirmed by audio samples across retags, keyed by local id.

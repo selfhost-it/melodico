@@ -74,7 +74,13 @@ async fn texts(
          WHERE t.album_id=? AND t.missing_since IS NULL AND l.retry_at IS NULL
            AND l.issue IS NULL AND NOT l.pending"
     ).bind(album).fetch_all(db.read()).await?;
+    // Instrumental flags have no file to inspect. Apply the same recording
+    // guard even when the publication only adds a metadata reference.
+    let disputed = state.disputed_lyrics();
     for text in rows {
+        if disputed.contains(&text.id) {
+            continue;
+        }
         let Some(i) = state.ids.iter().position(|&id| id == text.id) else {
             continue;
         };

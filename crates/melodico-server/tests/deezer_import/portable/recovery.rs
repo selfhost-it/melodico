@@ -68,6 +68,7 @@ async fn retries_recheck_the_baseline_and_honor_database_switches() {
         let hidden = dir.with_extension("hidden");
         let bytes = fs::read(&path).unwrap();
         fs::rename(dir, &hidden).unwrap();
+        body["revision"] = edition_body(&app, &admin, id, 4).await["revision"].take();
         body["deezer_album_id"] = json!(4);
         assert_eq!(
             post(

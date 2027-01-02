@@ -1,4 +1,11 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import Button from '../../components/Button.svelte';
+  import { resumeFrom, type Resume } from '../../deezer/conflict';
+  import { searchMetadata } from '../../deezer/panel';
+  import { canEditCatalog } from '../../users/rights';
+  import { settingsHref } from '../tabs';
   import { page } from '$app/state';
   import { Tabs } from 'bits-ui';
   import { tick } from 'svelte';
@@ -6,15 +13,17 @@
   import { formatNumber } from '../../i18n/format';
   import { m } from '../../paraglide/messages';
   import Section from '../../profile/Section.svelte';
-  import { meQuery } from '../../shell/session';
+  import { meQuery, serverQuery } from '../../shell/session';
   import ReportPages from '../health/ReportPages.svelte';
   import { settingsQuery, type ServerAdminInfo } from '../settings';
   import type { AccessChecks } from './access.svelte';
   import AlbumDecision from './AlbumDecision.svelte';
   import EditionDecision from './EditionDecision.svelte';
+  import RecordingDecision from './RecordingDecision.svelte';
   import IssueRow from './IssueRow.svelte';
   import { decision, fullTitle } from './issueText';
   import {
+    albumDecisions,
     issueCounts,
     issueScope,
     pageOfIssues,
@@ -27,6 +36,8 @@
 
   let { access, server }: { access: AccessChecks; server: ServerAdminInfo } = $props();
   const me = meQuery();
+  const features = serverQuery();
+  const focus = $derived(canEditCatalog(me.data, 'music') ? resumeFrom(page.url) : undefined);
   const counts = issueCounts(() => me.data);
   const settings = settingsQuery(() => me.data?.role === 'admin');
   const tabs = $derived({
@@ -59,8 +70,24 @@
     return () => cancelAnimationFrame(frame);
   });
 
+  async function resume({ album, edition, restore }: Resume) {
+    await goto(resolve('/(app)/albums/[id]', { id: String(album) }));
+    if (
+      !restore &&
+      page.params.id === String(album) &&
+      canEditCatalog(me.data, 'music') &&
+      features.data?.features?.deezer
+    ) {
+      searchMetadata(album, edition);
+    }
+  }
+
   function tab() {
-    return panel?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? null;
+    return (
+      panel?.querySelector<HTMLElement>('[data-resume]') ??
+      panel?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], [data-all]') ??
+      null
+    );
   }
 
   function select(state: string) {
@@ -126,70 +153,118 @@
   }
 </script>
 
+{#snippet rows(items: SyncIssue[], state?: IssueState)}
+  <ul>
+    {#each items as item, i (item.id)}
+      <IssueRow
+        {item}
+        state={state ?? (item.ignored_at == null ? 'open' : 'ignored')}
+        {access}
+        {server}
+        local={settings.data?.storage[item.library].metadata === 'data'}
+        disabled={busy}
+        checked={checked === item.id}
+        onact={() => act(items, i, false)}
+        onignore={() => act(items, i, true)}
+        fallbackFocus={tab}
+      />
+    {/each}
+  </ul>
+{/snippet}
+
 <div id="sync-problems" tabindex="-1" bind:this={panel}>
-  <Tabs.Root value={selected} onValueChange={select}>
+  {#if focus}
+    {@const target = focus}
     <Section title={m.sync_title()} icon="alert">
       {#snippet tools()}
-        <Tabs.List class="tabs-list" aria-label={m.sync_title()}>
-          {#each states as state (state)}
-            <Tabs.Trigger value={state} class="tabs-trigger">
-              {tabs[state]} · {formatNumber(counts.data?.[state] ?? 0)}
-            </Tabs.Trigger>
-          {/each}
-        </Tabs.List>
+        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- settingsHref resolves the section -->
+        <a data-all class="btn btn-secondary" href={settingsHref('library') + '#sync-problems'}>
+          {m.deezer_sync_all()}
+        </a>
       {/snippet}
-      <div class="explanation">
-        <p>{m.sync_intro()}</p>
-        <p>{m.sync_ignore_note()}</p>
-      </div>
       {#if error}<p role="alert">{error}</p>{/if}
-      {#each states as state (state)}
-        <Tabs.Content value={state}>
-          {#if selected === state && me.data?.role === 'admin'}
-            <ReportPages
-              report="issues"
-              group={issueScope(me.data) + '/' + state}
-              limit={pageSize}
-              load={(cursor, signal) => pageOfIssues(state, cursor, signal)}
-              totalLabel={() => tabs[state]}
-            >
-              {#snippet children(data)}
-                {#if data.items.length}
-                  <ul>
-                    {#each data.items as item, i (item.id)}
-                      <IssueRow
-                        {item}
-                        {state}
-                        {access}
-                        {server}
-                        local={settings.data?.storage[item.library].metadata === 'data'}
-                        disabled={busy}
-                        checked={checked === item.id}
-                        onact={() => act(data.items, i, false)}
-                        onignore={() => act(data.items, i, true)}
-                        fallbackFocus={tab}
-                      />
-                    {/each}
-                  </ul>
-                {:else}
-                  <div class="empty" role="status">
-                    <strong>{empty[state]}</strong>
-                    {#if state === 'open'}<p>{m.sync_empty_hint()}</p>{/if}
-                  </div>
-                {/if}
-              {/snippet}
-            </ReportPages>
+      <ReportPages
+        report="issues"
+        group={issueScope(me.data) + '/album/' + target.album}
+        load={(_, signal) => albumDecisions(target.album, signal)}
+        totalLabel={() => m.sync_title()}
+      >
+        {#snippet children(data)}
+          {#if data.items.length}
+            <p>{m.sync_ignore_note()}</p>
+            {@render rows(data.items)}
+          {:else}
+            <div class="empty">
+              <p role="status">{m.deezer_sync_clear()}</p>
+              <Button data-resume variant="primary" onclick={() => void resume(target)}>
+                {target.restore || !features.data?.features?.deezer
+                  ? m.deezer_sync_album()
+                  : target.edition
+                    ? m.deezer_sync_return()
+                    : m.deezer_sync_search()}
+              </Button>
+            </div>
           {/if}
-        </Tabs.Content>
-      {/each}
+        {/snippet}
+      </ReportPages>
     </Section>
-  </Tabs.Root>
+  {:else}
+    <Tabs.Root value={selected} onValueChange={select}>
+      <Section title={m.sync_title()} icon="alert">
+        {#snippet tools()}
+          <Tabs.List class="tabs-list" aria-label={m.sync_title()}>
+            {#each states as state (state)}
+              <Tabs.Trigger value={state} class="tabs-trigger">
+                {tabs[state]} · {formatNumber(counts.data?.[state] ?? 0)}
+              </Tabs.Trigger>
+            {/each}
+          </Tabs.List>
+        {/snippet}
+        <div class="explanation">
+          <p>{m.sync_intro()}</p>
+          <p>{m.sync_ignore_note()}</p>
+        </div>
+        {#if error}<p role="alert">{error}</p>{/if}
+        {#each states as state (state)}
+          <Tabs.Content value={state}>
+            {#if selected === state && me.data?.role === 'admin'}
+              <ReportPages
+                report="issues"
+                group={issueScope(me.data) + '/' + state}
+                limit={pageSize}
+                load={(cursor, signal) => pageOfIssues(state, cursor, signal)}
+                totalLabel={() => tabs[state]}
+              >
+                {#snippet children(data)}
+                  {#if data.items.length}
+                    {@render rows(data.items, state)}
+                  {:else}
+                    <div class="empty" role="status">
+                      <strong>{empty[state]}</strong>
+                      {#if state === 'open'}<p>{m.sync_empty_hint()}</p>{/if}
+                    </div>
+                  {/if}
+                {/snippet}
+              </ReportPages>
+            {/if}
+          </Tabs.Content>
+        {/each}
+      </Section>
+    </Tabs.Root>
+  {/if}
 </div>
 
 {#if dialog}
   {@const item = dialog}
   {#if decision(item) === 'edition'}
     <EditionDecision {item} onclose={close} onresolved={() => resolved(item)} />
+  {:else if decision(item) === 'recordings' && item.work_id != null}
+    <RecordingDecision
+      albumId={item.work_id}
+      title={fullTitle(item)}
+      onclose={close}
+      onresolved={() => resolved(item)}
+    />
   {:else if item.work_id != null}
     <AlbumDecision
       albumId={item.work_id}
@@ -218,6 +293,9 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr));
     gap: 10px 40px;
+  }
+  .empty :global([data-resume]) {
+    margin-top: 12px;
   }
   .empty {
     padding: 16px 0;

@@ -34,6 +34,10 @@ use crate::session::now;
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[schema(as = DeezerImportRequest)]
 pub(crate) struct ImportRequest {
+    /// Revision from the current comparison. An older client must compare again.
+    #[serde(default)]
+    #[schema(required = true)]
+    revision: String,
     /// The Deezer album chosen in step 1.
     deezer_album_id: u64,
     /// `replace` when absent.
@@ -79,7 +83,8 @@ pub(crate) struct Imported {
     tag = "library",
     params(("id" = i64, Path)),
     request_body = ImportRequest,
-    responses((status = 200, description = "OK", body = Imported))
+    responses((status = 200, description = "OK", body = Imported),
+              (status = 409, description = "Resolve the album metadata conflict or compare the current recordings again"))
 )]
 pub(crate) async fn import(
     user: CurrentUser,
@@ -97,8 +102,12 @@ async fn apply(
     request: ImportRequest,
 ) -> Result<Json<Imported>, ApiError> {
     let mut album = albums::album(&state.db, user.user_id, id).await?;
-    super::preview::before_import(&state.db, &mut album).await?;
-    let files = albums::files(&state.db, id).await?;
+    let comparison = super::comparison(state, id, request.deezer_album_id).await?;
+    if request.revision != comparison.revision {
+        return Err(super::comparison_changed());
+    }
+    let files = comparison.files;
+    super::preview::before_import(&state.db, &mut album, comparison.previous.as_ref()).await?;
     let (deezer, tracks) = state
         .deezer
         .album(request.deezer_album_id)
@@ -163,7 +172,7 @@ async fn apply(
         cover,
         tracks: matched,
     };
-    save(state, &import, picture.as_deref()).await?;
+    save(state, &import, picture.as_deref(), &request).await?;
     match (
         request.use_cover,
         import.cover.is_some(),
@@ -187,14 +196,26 @@ async fn apply(
     }))
 }
 
-async fn save(state: &AppState, import: &Import, picture: Option<&str>) -> Result<(), ApiError> {
+async fn save(
+    state: &AppState,
+    import: &Import,
+    picture: Option<&str>,
+    request: &ImportRequest,
+) -> Result<(), ApiError> {
     let id = import.album_id;
     let _guard = sync::lock(id).await;
     let mut tx = state.db.begin_write().await.map_err(ApiError::internal)?;
     let before = portable::current(&mut tx, id)
         .await
         .map_err(ApiError::internal)?;
-    ensure_editable(&before)?;
+    super::ensure_editable(&before)?;
+    let current = albums::files(&mut tx, id).await.map_err(|e| match e {
+        melodico_core::library::Error::NotFound => super::comparison_changed(),
+        other => other.into(),
+    })?;
+    if request.revision != super::revision(id, request.deezer_album_id, &current)? {
+        return Err(super::comparison_changed());
+    }
     imports::apply(&mut tx, import)
         .await
         .map_err(ApiError::internal)?;
@@ -232,7 +253,8 @@ async fn save(state: &AppState, import: &Import, picture: Option<&str>) -> Resul
     operation_id = "deezer_restore",
     tag = "library",
     params(("id" = i64, Path)),
-    responses((status = 204, description = "Restored"))
+    responses((status = 204, description = "Restored"),
+              (status = 409, description = "Resolve the album metadata conflict first"))
 )]
 pub(crate) async fn restore(
     user: CurrentUser,
@@ -245,7 +267,7 @@ pub(crate) async fn restore(
     let before = portable::current(&mut tx, id)
         .await
         .map_err(ApiError::internal)?;
-    ensure_editable(&before)?;
+    super::ensure_editable(&before)?;
     imports::restore(&mut tx, id)
         .await
         .map_err(ApiError::internal)?;
@@ -262,22 +284,6 @@ pub(crate) async fn restore(
     flush(&state, id).await?;
     changed_event(&state, id);
     Ok(StatusCode::NO_CONTENT)
-}
-
-fn ensure_editable(before: &portable::State) -> Result<(), ApiError> {
-    if !before.conflicts.is_empty()
-        || matches!(
-            before.issue.as_deref(),
-            Some("changed" | "missing" | "edition" | "ambiguous")
-        )
-    {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "metadata_conflict",
-            "Resolve the existing album conflict first.".to_owned(),
-        ));
-    }
-    Ok(())
 }
 
 async fn flush(state: &AppState, id: i64) -> Result<(), ApiError> {

@@ -209,6 +209,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/library/albums/{id}/recordings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_recordings_review"];
+        put?: never;
+        post: operations["admin_recordings_resolve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/library/audiobooks/{id}/comparison": {
         parameters: {
             query?: never;
@@ -3958,6 +3974,8 @@ export interface components {
             mapping: components["schemas"]["DeezerMapped"][];
             /** @description `replace` when absent. */
             mode?: components["schemas"]["DeezerMode"];
+            /** @description Revision from the current comparison. An older client must compare again. */
+            revision: string;
             /** @description "Usa la copertina di Deezer". */
             use_cover: boolean;
         };
@@ -4004,6 +4022,8 @@ export interface components {
             deezer_album_id: number;
             /** @description The files of the album, in the order of its page. */
             files: components["schemas"]["DeezerFileMatch"][];
+            /** @description Opaque revision of the album files and the selected Deezer edition. */
+            revision: string;
             /** @description The tracks of the Deezer album, in its order. */
             tracks: components["schemas"]["DeezerAlbumTrack"][];
         };
@@ -4026,6 +4046,8 @@ export interface components {
             fields: components["schemas"]["DeezerField"][];
             file_cover?: components["schemas"]["DeezerCoverSize"] | null;
             mode: components["schemas"]["DeezerMode"];
+            /** @description Opaque revision of the album files and the selected Deezer edition. */
+            revision: string;
         };
         /** @description The request of a preview. */
         DeezerPreviewRequest: {
@@ -5600,6 +5622,48 @@ export interface components {
             book_id: number;
             book_title: string;
         };
+        RecordingDecision: {
+            same: boolean;
+            /** Format: int64 */
+            track_id: number;
+        };
+        /** @enum {string} */
+        RecordingGroup: "position" | "guests";
+        /** @enum {string} */
+        RecordingReason: "title" | "artist" | "album" | "disc" | "number" | "duration" | "recording_id" | "release_id" | "multiple" | "identity";
+        RecordingResolution: {
+            /** @description Omit a track to leave it unresolved. */
+            decisions: components["schemas"]["RecordingDecision"][];
+            revision: string;
+        };
+        RecordingReview: {
+            destination: components["schemas"]["StorageDestination"];
+            revision: string;
+            rows: components["schemas"]["RecordingRow"][];
+        };
+        RecordingRow: {
+            can_confirm: boolean;
+            current: components["schemas"]["RecordingValues"];
+            group: components["schemas"]["RecordingGroup"] | null;
+            reasons: components["schemas"]["RecordingReason"][];
+            saved: components["schemas"]["RecordingValues"];
+            /** Format: int64 */
+            track_id: number;
+        };
+        RecordingValues: {
+            album: string | null;
+            artist: string | null;
+            /** Format: int64 */
+            disc: number | null;
+            /** Format: int64 */
+            duration_ms: number | null;
+            /** Format: int64 */
+            number: number | null;
+            path: string;
+            recording_id: string | null;
+            release_id: string | null;
+            title: string | null;
+        };
         /** @description `ReplayGain` tags of the original file. Each value is null if missing or invalid. */
         ReplayGain: {
             /**
@@ -6080,6 +6144,8 @@ export interface components {
             /** Format: int64 */
             resolved_at: number | null;
             title: string;
+            /** @description Only same-path pairs that can actually be reviewed. */
+            tracks?: number | null;
             /** Format: int64 */
             work_id: number | null;
         };
@@ -6798,6 +6864,91 @@ export interface operations {
             };
         };
     };
+    admin_recordings_review: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Review ambiguous recordings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordingReview"];
+                };
+            };
+            /** @description No current recording comparison */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    admin_recordings_resolve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordingResolution"];
+            };
+        };
+        responses: {
+            /** @description Decisions saved in the database, album write pending */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Selected decisions saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The comparison or selection is no longer valid */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An error: 4xx or 5xx, with its code */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     admin_audiobook_compare: {
         parameters: {
             query?: never;
@@ -7163,6 +7314,11 @@ export interface operations {
     admin_sync_issues: {
         parameters: {
             query?: {
+                /**
+                 * @description If set, only active metadata decisions for this music album, including ignored ones.
+                 *     Replaces the state filter.
+                 */
+                album_id?: number;
                 state?: components["schemas"]["IssueState"];
                 offset?: number;
                 /** @description Zero returns only counters. At most 100 results per page. */
@@ -8255,6 +8411,13 @@ export interface operations {
                     "application/json": components["schemas"]["DeezerImported"];
                 };
             };
+            /** @description Resolve the album metadata conflict or compare the current recordings again */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description An error: 4xx or 5xx, with its code */
             default: {
                 headers: {
@@ -8289,6 +8452,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DeezerMatching"];
                 };
+            };
+            /** @description Resolve the album metadata conflict first */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description An error: 4xx or 5xx, with its code */
             default: {
@@ -8325,6 +8495,13 @@ export interface operations {
                     "application/json": components["schemas"]["DeezerPreview"];
                 };
             };
+            /** @description Resolve the album metadata conflict first */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description An error: 4xx or 5xx, with its code */
             default: {
                 headers: {
@@ -8349,6 +8526,13 @@ export interface operations {
         responses: {
             /** @description Restored */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Resolve the album metadata conflict first */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8388,6 +8572,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DeezerSearch"];
                 };
+            };
+            /** @description Resolve the album metadata conflict first */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description An error: 4xx or 5xx, with its code */
             default: {

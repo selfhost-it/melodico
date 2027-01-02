@@ -80,6 +80,7 @@ test('the table follows the mode, and the cover is a choice', async ({ page }) =
   await expect(cover).not.toBeChecked();
 
   // "Continua: abbina i brani" goes to step 3 (tests/deezer-match.spec.ts).
+  await expect(panel.getByRole('button', { name: 'Continua: abbina i brani' })).toBeEnabled();
   await panel.getByRole('button', { name: 'Continua: abbina i brani' }).focus();
   await page.keyboard.press('Enter');
   await expect(panel.getByRole('listitem').filter({ hasText: 'Abbina i brani' })).toHaveAttribute(

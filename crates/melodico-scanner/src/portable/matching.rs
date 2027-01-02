@@ -14,28 +14,9 @@ pub struct Associations {
     pub ambiguous: bool,
 }
 
-#[derive(Hash, PartialEq, Eq)]
-struct Recording {
-    title: String,
-    artist: String,
-    album: String,
-    disc: u64,
-    number: u64,
-}
-
-fn recording(doc: &Value, track: &Value) -> Option<Recording> {
-    from_tags(doc["album"]["title"]["value"].as_str(), track)
-}
-
-fn from_tags(album: Option<&str>, track: &Value) -> Option<Recording> {
-    Some(Recording {
-        title: normalize(track["title"]["value"].as_str()?),
-        artist: normalize(track["artists"]["value"][0].as_str()?),
-        album: normalize(album?),
-        disc: track["disc"]["value"].as_u64().unwrap_or(1),
-        number: track["number"]["value"].as_u64()?,
-    })
-}
+mod evidence;
+pub(super) use evidence::{Evidence, disagree};
+use evidence::{Unique, candidate, compatible_duration, recording};
 
 pub(super) fn tracks(doc: &Value) -> &[Value] {
     doc["tracks"].as_array().map_or(&[], Vec::as_slice)
@@ -49,51 +30,6 @@ fn index<'a>(list: &'a [Value], key: &str) -> HashMap<&'a str, Vec<usize>> {
         }
     }
     index
-}
-
-fn compatible_duration(a: &Value, b: &Value) -> bool {
-    a["durationMs"]
-        .as_u64()
-        .zip(b["durationMs"].as_u64())
-        .is_some_and(|(x, y)| x.abs_diff(y) <= 1000)
-}
-
-fn candidate(tags: &Value, catalog: Option<&State>, index: usize) -> Option<Recording> {
-    let track = &tags["tracks"][index];
-    if let Some(album) = catalog.and_then(|s| s.track_albums.get(index)) {
-        return from_tags(album.as_deref(), track);
-    }
-    recording(tags, track)
-}
-
-/// Trust a retag when the sampled audio still matches or a recording id confirms it.
-/// A different recording at the same path must pass the normal replacement checks.
-pub(super) fn same_recording(
-    old: &State,
-    j: usize,
-    fresh: &State,
-    i: usize,
-    verified: &Verified,
-) -> bool {
-    let a = &old.tags["tracks"][j];
-    let b = &fresh.tags["tracks"][i];
-    if a["fingerprint"] == b["fingerprint"] {
-        return true;
-    }
-    if !compatible_duration(a, b) {
-        return false;
-    }
-    if let Some((before, after)) = a["musicBrainzRecording"]["value"]
-        .as_str()
-        .zip(b["musicBrainzRecording"]["value"].as_str())
-    {
-        return before.eq_ignore_ascii_case(after);
-    }
-    verified
-        .get(&fresh.ids[i])
-        .is_some_and(|(before, after)| a["fingerprint"] == *before && b["fingerprint"] == *after)
-        || candidate(&old.tags, Some(old), j)
-            .is_some_and(|r| Some(r) == candidate(&fresh.tags, Some(fresh), i))
 }
 
 // A compilation can include several editions. Only a replacement can invalidate
@@ -169,6 +105,7 @@ pub(super) fn associate_catalog(
     let old_names = index(old, "path");
     let mut taken: HashSet<_> = (live..present.len()).collect();
     let mut candidates = Vec::new();
+    let mut unique = Unique::default();
     // A surviving path takes precedence over a copy in a different format.
     for (i, entry) in old.iter().enumerate() {
         let Some(path) = entry["path"].as_str() else {
@@ -209,10 +146,19 @@ pub(super) fn associate_catalog(
             continue;
         };
         let track = &present[*j];
-        if entry["fingerprint"] == track["fingerprint"]
-            || known.get(*j) == Some(&Some(i))
-            || (compatible_duration(entry, track)
-                && recording(file, entry).is_some_and(|r| Some(r) == candidate(tags, catalog, *j)))
+        if catalog.is_some_and(|s| s.is_different_recording(*j, i)) {
+            taken.insert(*j);
+            continue;
+        }
+        if !disagree(track, entry)
+            && !catalog.is_some_and(|s| s.rejected_source(*j, i))
+            && (entry["fingerprint"] == track["fingerprint"]
+                || known.get(*j) == Some(&Some(i))
+                || (compatible_duration(entry, track)
+                    && recording(file, entry).is_some_and(|r| {
+                        Some(&r) == candidate(tags, catalog, *j).as_ref()
+                            && unique.both(file, None, tags, catalog, &r, (entry, track))
+                    })))
         {
             result.tracks[*j] = Some(i);
             taken.insert(*j);
@@ -221,7 +167,7 @@ pub(super) fn associate_catalog(
         }
     }
 
-    let replacements = renamed(&mut result, candidates, old, &prints, &mut taken);
+    let replacements = renamed(&mut result, candidates, old, present, &prints, &mut taken);
     replace(
         &mut result,
         replacements,
@@ -238,6 +184,7 @@ fn renamed(
     result: &mut Associations,
     candidates: Vec<usize>,
     old: &[Value],
+    present: &[Value],
     prints: &HashMap<&str, Vec<usize>>,
     taken: &mut HashSet<usize>,
 ) -> Vec<usize> {
@@ -259,7 +206,9 @@ fn renamed(
     }
     for (j, sources) in fingerprints {
         taken.insert(j);
-        if let [i] = sources.as_slice() {
+        if let [i] = sources.as_slice()
+            && !disagree(&old[*i], &present[j])
+        {
             result.tracks[j] = Some(*i);
         } else {
             result.ambiguous = true;
@@ -325,7 +274,7 @@ fn replace(
         }
     }
     for (i, j) in pairs {
-        if counts[&j] == 1 {
+        if counts[&j] == 1 && !disagree(&old[i], &present[j]) {
             result.tracks[j] = Some(i);
         } else {
             result.ambiguous = true;

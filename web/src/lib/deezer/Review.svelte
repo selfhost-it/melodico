@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { conflictKind } from './conflict';
   import { api } from '../api';
   import Cover from '../components/Cover.svelte';
   import Icon from '../components/Icon.svelte';
@@ -27,19 +28,27 @@
    */
   let {
     albumId,
+    onblocked,
+    onstale,
+    revision = $bindable(''),
     found,
     mode = $bindable('replace'),
     useCover = $bindable(true),
     choices = {},
     direct = $bindable(false),
+    ready = $bindable(false),
     mapping = $bindable([])
   }: {
     albumId: number;
+    onstale: () => void;
+    revision: string;
+    onblocked: (kind: string) => void;
     found: Found;
     mode?: Mode;
     useCover?: boolean;
     choices?: Choices;
     direct?: boolean;
+    ready?: boolean;
     mapping?: Mapped[];
   } = $props();
 
@@ -67,8 +76,10 @@
       });
       if (call !== calls || !data) return;
       preview = data;
-    } catch {
-      if (call !== calls) return;
+    } catch (e) {
+      if (!active || call !== calls) return;
+      const kind = conflictKind(e);
+      if (kind) onblocked(kind);
       preview = undefined;
       failed = true;
     } finally {
@@ -81,12 +92,25 @@
   });
 
   /** The matches of step 3; without them, the row "Brani" compares the numbers of tracks. */
+  let active = true;
+  let checked = $state(false);
   let matching: Matching | undefined = $state();
   const rows = $derived(matching ? rowsOf(matching, choices) : []);
   const sameTitles = $derived(!!matching && allTitlesMatch(matching, rows));
   $effect(() => {
     direct = sameTitles;
-    mapping = mappingOf(rows);
+    // A match can arrive while the requested preview is still being checked.
+    if (
+      preview &&
+      ((revision && revision !== preview.revision) ||
+        (matching && matching.revision !== preview.revision))
+    ) {
+      onstale();
+      return;
+    }
+    if (preview) revision = preview.revision;
+    ready = checked && !busy && !!revision && preview?.mode === mode;
+    mapping = ready ? mappingOf(rows) : [];
   });
 
   async function loadMatching(deezerId: number) {
@@ -96,8 +120,12 @@
         body: { deezer_album_id: deezerId }
       });
       matching = data;
-    } catch {
+    } catch (e) {
+      const kind = conflictKind(e);
+      if (active && kind) onblocked(kind);
       matching = undefined;
+    } finally {
+      checked = true;
     }
   }
 
@@ -105,6 +133,9 @@
     void loadMatching(found.id);
     // The step replaces the control that had the focus: the mode chosen takes it.
     buttons[modes.findIndex(([value]) => value === mode)]?.focus();
+    return () => {
+      active = false;
+    };
   });
 </script>
 

@@ -179,6 +179,34 @@ editions share the same release group. If either or both IDs are absent, matchin
 requires a unique candidate with compatible title, artist, album, disc, track number
 and duration. An ambiguous match needs review.
 
+### Review tracks after changing files
+
+After editing tags or replacing recordings, scan the affected folder. Under
+**Settings → Library management → Sync problems**, choose **Review tracks**
+on the album. A matching title in a metadata search alone cannot identify
+the recording. Expand a filename to compare saved data with the current
+file and listen to the current track.
+
+- Choose **Same recording** to keep corrections and imported metadata for
+  that recording. The usual field rules still apply. The choice does not
+  copy the displayed values into the audio tags.
+- When disc or track numbers are missing or an artist credit includes
+  additional names, check the suggested group. **Mark group as matching**
+  selects the proposed matches. Choose **Decide later** on any exceptions.
+  Check live versions, duplicate titles and conflicting positions individually.
+- Choose **Different recording** to use the current tags without applying the
+  previous recording’s corrections. Previous data remains separate in the
+  database. Conflicting MusicBrainz identifiers can prevent reuse. Correct
+  mistaken identifiers outside melodico and scan again before comparing.
+- **Decide later** keeps that track open for review. Cancel to leave all
+  choices unapplied. **Ignore** only silences the alert.
+
+Save the choices after checking the number of reviewed tracks. With **Database**,
+the album document stays unchanged. With **Music folder**, check the sync list
+for any remaining conflicts or writes waiting for access. If the files change
+during review, scan again and reopen the comparison. A pending album conflict
+can prevent a metadata import until it is resolved.
+
 ### Check lyrics independently
 
 Place timed lines in `CD1/01.lrc` or plain text in `CD1/01.txt` beside `CD1/01.flac`.

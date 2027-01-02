@@ -51,6 +51,25 @@ The switch "Deezer on" is saved at once (`PUT /api/admin/settings`), with the no
 
 The models (`deezer::models`) keep only the fields melodico uses; Deezer sends more.
 
+## When an album needs a decision
+
+Matching titles alone cannot identify the recordings in an album. If a recording is ambiguous,
+the edition may have changed, a document was removed or changed, or saved fields disagree,
+choose **Review sync problem** in the Deezer dialog. Settings shows the [album's outstanding
+decisions](settings.md#recovering-an-album-edit), including ignored alerts.
+
+After resolving the problem, choose **Return to comparison** to review the selected Deezer
+edition against the current files. This starts a new lookup and recalculates the matches.
+Earlier track choices are discarded. If you had not selected an edition, return to search.
+Confirm the import yourself after reviewing the comparison. For an interrupted undo, return
+to the album and choose the undo command again.
+
+Album search, preview, track matching and import check the catalog before asking Deezer.
+A blocked request returns `409 metadata_conflict` with `error.details.kind` set to
+`ambiguous`, `edition`, `missing`, `changed` or `conflict`. Both import and restore check again
+inside the write transaction, so a new conflict can still stop the edit. The restore dialog
+checks the album's sync problems before enabling confirmation.
+
 ## Search
 
 The album dialog shares its search field and result messages with the
@@ -205,8 +224,14 @@ not have; `502 deezer_unreachable` and `409 deezer_disabled` as for the search; 
 
 ## Import
 
+Preview and matching return an opaque `revision` for the selected edition and indexed
+recordings. Use the same revision for the preview and matches, and include it in the
+import request. A missing or stale revision returns `409 comparison_changed`.
+Reload the comparison, discard the previous mapping and ask the user to confirm
+the new matches. The server checks again in the write transaction.
+
 Step 4: `POST /api/albums/{id}/deezer/import` with
-`{"deezer_album_id": 302127, "mode": "replace", "use_cover": true, "mapping": [{"track_id": 7, "deezer_track_id": 3135556}]}`
+`{"revision": "<revision from preview>", "deezer_album_id": 302127, "mode": "replace", "use_cover": true, "mapping": [{"track_id": 7, "deezer_track_id": 3135556}]}`
 writes the Deezer album into the album `id` of the library in one transaction, and answers
 `{"deezer_album_id", "title", "cover", "tracks"}`: the Deezer title, whether the cover of Deezer was taken,
 and the number of files that took a track. It requires the Admin role and Music access, and sends

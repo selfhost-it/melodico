@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { api } from '../api';
+  import { conflictKind } from './conflict';
+  import MetadataConflict from './MetadataConflict.svelte';
+  import { api, ApiError } from '../api';
   import Button from '../components/Button.svelte';
   import DialogSteps from '../components/DialogSteps.svelte';
   import Dialog from '../components/Dialog.svelte';
@@ -32,11 +34,14 @@
   /** The tracks of the album of the library. */
   let files = $state(0);
   let failed = $state(false);
+  let blocked = $state<string>();
+  let resumeEdition = $state<number>();
   let busy = $state(false);
   let picked = $state(0);
   let field = $state<HTMLInputElement>();
   /** 0: "Cerca", 1: "Confronta", 2: "Abbina i brani". */
   let step = $state(0);
+  const edition = $derived(step > 0 ? results?.[picked]?.id : resumeEdition);
   let mode: Mode = $state('replace');
   let useCover = $state(true);
   /** The changes of the user to the matches of step 3, for the Deezer album `matched`. */
@@ -46,6 +51,9 @@
   let incomplete = $state(false);
   /** Whether every title matches in step 2: the import needs no step 3. */
   let direct = $state(false);
+  let revision = $state('');
+  let stale = $state(false);
+  let ready = $state(false);
   /** The Deezer track of each file, as step 2 or 3 shows them. */
   let mapping: Mapped[] = $state([]);
   let importing = $state(false);
@@ -61,7 +69,7 @@
         : m.deezer_import()
   );
 
-  async function search(words: string) {
+  async function search(words: string, requested?: number) {
     const call = ++calls;
     /** What the field holds now: words typed while the search runs stay. */
     const typed = query;
@@ -79,17 +87,25 @@
       results = data.results;
       files = data.tracks;
       picked = 0;
-    } catch {
+      if (requested) {
+        const index = results.findIndex((a) => a.id === requested);
+        if (index >= 0) {
+          picked = index;
+          next();
+        }
+      }
+    } catch (e) {
       if (call !== calls) return;
+      blocked = conflictKind(e);
       results = undefined;
-      failed = true;
+      failed = !blocked;
     } finally {
       if (call === calls) busy = false;
     }
   }
 
   /** Opening the panel is the user's action that lets melodico ask Deezer. */
-  function toggle(next: boolean) {
+  function toggle(next: boolean, requested?: number) {
     if (next && !open) {
       query = '';
       results = undefined;
@@ -97,35 +113,51 @@
       mode = 'replace';
       useCover = true;
       choices = {};
-      void search('');
+      blocked = undefined;
+      stale = false;
+      revision = '';
+      resumeEdition = requested;
+      mapping = [];
+      direct = false;
+      void search(requested ? String(requested) : '', requested);
     }
     if (!next) calls++;
     open = next;
   }
 
   /** Opens the panel, as its button does. */
-  export function show() {
-    toggle(true);
+  export function show(requested?: number) {
+    toggle(true, requested);
   }
 
   /** Step 4: the import of the Deezer album chosen, as the steps before show it. */
   async function save() {
     const found = results?.[picked];
-    if (!found || importing) return;
+    if (!found || importing || blocked || stale || !revision || !mapping.length) return;
+    const call = calls;
     // The shared panel of the menus may hold another album by the time "Annulla" is clicked.
     const id = albumId;
     importing = true;
     try {
-      const body = { deezer_album_id: found.id, mode, use_cover: useCover, mapping };
+      const body = { revision, deezer_album_id: found.id, mode, use_cover: useCover, mapping };
       const imported = await importAlbum(id, body);
-      toggle(false);
+      if (call === calls) toggle(false);
       // "Importato": "Annulla" brings back the values of the files.
       toast(importedMessage(imported), 10000, {
         label: m.deezer_cancel(),
         run: () => void undo(id)
       });
     } catch (e) {
-      refused(e);
+      const kind = conflictKind(e);
+      if (kind && call === calls) blocked = kind;
+      else if (
+        call === calls &&
+        e instanceof ApiError &&
+        e.status === 409 &&
+        e.code === 'comparison_changed'
+      )
+        expired();
+      else refused(e, { album: id, edition: found.id, restore: false });
     } finally {
       importing = false;
     }
@@ -136,7 +168,7 @@
       await restoreAlbum(id);
       toast(m.deezer_undone());
     } catch (e) {
-      refused(e);
+      refused(e, { album: id, restore: true });
     }
   }
 
@@ -146,10 +178,22 @@
   /** Step 2; the choices of step 3 for another Deezer album do not hold. */
   function next() {
     const id = results?.[picked]?.id ?? 0;
-    if (id !== matched) choices = {};
+    if (id !== matched || stale) {
+      choices = {};
+      revision = '';
+    }
+    stale = false;
+    mapping = [];
     matched = id;
     back = true;
+    ready = false;
     step = 1;
+  }
+
+  function expired() {
+    stale = true;
+    mapping = [];
+    choices = {};
   }
 </script>
 
@@ -163,20 +207,41 @@
   closeLabel={m.close()}
   initialFocus={() => field}
   trigger={button ? opener : undefined}
-  wide
+  wide={!blocked && !stale}
 >
   {#snippet subhead()}
-    <DialogSteps label={m.deezer_steps()} {steps} current={step} />
+    {#if !blocked && !stale}<DialogSteps label={m.deezer_steps()} {steps} current={step} />{/if}
   {/snippet}
-  {#if step === 2 && results?.[picked]}
-    <Match {albumId} found={results[picked]} bind:choices bind:incomplete bind:mapping />
+  {#if blocked}
+    <MetadataConflict
+      kind={blocked}
+      resume={{ album: albumId, edition, restore: false }}
+      close={() => toggle(false)}
+    />
+  {:else if stale}
+    <p role="alert">{m.deezer_sync_expired()}</p>
+  {:else if step === 2 && results?.[picked]}
+    <Match
+      {revision}
+      onstale={expired}
+      {albumId}
+      onblocked={(kind) => (blocked = kind)}
+      found={results[picked]}
+      bind:choices
+      bind:incomplete
+      bind:mapping
+    />
   {:else if step === 1 && results?.[picked]}
     <Review
+      bind:revision
+      onstale={expired}
+      onblocked={(kind) => (blocked = kind)}
       {albumId}
       found={results[picked]}
       {choices}
       bind:mode
       bind:useCover
+      bind:ready
       bind:direct
       bind:mapping
     />
@@ -212,19 +277,37 @@
   {/if}
   {#snippet footer()}
     <p class="notice">{m.settings_deezer_notice()}</p>
-    {#if step === 2}
-      <Button onclick={() => (step = 1)}>{m.deezer_back()}</Button>
-      <Button variant="primary" icon="check" disabled={importing} onclick={save}>
+    {#if blocked}
+      <Button onclick={() => toggle(false)}>{m.close()}</Button>
+    {:else if stale}
+      <Button variant="primary" onclick={next}>{m.recordings_reload()}</Button>
+    {:else if step === 2}
+      <Button onclick={next}>{m.deezer_back()}</Button>
+      <Button variant="primary" icon="check" disabled={importing || !mapping.length} onclick={save}>
         {importLabel}
       </Button>
     {:else if step === 1}
       <Button onclick={() => (step = 0)}>{m.deezer_back()}</Button>
       {#if direct}
-        <Button variant="primary" icon="check" disabled={importing} onclick={save}>
+        <Button
+          variant="primary"
+          icon="check"
+          disabled={!ready || importing || !mapping.length}
+          onclick={save}
+        >
           {importLabel}
         </Button>
       {:else}
-        <Button variant="primary" onclick={() => (step = 2)}>{m.deezer_to_match()}</Button>
+        <Button
+          variant="primary"
+          disabled={!ready}
+          onclick={() => {
+            mapping = [];
+            step = 2;
+          }}
+        >
+          {m.deezer_to_match()}
+        </Button>
       {/if}
     {:else}
       <Button onclick={() => toggle(false)}>{m.deezer_cancel()}</Button>

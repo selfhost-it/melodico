@@ -127,9 +127,9 @@
   let deezerAlbum = $state(0);
   let deezer: DeezerSearch | undefined = $state();
   $effect(() =>
-    onSearchMetadata((id) => {
+    onSearchMetadata((id, edition) => {
       deezerAlbum = id;
-      deezer?.show();
+      deezer?.show(edition);
     })
   );
 

@@ -78,7 +78,15 @@ fn document(items: &mut Current, id: i64, s: State) {
         let mut row = new(kind);
         let key = format!("document:{id}");
         row.pending = usize::from(s.pending);
-        if kind == "edition" {
+        if kind == "ambiguous" {
+            super::recordings::describe(&mut row, &s);
+            let count = row.tracks;
+            row.record(
+                items,
+                key,
+                (s.edition_signature(), &s.bindings, &s.track_albums, count),
+            );
+        } else if kind == "edition" {
             row.before = Some(stats(&s.file, usize::MAX));
             row.after = Some(stats(&s.tags, s.ids.len() - s.missing.len()));
             items.insert(key, (s.edition_signature(), row));

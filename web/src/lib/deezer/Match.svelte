@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { conflictKind } from './conflict';
   import { api } from '../api';
   import Cover from '../components/Cover.svelte';
   import Icon from '../components/Icon.svelte';
@@ -30,18 +31,25 @@
    */
   let {
     albumId,
+    onblocked,
+    onstale,
+    revision,
     found,
     choices = $bindable({}),
     incomplete = $bindable(false),
     mapping = $bindable([])
   }: {
     albumId: number;
+    onstale: () => void;
+    revision: string;
+    onblocked: (kind: string) => void;
     found: Found;
     choices?: Choices;
     incomplete?: boolean;
     mapping?: Mapped[];
   } = $props();
 
+  let active = true;
   let matching: Matching | undefined = $state();
   let failed = $state(false);
   let busy = $state(false);
@@ -55,8 +63,12 @@
         params: { path: { id: albumId } },
         body: { deezer_album_id: deezerId }
       });
+      if (!active) return;
+      if (data && data.revision !== revision) return onstale();
       matching = data;
-    } catch {
+    } catch (e) {
+      const kind = conflictKind(e);
+      if (active && kind) onblocked(kind);
       matching = undefined;
       failed = true;
     } finally {
@@ -68,6 +80,9 @@
     void load(found.id);
     // The step replaces the control that had the focus.
     reset?.focus();
+    return () => {
+      active = false;
+    };
   });
 
   const rows = $derived(matching ? rowsOf(matching, choices) : []);

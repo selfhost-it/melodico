@@ -2,6 +2,7 @@
 //! Exported documents never contain dismissals or server identifiers.
 mod books;
 mod music;
+pub mod recordings;
 mod snapshot;
 
 use melodico_core::{
@@ -34,6 +35,9 @@ pub struct SyncIssue {
     pub detail: Option<String>,
     #[schema(required = true)]
     pub reason: Option<Reason>,
+    /// Only same-path pairs that can actually be reviewed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracks: Option<usize>,
     pub pending: usize,
     pub detected_at: i64,
     #[schema(required = true)]
@@ -123,6 +127,71 @@ pub(crate) async fn after_scan(db: &Db) -> sqlx::Result<()> {
         AND NOT EXISTS (SELECT 1 FROM lyrics_ambiguous WHERE id=cast(substr(sync_issues.slot,8) AS INTEGER))")
         .execute(db.write()).await?;
     Ok(())
+}
+
+fn blocks_metadata(kind: &str) -> bool {
+    matches!(
+        kind,
+        "changed" | "missing" | "edition" | "ambiguous" | "conflict"
+    )
+}
+
+impl crate::portable::State {
+    /// The document has priority over individual fields when both need a decision.
+    pub fn metadata_conflict(&self) -> Option<&str> {
+        self.issue
+            .as_deref()
+            .filter(|kind| blocks_metadata(kind))
+            .or_else(|| (!self.conflicts.is_empty()).then_some("conflict"))
+    }
+}
+
+/// Active metadata decisions for one album, including ignored ones. The document
+/// and field slots are unique among unresolved notifications of a library.
+pub async fn album_decisions(
+    db: &Db,
+    allowed: &[Access],
+    id: i64,
+    offset: u32,
+    limit: u32,
+) -> sqlx::Result<SyncIssues> {
+    let mut result = SyncIssues::default();
+    let Some(access) = allowed.iter().find(|a| a.root == MediaRoot::Music) else {
+        return Ok(result);
+    };
+    snapshot::refresh(db, std::slice::from_ref(access)).await?;
+    let rows = sqlx::query_as::<_, (i64, Json<SyncIssue>, i64, Option<i64>)>(
+        "SELECT id,summary,detected_at,ignored_at FROM sync_issues
+             WHERE library='music' AND resolved_at IS NULL
+             AND slot IN ('document:' || ?1,'conflict:' || ?1)
+             ORDER BY slot DESC",
+    )
+    .bind(id)
+    .fetch_all(db.read())
+    .await?;
+    for (id, Json(item), detected_at, ignored_at) in rows {
+        if !blocks_metadata(&item.kind) {
+            continue;
+        }
+        if ignored_at.is_some() {
+            result.ignored += 1;
+        } else {
+            result.open += 1;
+        }
+        result.items.push(SyncIssue {
+            id,
+            detected_at,
+            ignored_at,
+            ..item
+        });
+    }
+    result.items = result
+        .items
+        .into_iter()
+        .skip(offset as usize)
+        .take(limit as usize)
+        .collect();
+    Ok(result)
 }
 
 pub async fn list(

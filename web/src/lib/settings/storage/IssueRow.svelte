@@ -38,15 +38,17 @@
   const action = $derived(decision(item));
   const testing = $derived(check.testing && action === 'recheck');
   const label = $derived(
-    action === 'edition'
-      ? m.sync_edition_open()
-      : action === 'album'
-        ? item.kind === 'missing'
-          ? m.sync_choose()
-          : m.sync_compare()
-        : testing
-          ? m.storage_recheck_running()
-          : m.storage_recheck()
+    action === 'recordings'
+      ? m.recordings_open()
+      : action === 'edition'
+        ? m.sync_edition_open()
+        : action === 'album'
+          ? item.kind === 'missing'
+            ? m.sync_choose()
+            : m.sync_compare()
+          : testing
+            ? m.storage_recheck_running()
+            : m.storage_recheck()
   );
   const probe = $derived(check.report?.last_probe);
   const when = (seconds: number) => formatDayTime(new Date(seconds * 1000));

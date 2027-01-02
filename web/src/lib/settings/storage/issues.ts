@@ -42,6 +42,20 @@ export async function pageOfIssues(
   };
 }
 
+export async function albumDecisions(album: number, signal: AbortSignal) {
+  const result = body(await api.GET(url, { params: { query: { album_id: album } }, signal }));
+  return {
+    items: result.items.filter(
+      (item) =>
+        item.library === 'music' &&
+        item.work_id === album &&
+        !item.resolved_at &&
+        item.category === 'metadata'
+    ),
+    total: result.open + result.ignored
+  };
+}
+
 export const updateIssue = (id: number, action: 'ignore' | 'edition' | 'refresh') =>
   api.POST('/api/admin/library/issues/{id}', { params: { path: { id } }, body: { action } });
 export const refreshIssues = () => queryClient.invalidateQueries({ queryKey: keys.issues });

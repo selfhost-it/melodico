@@ -2,8 +2,10 @@
 //! including the disc folder when present.
 
 mod catalog;
+mod lookup;
 mod matching;
 mod project;
+mod protection;
 mod reconcile;
 mod retag;
 mod state;

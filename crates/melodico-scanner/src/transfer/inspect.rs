@@ -1,7 +1,7 @@
 //! Inspect pinned directories without write probes. Publication always checks again.
 use super::{Finding, Item, Part};
 use crate::{artists::portraits, covers, lyrics, portable, publish, sync};
-use melodico_core::{collection, db::Db};
+use melodico_core::{collection, db::Db, library::lyrics::RECORDINGS};
 use rustix::fs::{Access, AtFlags, StatVfsMountFlags, accessat, fstatvfs};
 use std::path::{Path, PathBuf};
 
@@ -163,19 +163,26 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 }
 
 async fn text(db: &Db, item: Item) -> sqlx::Result<Result<Source, Finding>> {
-    let (path, body, pending, conflict) = sqlx::query_as::<_, (String, String, bool, bool)>(
-        "SELECT t.path, l.body, l.pending, l.issue IS NOT NULL AND l.issue<>'lyrics_pending'
-            OR EXISTS (SELECT 1 FROM lyrics_ambiguous a WHERE a.id=t.id)
+    static TEXT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        format!(
+            "{RECORDINGS}
+         SELECT t.path, l.body, l.pending, l.issue IS NOT NULL AND l.issue<>'lyrics_pending'
+            OR s.disputed OR EXISTS (SELECT 1 FROM lyrics_ambiguous a WHERE a.id=t.id)
             OR (abs(t.duration_ms-coalesce(l.duration_ms,t.duration_ms))>1000
                 AND json_extract(l.body,'$[0].start') IS NOT NULL)
-         FROM tracks t JOIN track_lyrics l ON l.track_id=t.id
-         WHERE t.id=? AND t.album_id=? AND t.fingerprint=l.fingerprint AND t.missing_since IS NULL
-            AND l.body IS NOT NULL AND l.retry_at IS NULL",
-    )
-    .bind(item.id)
-    .bind(item.album)
-    .fetch_one(db.read())
-    .await?;
+         FROM selected s JOIN tracks t ON t.id=s.id JOIN track_lyrics l ON l.track_id=t.id
+         WHERE t.album_id=? AND t.fingerprint=l.fingerprint
+            AND l.body IS NOT NULL AND l.retry_at IS NULL"
+        )
+    });
+    let (path, body, pending, conflict) =
+        sqlx::query_as::<_, (String, String, bool, bool)>(TEXT.as_str())
+            .bind(item.id)
+            .bind(item.id)
+            .bind(1)
+            .bind(item.album)
+            .fetch_one(db.read())
+            .await?;
     if conflict {
         return Ok(Err(Finding::Conflict));
     }

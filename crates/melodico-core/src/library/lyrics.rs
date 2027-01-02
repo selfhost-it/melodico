@@ -34,8 +34,30 @@ impl Source {
     }
 }
 
-const SOURCES: &str =
-        "SELECT t.id,t.album_id,t.path,t.fingerprint,t.file_size,t.file_mtime,t.duration_ms,
+/// Shared selection for player reads, retries and explicit exports. Bind the
+/// first and last track ID, then the page size. A local ID and even a sampled
+/// fingerprint may survive a recording replacement. A null document stamp
+/// indicates that the audio changed before the document was checked.
+pub const RECORDINGS: &str = "WITH selected AS MATERIALIZED (
+           SELECT t.id, ((d.album_id IS NOT NULL AND d.stamp IS NULL)
+              OR json_type(d.state, '$.held.' || t.id) IS NOT NULL
+              OR json_type(d.state, '$.different.' || t.id) IS NOT NULL
+              OR (json_type(d.state, '$.file.tracks') IS 'array'
+                AND EXISTS (SELECT 1 FROM json_each(d.state,'$.ids') slot
+                    WHERE slot.value=t.id
+                      AND json_type(d.state,'$.bindings[' || slot.key || ']')='null'
+                      AND EXISTS (SELECT 1 FROM json_each(d.state,'$.file.tracks') item
+                         WHERE json_extract(item.value,'$.path') =
+                            json_extract(d.state,'$.tags.tracks[' || slot.key || '].path'))))
+           ) AS disputed
+           FROM tracks t LEFT JOIN album_documents d ON d.album_id=t.album_id
+           WHERE t.id BETWEEN ? AND ? AND t.missing_since IS NULL ORDER BY t.id LIMIT ?
+         )";
+
+static SOURCES: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!(
+        "{RECORDINGS}
+         SELECT t.id,t.album_id,t.path,t.fingerprint,t.file_size,t.file_mtime,t.duration_ms,
                 coalesce(json_extract(t.file_tags,'$.artists[0]'),
                          json_extract(t.file_tags,'$.album_artists[0]')) AS artist,
                 json_extract(t.file_tags,'$.title') AS title,
@@ -45,16 +67,18 @@ const SOURCES: &str =
                     SELECT 1 FROM exclusive_lyrics e WHERE e.track_id=t.id AND e.path=l.preferred_path
                 ) THEN l.preferred_path END AS preferred_path,
                 (l.track_id IS NOT NULL AND l.body IS NULL AND l.retry_at IS NULL) AS instrumental,
-                EXISTS (SELECT 1 FROM lyrics_ambiguous a WHERE a.id=t.id) AS ambiguous,
+                (s.disputed OR EXISTS (SELECT 1 FROM lyrics_ambiguous a WHERE a.id=t.id)) AS ambiguous,
                 coalesce(l.retry_at > unixepoch(),0) AS waiting
-         FROM tracks t LEFT JOIN track_lyrics l
-           ON l.track_id=t.id AND l.fingerprint=t.fingerprint
-         WHERE t.id BETWEEN ? AND ? AND t.missing_since IS NULL ORDER BY t.id LIMIT ?";
+         FROM selected s JOIN tracks t ON t.id=s.id LEFT JOIN track_lyrics l
+           ON NOT s.disputed AND l.track_id=t.id AND l.fingerprint=t.fingerprint
+         ORDER BY t.id"
+)
+});
 
 /// Read small pages so cached transcripts cannot fill memory and slow disks do
 /// not tie up a database connection while the caller inspects local files.
 pub async fn sources(db: &Db, from: i64) -> Result<Vec<Source>, Error> {
-    Ok(sqlx::query_as(SOURCES)
+    Ok(sqlx::query_as(SOURCES.as_str())
         .bind(from)
         .bind(i64::MAX)
         .bind(32)
@@ -63,7 +87,7 @@ pub async fn sources(db: &Db, from: i64) -> Result<Vec<Source>, Error> {
 }
 
 pub async fn source(db: &Db, id: i64) -> Result<Source, Error> {
-    sqlx::query_as(SOURCES)
+    sqlx::query_as(SOURCES.as_str())
         .bind(id)
         .bind(id)
         .bind(1)

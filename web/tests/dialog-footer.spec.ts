@@ -159,6 +159,7 @@ for (const [width, height] of [
       await expect(panel.getByRole('radio')).toHaveCount(3);
       await panel.getByRole('button', { name: 'Continua', exact: true }).focus();
       await page.keyboard.press('Enter');
+      await expect(panel.getByRole('button', { name: 'Continua: abbina i brani' })).toBeEnabled();
       await panel.getByRole('button', { name: 'Continua: abbina i brani' }).focus();
       await page.keyboard.press('Enter');
       const again = panel.getByRole('button', { name: 'Abbina di nuovo in automatico' });
@@ -207,6 +208,7 @@ async function fakeMatch24(page: Page): Promise<void> {
   await page.route('**/api/albums/*/deezer/match', (route) =>
     route.fulfill({
       json: {
+        revision: 'v1',
         deezer_album_id: (route.request().postDataJSON() as { deezer_album_id: number })
           .deezer_album_id,
         files: Array.from({ length: 24 }, (_, i) => ({

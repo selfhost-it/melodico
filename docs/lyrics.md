@@ -54,6 +54,10 @@ and rescan. An explicit reference to a different file, such as `02.txt`, stays r
 if no other track claims it. If that file disappears, the player can use the saved copy.
 Moving the whole album preserves its relative references.
 
+When the scanner cannot identify a replacement reliably, it sets aside the previous
+lyrics. The player skips saved copies and same-name text files while the match is
+unresolved or rejected. Lyrics embedded in the current audio remain available.
+
 Copy an album with its [portable document](collection/guide.md#check-lyrics-independently)
 to recover file attribution, lyric timestamps and confirmed instrumental recordings on
 another server. An instrumental flag requires the same recording fingerprint and

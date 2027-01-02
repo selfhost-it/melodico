@@ -32,6 +32,7 @@ impl SyncIssue {
             detected_at: 0,
             ignored_at: None,
             resolved_at: None,
+            tracks: None,
             pending: 0,
             before: None,
             after: None,
